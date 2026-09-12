@@ -1,0 +1,417 @@
+import sys
+import re
+import json
+from pathlib import Path
+from datetime import datetime
+import yaml
+
+import settings
+
+# region Regex & Constants
+FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?\n)---\s*\n?(.*)$", re.DOTALL)
+FOCUS_TEXT_RE = re.compile(r"===(.*?)===", re.DOTALL)
+FOCUS_CALLOUT_RE = re.compile(r'(> \[!FOCUS\](?:[^\n]*)\n(?:>.*(?:\n|$))*)', re.MULTILINE)
+WIKILINK_RE = re.compile(r"\[\[(.*?)(?:\|.*?)?\]\]")
+EMBED_RE = re.compile(r"!\[\[(.*?)\]\]")
+CALLOUT_RE = re.compile(r'(> \[!([A-Za-z0-9_-]+)\][^\n]*\n(?:>.*(?:\n|$))*)', re.MULTILINE)
+DRAFT_FILENAME_RE = re.compile(r"^draft_(\d+)\.md$")
+TITLE_H1_RE = re.compile(r"^#\s+(.+)$", re.MULTILINE)
+
+PROTECTED_CALLOUT_TAGS = {"DIALOGUE", "DRAFT", "DIALOGUE-DRAFT", "NOTE", "TODO", "WARNING", "INFO", "FIXME"}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
+
+PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+# endregion
+
+
+# region Vault Paths
+VAULT = settings.resolve_vault_path(sys.argv)
+INPUT_FILE = VAULT / "input.md"
+STHENO_FILE = VAULT / "stheno.md"
+CONFIG_REF_FILE = VAULT / "config.md"
+LORE_DIR = VAULT / "lore"
+CHAPTERS_DIR = VAULT / "chapters"
+REFS_DIR = VAULT / "refs"
+LOGS_DIR = VAULT / "logs"
+
+REQUIRED_DIRS = (LORE_DIR, CHAPTERS_DIR, REFS_DIR, LOGS_DIR)
+REQUIRED_FILES = (INPUT_FILE, STHENO_FILE, CONFIG_REF_FILE)
+# endregion
+
+
+# region Templates
+INPUT_TEMPLATE = f"""---
+mode: "edit"
+current: ""
+pinned_files:
+  -
+api_key: ""
+model: ""
+temperature: {settings.DEFAULT_TEMPERATURE}
+---
+
+# Запрос:
+"""
+
+STHENO_TEMPLATE = "# Разговор со Сфено\n\n"
+
+CONFIG_REF_TEMPLATE = """---
+mode:
+{modes}
+model:
+  -
+---
+
+# Справочник настроек
+Обновляется скриптом автоматически.
+"""
+# endregion
+
+
+def get_available_modes():
+    if not PROMPTS_DIR.exists():
+        return ["edit", "stheno", "dialog", "new", "lore", "audit"]
+    return [p.stem for p in sorted(PROMPTS_DIR.glob("*.md"))]
+
+
+def is_vault_ready() -> bool:
+    return all(f.exists() for f in REQUIRED_FILES) and all(d.exists() for d in REQUIRED_DIRS)
+
+
+def run_setup():
+    created = []
+    VAULT.mkdir(parents=True, exist_ok=True)
+    for d in REQUIRED_DIRS:
+        was_missing = not d.exists()
+        d.mkdir(parents=True, exist_ok=True)
+        if not any(d.iterdir()):
+            (d / ".gitkeep").touch()
+        if was_missing:
+            created.append(str(d.relative_to(VAULT)) + "/")
+
+    if not INPUT_FILE.exists():
+        INPUT_FILE.write_text(INPUT_TEMPLATE, encoding="utf-8")
+        created.append(INPUT_FILE.name)
+
+    if not STHENO_FILE.exists():
+        STHENO_FILE.write_text(STHENO_TEMPLATE, encoding="utf-8")
+        created.append(STHENO_FILE.name)
+
+    if not CONFIG_REF_FILE.exists():
+        modes_yaml = "\n".join(f"  - {m}" for m in get_available_modes())
+        CONFIG_REF_FILE.write_text(CONFIG_REF_TEMPLATE.format(modes=modes_yaml), encoding="utf-8")
+        created.append(CONFIG_REF_FILE.name)
+
+    return created
+
+
+def read_frontmatter(path: Path):
+    text = path.read_text(encoding="utf-8")
+    m = FRONTMATTER_RE.match(text)
+    if not m:
+        return {}, text
+    meta_raw, body = m.groups()
+    meta = yaml.safe_load(meta_raw) or {}
+    return meta, body.strip("\n")
+
+
+def write_with_frontmatter(path: Path, meta: dict, body: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fm_str = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False).strip()
+    new_text = f"---\n{fm_str}\n---\n\n{body.strip()}\n"
+    path.write_text(new_text, encoding="utf-8")
+
+
+def update_yaml_field(path: Path, field: str, value):
+    text = path.read_text(encoding="utf-8")
+    pattern = re.compile(rf"^([ \t]*{re.escape(field)}[ \t]*:[ \t]*).*$", re.MULTILINE)
+    safe_value = json.dumps(value, ensure_ascii=False)
+    if pattern.search(text):
+        text = pattern.sub(lambda m: m.group(1) + safe_value, text, count=1)
+    else:
+        text = text.replace("---\n", f"---\n{field}: {safe_value}\n", 1)
+    path.write_text(text, encoding="utf-8")
+
+
+def update_config_models(model_names):
+    if not CONFIG_REF_FILE.exists():
+        run_setup()
+    meta, body = read_frontmatter(CONFIG_REF_FILE)
+    meta["model"] = model_names
+    write_with_frontmatter(CONFIG_REF_FILE, meta, body)
+
+
+def read_canon_folder_as_text(folder: Path, exts=(".md",)):
+    chunks = []
+    for p in sorted(folder.rglob("*")):
+        if not p.is_file() or p.suffix not in exts or p.name == ".gitkeep" or p.name.startswith("draft_"):
+            continue
+        try:
+            meta, body = read_frontmatter(p)
+        except Exception:
+            continue
+
+        if meta.get("canon") is False or meta.get("draft") is True:
+            continue
+
+        rel = p.relative_to(VAULT)
+        chunks.append(f"--- Файл [{rel}] ---\n{body}\n")
+    return "\n".join(chunks)
+
+
+def resolve_file_from_ref(ref_str: str) -> Path | None:
+    raw = str(ref_str or "").strip()
+    if not raw:
+        return None
+
+    m = WIKILINK_RE.search(raw)
+    clean = m.group(1).strip() if m else raw.strip("\"' ")
+    if not clean:
+        return None
+
+    candidate = VAULT / clean
+    if candidate.is_file():
+        return candidate
+    if candidate.with_suffix(".md").is_file():
+        return candidate.with_suffix(".md")
+
+    target_name = Path(clean).name
+    matches = list(VAULT.rglob(target_name))
+    if matches:
+        return matches[0]
+
+    if not target_name.endswith(".md"):
+        matches_md = list(VAULT.rglob(target_name + ".md"))
+        if matches_md:
+            return matches_md[0]
+
+    return None
+
+
+def resolve_current_path(meta: dict) -> Path | None:
+    return resolve_file_from_ref(meta.get("current"))
+
+
+def resolve_current_text(meta: dict) -> str:
+    path = resolve_current_path(meta)
+    if path and path.exists() and path.suffix == ".md":
+        _, body = read_frontmatter(path)
+        return body
+    return ""
+
+
+def gather_pinned_files(meta: dict):
+    pinned = meta.get("pinned_files") or []
+    paths = []
+    for rel in pinned:
+        p = resolve_file_from_ref(rel)
+        if p and p.exists():
+            paths.append(p)
+    return paths
+
+
+def expand_embeds_and_gather_media(raw_text: str):
+    discovered_media = []
+
+    def _embed_replacer(match):
+        inner = match.group(1).split("|")[0].strip()
+        p = resolve_file_from_ref(inner)
+        if p and p.exists():
+            if p.suffix.lower() in IMAGE_EXTS:
+                if p not in discovered_media:
+                    discovered_media.append(p)
+                return match.group(0)
+            elif p.suffix.lower() == ".md":
+                _, body = read_frontmatter(p)
+                return f"\n--- [Вставка: {inner}] ---\n{body}\n--- [Конец вставки] ---\n"
+        return match.group(0)
+
+    expanded_text = EMBED_RE.sub(_embed_replacer, raw_text)
+    return expanded_text, discovered_media
+
+
+def mask_protected_callouts(text: str):
+    stash = {}
+    counter = 0
+
+    def _masker(match):
+        nonlocal counter
+        full_block = match.group(1)
+        tag = match.group(2).upper()
+        if tag in PROTECTED_CALLOUT_TAGS:
+            counter += 1
+            key = f"<!-- STHENO_PROTECTED_CALLOUT_{counter} -->"
+            stash[key] = full_block
+            return f"\n{key}\n"
+        return full_block
+
+    masked_text = CALLOUT_RE.sub(_masker, text)
+    return masked_text, stash
+
+
+def unmask_protected_callouts(text: str, stash: dict):
+    restored = text
+    for key, original_block in stash.items():
+        restored = restored.replace(key, original_block)
+    return restored
+
+
+# region In-Place Draft Management & Routing
+def get_all_drafts() -> list[Path]:
+    """Находит все драфты по всему хранилищу."""
+    drafts = []
+    for p in VAULT.rglob("draft_*.md"):
+        if DRAFT_FILENAME_RE.match(p.name):
+            drafts.append(p)
+    return sorted(drafts, key=lambda p: int(DRAFT_FILENAME_RE.match(p.name).group(1)))
+
+
+def get_next_global_draft_num() -> int:
+    """Определяет следующий сквозной номер черновика по всему хранилищу."""
+    drafts = get_all_drafts()
+    if not drafts:
+        return 1
+    max_num = max(int(DRAFT_FILENAME_RE.match(p.name).group(1)) for p in drafts)
+    return max_num + 1
+
+
+def resolve_next_chapter_dir() -> Path:
+    """Находит номер следующей свободной главы и создает под нее папку."""
+    existing_dirs = [d for d in CHAPTERS_DIR.iterdir() if d.is_dir()]
+    chapter_nums = []
+    for d in existing_dirs:
+        m = re.search(r"(\d+)", d.name)
+        if m:
+            chapter_nums.append(int(m.group(1)))
+    next_num = (max(chapter_nums) + 1) if chapter_nums else 1
+    target = CHAPTERS_DIR / f"{next_num:02d}"
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def determine_draft_target_dir(mode: str, current_path: Path | None) -> Path:
+    """Определяет физическую папку, куда должен лечь новый черновик."""
+    if mode == "new":
+        return resolve_next_chapter_dir()
+    elif mode == "lore":
+        return LORE_DIR
+    elif current_path and current_path.exists():
+        return current_path.parent
+    else:
+        # Fallback если для edit не задан current
+        return CHAPTERS_DIR / "misc"
+
+
+def write_in_place_draft(target_dir: Path, text: str, mode: str) -> Path:
+    """Создает черновик прямо в целевой папке со сквозным номером."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    draft_num = get_next_global_draft_num()
+    draft_path = target_dir / f"draft_{draft_num}.md"
+
+    meta = {
+        "draft_id": draft_num,
+        "mode": mode,
+        "generated_at": datetime.now().isoformat(timespec="seconds")
+    }
+    write_with_frontmatter(draft_path, meta, text.strip())
+    return draft_path
+
+
+def find_draft_by_id(draft_id: int) -> Path | None:
+    target_name = f"draft_{draft_id}.md"
+    for p in VAULT.rglob(target_name):
+        if p.is_file():
+            return p
+    return None
+
+
+def save_draft_to_canon(draft_path: Path) -> Path:
+    """
+    Сохраняет черновик в канон на основе его местоположения.
+    НЕ трогает input.md.
+    """
+    meta, body = read_frontmatter(draft_path)
+    parent = draft_path.parent
+
+    # 1. Если черновик внутри lore/ — создаем или обновляем атомарную заметку
+    if LORE_DIR in parent.parents or parent == LORE_DIR:
+        title_match = TITLE_H1_RE.search(body)
+        if title_match:
+            raw_title = title_match.group(1).strip()
+            # Убираем спецсимволы, недопустимые в именах файлов
+            safe_title = re.sub(r'[\\/*?:"<>|]', "", raw_title)
+            final_file = parent / f"{safe_title}.md"
+        else:
+            final_file = parent / f"lore_entry_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+
+        final_meta = {
+            "canon": True,
+            "updated_at": datetime.now().isoformat(timespec="seconds")
+        }
+        write_with_frontmatter(final_file, final_meta, body)
+        draft_path.unlink(missing_ok=True)
+        return final_file
+
+    # 2. Если черновик внутри главы (chapters/) — используем каноническое версионирование vN
+    existing_versions = sorted(
+        parent.glob("v*.md"),
+        key=lambda p: int(p.stem[1:]) if p.stem[1:].isdigit() else 0
+    )
+
+    next_v = 1
+    if existing_versions:
+        last_v_num = existing_versions[-1].stem[1:]
+        if last_v_num.isdigit():
+            next_v = int(last_v_num) + 1
+
+        # Снимаем canon со всех предыдущих версий в этой папке
+        for old_file in existing_versions:
+            try:
+                m_old, b_old = read_frontmatter(old_file)
+                if m_old.get("canon") is True:
+                    m_old["canon"] = False
+                    write_with_frontmatter(old_file, m_old, b_old)
+            except Exception:
+                pass
+
+    final_file = parent / f"v{next_v}.md"
+    final_meta = {
+        "canon": True,
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+        "version": next_v
+    }
+    write_with_frontmatter(final_file, final_meta, body)
+    draft_path.unlink(missing_ok=True)
+    return final_file
+# endregion
+
+
+def to_callout(tag: str, title: str, text: str) -> str:
+    lines = [f"> [!{tag.upper()}] {title}".rstrip()]
+    for line in text.strip().splitlines():
+        lines.append(f"> {line}" if line else ">")
+    return "\n".join(lines)
+
+
+def parse_focus_and_text(raw_text: str):
+    m_dialog = FOCUS_CALLOUT_RE.search(raw_text)
+    if m_dialog:
+        target = m_dialog.group(1)
+        return raw_text, target, target
+
+    m_text = FOCUS_TEXT_RE.search(raw_text)
+    if m_text:
+        target_with_markers = m_text.group(0)
+        focus_snippet = m_text.group(1)
+        clean_text = raw_text.replace(target_with_markers, focus_snippet, 1)
+        return clean_text, focus_snippet, target_with_markers
+
+    return raw_text, raw_text, raw_text
+
+
+def load_prompt_recipe(mode: str):
+    prompt_file = PROMPTS_DIR / f"{mode}.md"
+    if not prompt_file.exists():
+        raise FileNotFoundError(f"Файл промпта не найден: {prompt_file}")
+    meta, system_instruction = read_frontmatter(prompt_file)
+    return meta, system_instruction

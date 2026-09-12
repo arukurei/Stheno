@@ -1,0 +1,321 @@
+from datetime import datetime
+from pathlib import Path
+
+import ui
+import vault
+import gemini
+from settings import COLORS, ALWAYS_ALLOWED
+
+LAST_STATUS_BLOCK = None
+
+
+def set_status(text: str, border_color=COLORS["mauve"], title=""):
+    global LAST_STATUS_BLOCK
+    LAST_STATUS_BLOCK = ui.draw_box(text, border_color=border_color, title=title)
+
+
+def refresh_dashboard():
+    ui.clear_screen()
+    active_model = gemini.CACHED_LATEST_MODEL or ""
+    ui.render_header(vault.VAULT, active_model)
+
+    if LAST_STATUS_BLOCK:
+        print()
+        ui.console.print(LAST_STATUS_BLOCK)
+
+    print()
+    ui.render_help()
+    print()
+
+
+def cmd_key(args):
+    if not vault.is_vault_ready():
+        set_status("Сначала выполни /setup", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        return
+
+    key = args[0].strip() if args else ui.console.input("[subtext]Введи Gemini API-ключ:[/subtext] ").strip()
+    if not key:
+        set_status("Ключ не может быть пустым", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        return
+
+    with ui.console.status("[mauve]Проверка ключа...[/mauve]", spinner="dots"):
+        try:
+            client = gemini.get_client(key)
+            names = [m.name.replace("models/", "") for m in client.models.list()]
+        except Exception as e:
+            err_msg = f"Ключ не прошел валидацию\n[#6c7086]└─ Детали: {e}[/#6c7086]"
+            set_status(err_msg, border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+            return
+
+    vault.update_yaml_field(vault.INPUT_FILE, "api_key", key)
+    best_model = gemini.detect_best_model(names)
+    gemini.CACHED_LATEST_MODEL = best_model
+    gemini.MODELS_SYNCED = True
+    vault.update_config_models(names)
+
+    meta, _ = vault.read_frontmatter(vault.INPUT_FILE)
+    if not meta.get("model"):
+        vault.update_yaml_field(vault.INPUT_FILE, "model", best_model)
+
+    status_text = (
+        f"[green]✔ Ключ проверен и сохранен[/green]\n"
+        f"[muted]├─ Моделей доступно: {len(names)}[/muted]\n"
+        f"[muted]└─ Выбрана: {best_model}[/muted]"
+    )
+    set_status(status_text, border_color=COLORS["green"], title="[bold green]Настройка API[/bold green]")
+
+
+def cmd_run():
+    meta, body = vault.read_frontmatter(vault.INPUT_FILE)
+    settings_dict = gemini.read_settings(meta)
+
+    if not settings_dict["api_key"]:
+        set_status("API-ключ не задан (/key)", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        return
+
+    gemini.ensure_models_synced(settings_dict)
+    user_text = body.strip()
+    if not user_text:
+        set_status("Задача в input.md пуста", border_color=COLORS["yellow"], title="[bold yellow]» Предупреждение[/bold yellow]")
+        return
+
+    mode = meta.get("mode", "edit")
+    try:
+        prompt_meta, system_instruction = vault.load_prompt_recipe(mode)
+    except FileNotFoundError:
+        set_status(f"Не найден промпт для режима: {mode}", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        return
+
+    # 1. Читаем current (только чтение!)
+    current_path = vault.resolve_current_path(meta)
+    cur_raw = vault.resolve_current_text(meta)
+    cur_expanded, auto_media = vault.expand_embeds_and_gather_media(cur_raw)
+    clean_current, focus_snippet, replace_target = vault.parse_focus_and_text(cur_expanded)
+
+    # 2. Изоляция слоев callouts для edit
+    callout_stash = {}
+    is_targeted_focus = (replace_target and replace_target != clean_current)
+
+    if mode == "edit" and not is_targeted_focus:
+        clean_current, callout_stash = vault.mask_protected_callouts(clean_current)
+        focus_snippet = clean_current
+
+    # 3. Сборка контекста
+    context_blocks = []
+    required_context = prompt_meta.get("context", [])
+
+    if "chapters" in required_context:
+        context_blocks.append(f"### ВСЕ КАНОНИЧЕСКИЕ ГЛАВЫ\n{vault.read_canon_folder_as_text(vault.CHAPTERS_DIR)}")
+    if "lore" in required_context:
+        context_blocks.append(f"### КАНОНИЧЕСКИЙ ЛОР\n{vault.read_canon_folder_as_text(vault.LORE_DIR)}")
+    if "current" in required_context and clean_current:
+        label = str(current_path.relative_to(vault.VAULT)) if current_path else "current"
+        context_blocks.append(f"### ТЕКУЩИЙ ДОКУМЕНТ ({label}):\n{clean_current}")
+    if "focus" in required_context and focus_snippet:
+        if focus_snippet != clean_current:
+            context_blocks.append(f"### ЦЕЛЕВОЙ ФРАГМЕНТ В ФОКУСЕ:\n{focus_snippet}")
+
+    media_paths = list(auto_media)
+    if "pinned" in required_context:
+        for p in vault.gather_pinned_files(meta):
+            if p.suffix.lower() in vault.IMAGE_EXTS:
+                if p not in media_paths:
+                    media_paths.append(p)
+            elif p.suffix in (".md", ".txt"):
+                _, p_body = vault.read_frontmatter(p)
+                context_blocks.append(f"### Файл: {p.relative_to(vault.VAULT)}\n{p_body}")
+
+    history_text = None
+    if "history" in required_context and vault.STHENO_FILE.exists():
+        history_text = vault.STHENO_FILE.read_text(encoding="utf-8")
+
+    full_context_str = "\n\n".join(context_blocks)
+
+    # 4. Генерация
+    with ui.console.status(f"[mauve]Генерация[/mauve] [subtext]({mode} | {settings_dict['model']})...[/subtext]", spinner="dots"):
+        try:
+            ai_out = gemini.call_gemini(
+                settings_dict=settings_dict,
+                system_instruction=system_instruction,
+                context_text=full_context_str,
+                user_text=user_text,
+                media_paths=media_paths,
+                history_text=history_text
+            )
+        except Exception as e:
+            set_status(f"Ошибка вызова: {e}", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+            return
+
+    # 5. Вывод
+    output_type = prompt_meta.get("output", "draft")
+
+    if output_type == "chat":
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+        you_block = vault.to_callout("YOU", f"Вы ({ts})", user_text)
+        stheno_block = vault.to_callout("STHENO", "Сфено", ai_out)
+
+        with open(vault.STHENO_FILE, "a", encoding="utf-8") as f:
+            f.write(f"\n\n{you_block}\n\n{stheno_block}\n")
+        set_status("[green]✔ Ответ записан в stheno.md[/green]", border_color=COLORS["green"], title="[bold green]Диалог[/bold green]")
+
+    else:
+        out_text = ai_out.strip()
+        if callout_stash:
+            out_text = vault.unmask_protected_callouts(out_text, callout_stash)
+
+        if is_targeted_focus:
+            final_text = cur_raw.replace(replace_target, out_text, 1)
+        else:
+            final_text = out_text
+
+        # In-Place размещение: определяем целевую папку и кладем черновик сразу туда
+        target_dir = vault.determine_draft_target_dir(mode, current_path)
+        draft_path = vault.write_in_place_draft(target_dir, final_text, mode)
+
+        rel_path = draft_path.relative_to(vault.VAULT)
+        set_status(
+            f"[green]✔ Черновик создан:[/green] [teal]{rel_path}[/teal]\n"
+            f"[muted]└─ Принять в канон: /save {draft_path.stem.split('_')[-1]}[/muted]",
+            border_color=COLORS["green"],
+            title="[bold green]Успех[/bold green]"
+        )
+
+
+def cmd_save(args):
+    if not args:
+        set_status("Формат: /save <ID>", border_color=COLORS["yellow"], title="[bold yellow]» Формат[/bold yellow]")
+        return
+
+    try:
+        draft_id = int(args[0])
+    except ValueError:
+        set_status("ID черновика должен быть числом", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        return
+
+    draft_path = vault.find_draft_by_id(draft_id)
+    if not draft_path or not draft_path.exists():
+        set_status(f"Черновик draft_{draft_id}.md не найден", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        return
+
+    # Сохранение в канон по правилам папки (input.md НЕ трогаем!)
+    saved_file = vault.save_draft_to_canon(draft_path)
+    rel_saved = saved_file.relative_to(vault.VAULT)
+
+    msg = (
+        f"[green]✔ Сохранено в канон:[/green] [teal]{rel_saved}[/teal]\n"
+        f"[muted]└─ Черновик draft_{draft_id}.md удален[/muted]"
+    )
+    set_status(msg, border_color=COLORS["green"], title="[bold green]Канон обновлен[/bold green]")
+
+
+def cmd_status():
+    drafts = vault.get_all_drafts()
+    if not drafts:
+        set_status("Активных черновиков в хранилище нет", border_color=COLORS["surface"], title="Статус")
+        return
+    global LAST_STATUS_BLOCK
+    LAST_STATUS_BLOCK = ui.render_drafts_table(drafts, vault.VAULT)
+
+
+def cmd_check(args):
+    settings_dict = gemini.read_settings()
+    if not settings_dict["api_key"]:
+        set_status("API-ключ не задан. Используй /key", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        return
+
+    try:
+        _, system_instruction = vault.load_prompt_recipe("audit")
+    except FileNotFoundError:
+        set_status("Промпт prompts/audit.md не найден", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        return
+
+    scope = args[0] if args else "all"
+    parts = []
+    if scope in ("lore", "all"):
+        parts.append(f"### КАНОНИЧЕСКИЙ ЛОР\n{vault.read_canon_folder_as_text(vault.LORE_DIR)}")
+    if scope in ("chapters", "plot", "all"):
+        parts.append(f"### КАНОНИЧЕСКИЕ ГЛАВЫ\n{vault.read_canon_folder_as_text(vault.CHAPTERS_DIR)}")
+
+    with ui.console.status("[mauve]Аудит канона на противоречия...[/mauve]", spinner="dots"):
+        try:
+            res = gemini.call_gemini(settings_dict, system_instruction, "\n\n".join(parts), "Найди противоречия и ошибки.")
+        except Exception as e:
+            set_status(f"Ошибка аудита: {e}", border_color=COLORS["red"], title="[bold red]✖ Сбой[/bold red]")
+            return
+
+    vault.LOGS_DIR.mkdir(exist_ok=True)
+    report = vault.LOGS_DIR / f"AUDIT_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+    report.write_text(f"# Отчет аудита ({datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n{res}", encoding="utf-8")
+    set_status(f"[green]✔ Отчет сформирован:[/green] [teal]{report.relative_to(vault.VAULT)}[/teal]", border_color=COLORS["green"], title="[bold green]Аудит[/bold green]")
+
+
+def cmd_setup():
+    created = vault.run_setup()
+    if created:
+        msg = f"[green]✔ Созданы недостающие элементы:[/green]\n[#6c7086]└─ {', '.join(created)}[/#6c7086]"
+    else:
+        msg = "[green]✔ Все элементы хранилища уже на месте[/green]"
+    set_status(msg, border_color=COLORS["green"], title="[bold green]Setup[/bold green]")
+
+    settings_dict = gemini.read_settings()
+    if settings_dict["api_key"]:
+        gemini.ensure_models_synced(settings_dict)
+
+
+def cmd_exit() -> bool:
+    drafts = vault.get_all_drafts()
+    if drafts:
+        try:
+            ans = ui.console.input(f"[peach]» Есть активные черновики ({len(drafts)} шт.). Удалить их и выйти? [y/N]:[/peach] ").strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            return False
+        if ans not in ("y", "yes", "д", "да"):
+            return False
+    for f in drafts:
+        f.unlink(missing_ok=True)
+    ui.clear_screen()
+    return True
+
+
+def main():
+    if vault.is_vault_ready():
+        s = gemini.read_settings()
+        if s["api_key"]: gemini.ensure_models_synced(s)
+    else:
+        set_status("Хранилище не инициализировано. Запусти /setup", border_color=COLORS["red"], title="[bold red]✖ Внимание[/bold red]")
+
+    while True:
+        refresh_dashboard()
+        try:
+            raw = ui.console.input("[mauve]›[/mauve] ").strip()
+        except (KeyboardInterrupt, EOFError):
+            if cmd_exit(): break
+            continue
+
+        if not raw: continue
+
+        cmd = raw.split()[0]
+        if cmd not in ALWAYS_ALLOWED and not vault.is_vault_ready():
+            set_status("Сначала выполни команду /setup", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+            continue
+
+        if raw == "/setup":
+            cmd_setup()
+        elif raw.startswith("/key"):
+            cmd_key(raw.split()[1:])
+        elif raw == "/run":
+            cmd_run()
+        elif raw.startswith("/save"):
+            cmd_save(raw.split()[1:])
+        elif raw == "/status":
+            cmd_status()
+        elif raw.startswith("/check"):
+            cmd_check(raw.split()[1:])
+        elif raw in ("/help", "/?"):
+            set_status("Справка отображена в основном окне", border_color=COLORS["mauve"], title="Помощь")
+        elif raw == "/exit":
+            if cmd_exit(): break
+
+
+if __name__ == "__main__":
+    main()
