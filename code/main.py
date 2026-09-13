@@ -173,14 +173,21 @@ def cmd_run():
             if callout_stash:
                 out_text = vault.unmask_protected_callouts(out_text, callout_stash)
 
+            raw_current = str(meta.get("current") or "").strip()
+            target_dir = vault.determine_draft_target_dir(mode, current_path, raw_current)
+
             if is_targeted_focus:
                 final_text = cur_raw.replace(replace_target, out_text, 1)
+            elif mode == "new" and raw_current:
+                # Если явно пишем в существующую главу и в ней уже есть канон — склеиваем продолжение
+                canon_body = vault.get_chapter_canon_text(target_dir)
+                if canon_body:
+                    final_text = f"{canon_body.strip()}\n\n{out_text}"
+                else:
+                    final_text = out_text
             else:
                 final_text = out_text
 
-            # In-Place размещение: определяем целевую папку и кладем черновик сразу туда
-            raw_current = str(meta.get("current") or "")
-            target_dir = vault.determine_draft_target_dir(mode, current_path, raw_current)
             draft_path = vault.write_in_place_draft(target_dir, final_text, mode)
 
             rel_path = draft_path.relative_to(vault.VAULT)

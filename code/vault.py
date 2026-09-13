@@ -276,15 +276,38 @@ def get_next_global_draft_num() -> int:
     return max_num + 1
 
 
+def get_chapter_canon_text(chapter_dir: Path) -> str:
+    """Возвращает текст канонической версии главы (если в папке есть файл с canon: true)."""
+    if not chapter_dir.exists() or not chapter_dir.is_dir():
+        return ""
+    for p in sorted(chapter_dir.glob("v*.md")):
+        try:
+            meta, body = read_frontmatter(p)
+            if meta.get("canon") is True:
+                return body
+        except Exception:
+            continue
+    return ""
+
+
 def resolve_next_chapter_dir() -> Path:
-    """Находит номер следующей свободной главы и создает под нее папку."""
-    existing_dirs = [d for d in CHAPTERS_DIR.iterdir() if d.is_dir()]
-    chapter_nums = []
-    for d in existing_dirs:
+    """
+    Находит номер следующей главы, опираясь строго на наличие канона.
+    Пустые папки и папки только с черновиками игнорируются.
+    """
+    if not CHAPTERS_DIR.exists():
+        CHAPTERS_DIR.mkdir(parents=True, exist_ok=True)
+        return CHAPTERS_DIR / "1"
+
+    canon_chapter_nums = []
+    for d in CHAPTERS_DIR.iterdir():
+        if not d.is_dir():
+            continue
         m = re.search(r"(\d+)", d.name)
-        if m:
-            chapter_nums.append(int(m.group(1)))
-    next_num = (max(chapter_nums) + 1) if chapter_nums else 1
+        if m and get_chapter_canon_text(d):
+            canon_chapter_nums.append(int(m.group(1)))
+
+    next_num = (max(canon_chapter_nums) + 1) if canon_chapter_nums else 1
     target = CHAPTERS_DIR / str(next_num)
     target.mkdir(parents=True, exist_ok=True)
     return target
