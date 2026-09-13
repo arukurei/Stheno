@@ -81,9 +81,10 @@ def cmd_run():
 
     mode = meta.get("mode", "edit")
     try:
-        prompt_meta, system_instruction = vault.load_prompt_recipe(mode)
+        prompt_meta, system_instruction, prompt_version = vault.load_prompt_recipe(mode)
     except FileNotFoundError:
-        set_status(f"Не найден промпт для режима: {mode}", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        set_status(f"Не найден промпт для режима: {mode}", border_color=COLORS["red"],
+                   title="[bold red]✖ Ошибка[/bold red]")
         return
 
     # 1. Читаем current (только чтение!)
@@ -132,9 +133,14 @@ def cmd_run():
     full_context_str = "\n\n".join(context_blocks)
 
     # 4. Генерация
-    with ui.console.status(f"[mauve]Генерация[/mauve] [subtext]({mode} | {settings_dict['model']})...[/subtext]", spinner="dots"):
+    latency_ms = 0
+    ai_out = None
+    err_str = None
+
+    with ui.console.status(f"[mauve]Генерация[/mauve] [subtext]({mode} | {settings_dict['model']})...[/subtext]",
+                           spinner="dots"):
         try:
-            ai_out = gemini.call_gemini(
+            ai_out, latency_ms = gemini.call_gemini(
                 settings_dict=settings_dict,
                 system_instruction=system_instruction,
                 context_text=full_context_str,
@@ -143,42 +149,67 @@ def cmd_run():
                 history_text=history_text
             )
         except Exception as e:
-            set_status(f"Ошибка вызова: {e}", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
-            return
+            err_str = str(e)
 
     # 5. Вывод
     output_type = prompt_meta.get("output", "draft")
+    output_path_str = None
 
-    if output_type == "chat":
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M")
-        you_block = vault.to_callout("YOU", f"Вы ({ts})", user_text)
-        stheno_block = vault.to_callout("STHENO", "Сфено", ai_out)
+    if not err_str:
+        if output_type == "chat":
+            ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+            you_block = vault.to_callout("YOU", f"Вы ({ts})", user_text)
+            stheno_block = vault.to_callout("STHENO", "Сфено", ai_out)
 
-        with open(vault.STHENO_FILE, "a", encoding="utf-8") as f:
-            f.write(f"\n\n{you_block}\n\n{stheno_block}\n")
-        set_status("[green]✔ Ответ записан в stheno.md[/green]", border_color=COLORS["green"], title="[bold green]Диалог[/bold green]")
+            with open(vault.STHENO_FILE, "a", encoding="utf-8") as f:
+                f.write(f"\n\n{you_block}\n\n{stheno_block}\n")
 
-    else:
-        out_text = ai_out.strip()
-        if callout_stash:
-            out_text = vault.unmask_protected_callouts(out_text, callout_stash)
+            output_path_str = "stheno.md"
+            set_status("[green]✔ Ответ записан в stheno.md[/green]", border_color=COLORS["green"],
+                       title="[bold green]Диалог[/bold green]")
 
-        if is_targeted_focus:
-            final_text = cur_raw.replace(replace_target, out_text, 1)
         else:
-            final_text = out_text
+            out_text = ai_out.strip()
+            if callout_stash:
+                out_text = vault.unmask_protected_callouts(out_text, callout_stash)
 
-        # In-Place размещение: определяем целевую папку и кладем черновик сразу туда
-        target_dir = vault.determine_draft_target_dir(mode, current_path)
-        draft_path = vault.write_in_place_draft(target_dir, final_text, mode)
+            if is_targeted_focus:
+                final_text = cur_raw.replace(replace_target, out_text, 1)
+            else:
+                final_text = out_text
 
-        rel_path = draft_path.relative_to(vault.VAULT)
-        set_status(
-            f"[green]✔ Черновик создан:[/green] [teal]{rel_path}[/teal]\n"
-            f"[muted]└─ Принять в канон: /save {draft_path.stem.split('_')[-1]}[/muted]",
-            border_color=COLORS["green"],
-            title="[bold green]Успех[/bold green]"
-        )
+            # In-Place размещение: определяем целевую папку и кладем черновик сразу туда
+            raw_current = str(meta.get("current") or "")
+            target_dir = vault.determine_draft_target_dir(mode, current_path, raw_current)
+            draft_path = vault.write_in_place_draft(target_dir, final_text, mode)
+
+            rel_path = draft_path.relative_to(vault.VAULT)
+            output_path_str = str(rel_path)
+            set_status(
+                f"[green]✔ Черновик создан:[/green] [teal]{rel_path}[/teal]\n"
+                f"[muted]└─ Принять в канон: /save {draft_path.stem.split('_')[-1]}[/muted]",
+                border_color=COLORS["green"],
+                title="[bold green]Успех[/bold green]"
+            )
+    else:
+        set_status(f"Ошибка вызова: {err_str}", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+
+    vault.log_generation({
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "mode": mode,
+        "prompt_version": prompt_version,
+        "model": settings_dict["model"],
+        "temperature": settings_dict["temperature"],
+        "system_instruction": system_instruction,
+        "context_text": full_context_str,
+        "user_text": user_text,
+        "media_paths": [str(p) for p in (media_paths or [])],
+        "raw_response_text": ai_out,
+        "latency_ms": latency_ms,
+        "error": err_str,
+        "output_type": output_type,
+        "output_path": output_path_str
+    })
 
 
 def cmd_save(args):
@@ -224,9 +255,10 @@ def cmd_check(args):
         return
 
     try:
-        _, system_instruction = vault.load_prompt_recipe("audit")
+        _, system_instruction, prompt_version = vault.load_prompt_recipe("audit")
     except FileNotFoundError:
-        set_status("Промпт prompts/audit.md не найден", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        set_status("Промпт prompts/audit.md не найден", border_color=COLORS["red"],
+                   title="[bold red]✖ Ошибка[/bold red]")
         return
 
     scope = args[0] if args else "all"
@@ -236,17 +268,45 @@ def cmd_check(args):
     if scope in ("chapters", "plot", "all"):
         parts.append(f"### КАНОНИЧЕСКИЕ ГЛАВЫ\n{vault.read_canon_folder_as_text(vault.CHAPTERS_DIR)}")
 
+    context_text = "\n\n".join(parts)
+    user_text = "Найди противоречия и ошибки."
+    latency_ms = 0
+    res = None
+    err_str = None
+
     with ui.console.status("[mauve]Аудит канона на противоречия...[/mauve]", spinner="dots"):
         try:
-            res = gemini.call_gemini(settings_dict, system_instruction, "\n\n".join(parts), "Найди противоречия и ошибки.")
+            res, latency_ms = gemini.call_gemini(settings_dict, system_instruction, context_text, user_text)
         except Exception as e:
-            set_status(f"Ошибка аудита: {e}", border_color=COLORS["red"], title="[bold red]✖ Сбой[/bold red]")
-            return
+            err_str = str(e)
 
-    vault.LOGS_DIR.mkdir(exist_ok=True)
-    report = vault.LOGS_DIR / f"AUDIT_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
-    report.write_text(f"# Отчет аудита ({datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n{res}", encoding="utf-8")
-    set_status(f"[green]✔ Отчет сформирован:[/green] [teal]{report.relative_to(vault.VAULT)}[/teal]", border_color=COLORS["green"], title="[bold green]Аудит[/bold green]")
+    output_path_str = None
+    if not err_str:
+        vault.LOGS_DIR.mkdir(exist_ok=True)
+        report = vault.LOGS_DIR / f"AUDIT_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+        report.write_text(f"# Отчет аудита ({datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n{res}", encoding="utf-8")
+        output_path_str = str(report.relative_to(vault.VAULT))
+        set_status(f"[green]✔ Отчет сформирован:[/green] [teal]{output_path_str}[/teal]", border_color=COLORS["green"],
+                   title="[bold green]Аудит[/bold green]")
+    else:
+        set_status(f"Ошибка аудита: {err_str}", border_color=COLORS["red"], title="[bold red]✖ Сбой[/bold red]")
+
+    vault.log_generation({
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "mode": "audit",
+        "prompt_version": prompt_version,
+        "model": settings_dict["model"],
+        "temperature": settings_dict["temperature"],
+        "system_instruction": system_instruction,
+        "context_text": context_text,
+        "user_text": user_text,
+        "media_paths": [],
+        "raw_response_text": res,
+        "latency_ms": latency_ms,
+        "error": err_str,
+        "output_type": "audit",
+        "output_path": output_path_str
+    })
 
 
 def cmd_setup():

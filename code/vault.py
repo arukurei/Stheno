@@ -9,13 +9,14 @@ import settings
 
 # region Regex & Constants
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?\n)---\s*\n?(.*)$", re.DOTALL)
-FOCUS_TEXT_RE = re.compile(r"===(.*?)===", re.DOTALL)
+FOCUS_TEXT_RE = re.compile(r"==(.*?)==", re.DOTALL)
 FOCUS_CALLOUT_RE = re.compile(r'(> \[!FOCUS\](?:[^\n]*)\n(?:>.*(?:\n|$))*)', re.MULTILINE)
 WIKILINK_RE = re.compile(r"\[\[(.*?)(?:\|.*?)?\]\]")
 EMBED_RE = re.compile(r"!\[\[(.*?)\]\]")
 CALLOUT_RE = re.compile(r'(> \[!([A-Za-z0-9_-]+)\][^\n]*\n(?:>.*(?:\n|$))*)', re.MULTILINE)
 DRAFT_FILENAME_RE = re.compile(r"^draft_(\d+)\.md$")
 TITLE_H1_RE = re.compile(r"^#\s+(.+)$", re.MULTILINE)
+PROMPT_VERSION_RE = re.compile(r"^<!--\s*prompt_version:\s*(\S+)\s*-->\n?")
 
 PROTECTED_CALLOUT_TAGS = {"DIALOGUE", "DRAFT", "DIALOGUE-DRAFT", "NOTE", "TODO", "WARNING", "INFO", "FIXME"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
@@ -284,14 +285,17 @@ def resolve_next_chapter_dir() -> Path:
         if m:
             chapter_nums.append(int(m.group(1)))
     next_num = (max(chapter_nums) + 1) if chapter_nums else 1
-    target = CHAPTERS_DIR / f"{next_num:02d}"
+    target = CHAPTERS_DIR / str(next_num)
     target.mkdir(parents=True, exist_ok=True)
     return target
 
 
-def determine_draft_target_dir(mode: str, current_path: Path | None) -> Path:
+def determine_draft_target_dir(mode: str, current_path: Path | None, raw_current: str = "") -> Path:
     """Определяет физическую папку, куда должен лечь новый черновик."""
     if mode == "new":
+        clean_current = raw_current.strip()
+        if clean_current.isdigit():
+            return CHAPTERS_DIR / clean_current
         return resolve_next_chapter_dir()
     elif mode == "lore":
         return LORE_DIR
@@ -414,4 +418,20 @@ def load_prompt_recipe(mode: str):
     if not prompt_file.exists():
         raise FileNotFoundError(f"Файл промпта не найден: {prompt_file}")
     meta, system_instruction = read_frontmatter(prompt_file)
-    return meta, system_instruction
+
+    version_match = PROMPT_VERSION_RE.match(system_instruction)
+    prompt_version = version_match.group(1) if version_match else "unversioned"
+    if version_match:
+        system_instruction = system_instruction[version_match.end():]
+
+    return meta, system_instruction, prompt_version
+
+
+def log_generation(log_data: dict) -> None:
+    try:
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        log_file = LOGS_DIR / "generation_log.jsonl"
+        with open(log_file, "a", encoding="utf-8") as f:
+            f.write(json.dumps(log_data, ensure_ascii=False) + "\n")
+    except Exception:
+        pass  # Ошибка записи в лог не должна останавливать основную работу

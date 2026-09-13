@@ -133,6 +133,7 @@ def call_gemini(settings_dict, system_instruction, context_text, user_text, medi
     (vault.LOGS_DIR / "last_prompt.txt").write_text(log_text, encoding="utf-8")
 
     try:
+        start_time = time.perf_counter()
         response = _generate_with_retry(
             client,
             model=settings_dict["model"],
@@ -142,7 +143,8 @@ def call_gemini(settings_dict, system_instruction, context_text, user_text, medi
                 temperature=settings_dict["temperature"],
             ),
         )
-        return response.text
+        latency_ms = int((time.perf_counter() - start_time) * 1000)
+        return response.text, latency_ms
     finally:
         for f in uploaded_files:
             try:
