@@ -44,6 +44,9 @@ REQUIRED_FILES = (INPUT_FILE, STHENO_FILE, CONFIG_REF_FILE)
 INPUT_TEMPLATE = f"""---
 mode: "edit"
 current: ""
+tone: ""
+pacing: ""
+agenda: ""
 pinned_files:
   -
 api_key: ""
@@ -160,11 +163,129 @@ def read_canon_folder_as_text(folder: Path, exts=(".md",)):
     return "\n".join(chunks)
 
 
+def read_all_vault_for_stheno(exts=(".md",)) -> str:
+    """
+    Тотальное считывание хранилища для Сфено (Omnipresence).
+    Читает весь лор, все версии глав (включая неканонические) и референсы.
+    """
+    chunks = []
+    scan_dirs = (LORE_DIR, CHAPTERS_DIR, REFS_DIR)
+    for base_dir in scan_dirs:
+        if not base_dir.exists():
+            continue
+        for p in sorted(base_dir.rglob("*")):
+            if not p.is_file() or p.suffix not in exts or p.name == ".gitkeep" or p.name.startswith("draft_"):
+                continue
+            try:
+                _, body = read_frontmatter(p)
+                rel = p.relative_to(VAULT)
+                chunks.append(f"--- [{rel}] ---\n{body}\n")
+            except Exception:
+                continue
+    return "\n".join(chunks)
+
+
+def extract_focus_slots(raw_text: str, mode: str = "edit") -> tuple[str, list[dict]]:
+    """
+    Находит ВСЕ целевые фрагменты в документе и заменяет их временными метками.
+    Возвращает шаблон текста с метками и список слотов с оригинальным содержимым.
+    """
+    # Поддерживаем и базовые режимы, и deep-модификации (edit, edit-deep, dialog, dialog-deep)
+    pattern = FOCUS_TEXT_RE if mode.startswith("edit") else FOCUS_CALLOUT_RE
+    slots = []
+    template_parts = []
+    last_idx = 0
+    slot_id = 1
+
+    for match in pattern.finditer(raw_text):
+        full_match = match.group(0)
+        # Для regex ==(.*?)== берем group(1), для callout — весь блок
+        content = match.group(1) if mode == "edit" else full_match
+        start, end = match.span()
+
+        template_parts.append(raw_text[last_idx:start])
+        placeholder = f"__STHENO_SLOT_{slot_id}__"
+        template_parts.append(placeholder)
+
+        slots.append({
+            "id": slot_id,
+            "placeholder": placeholder,
+            "original_full": full_match,
+            "content": content.strip()
+        })
+        last_idx = end
+        slot_id += 1
+
+    template_parts.append(raw_text[last_idx:])
+    clean_template = "".join(template_parts)
+    return clean_template, slots
+
+
+def pack_slots_for_llm(slots: list[dict]) -> str:
+    """Упаковывает список слотов в строгий протокол для LLM."""
+    blocks = []
+    for s in slots:
+        blocks.append(f"<<<SLOT_{s['id']}>>>\n{s['content']}\n<<<END_SLOT_{s['id']}>>>")
+    return "\n\n".join(blocks)
+
+
+CLEAN_SCRATCHPAD_RE = re.compile(r"<(analysis|thought|scratchpad)>.*?</\1>", re.DOTALL | re.IGNORECASE)
+
+
+def unpack_slots_and_patch(clean_template: str, llm_response: str, slots: list[dict]) -> str:
+    """
+    Парсит ответ LLM по тегам <<<SLOT_N>>>, вырезает служебные теги рассуждений
+    (<analysis>, <thought>) и вставляет чистый текст обратно в документ.
+    """
+    slot_pattern = re.compile(r"<<<SLOT_(\d+)>>>(.*?)<<<END_SLOT_\1>>>", re.DOTALL)
+    replacements = {}
+
+    for match in slot_pattern.finditer(llm_response):
+        s_id = int(match.group(1))
+        raw_content = match.group(2)
+        # Отрезаем служебный блок рассуждений модели, оставляя чистую прозу
+        clean_content = CLEAN_SCRATCHPAD_RE.sub("", raw_content).strip()
+        replacements[s_id] = clean_content
+
+    # Fallback: если был 1 слот и модель не вернула теги слота
+    if not replacements and len(slots) == 1:
+        replacements[slots[0]["id"]] = CLEAN_SCRATCHPAD_RE.sub("", llm_response).strip()
+
+    result_text = clean_template
+    for s in slots:
+        new_val = replacements.get(s["id"], s["content"])
+        result_text = result_text.replace(s["placeholder"], new_val, 1)
+
+    return result_text
+
+
 def resolve_file_from_ref(ref_str: str) -> Path | None:
+    """
+    Строгий резолвер целевого документа:
+    - Число N: строго последний канонический файл (canon: true) в папке chapters/N/.
+    - [[файл]] или [[путь/файл]]: конкретный файл в хранилище (игнорируя директории).
+    """
     raw = str(ref_str or "").strip()
     if not raw:
         return None
 
+    # 1. Если передано число — ищем последний канон в папке соответствующей главы
+    if raw.isdigit():
+        chapter_dir = CHAPTERS_DIR / raw
+        if chapter_dir.is_dir():
+            canon_files = []
+            for p in sorted(chapter_dir.glob("v*.md")):
+                try:
+                    meta, _ = read_frontmatter(p)
+                    if meta.get("canon") is True:
+                        canon_files.append(p)
+                except Exception:
+                    continue
+            if canon_files:
+                return canon_files[-1]
+        return None
+
+    # 2. Если передана вики-ссылка [[...]] или прямой путь
     m = WIKILINK_RE.search(raw)
     clean = m.group(1).strip() if m else raw.strip("\"' ")
     if not clean:
@@ -177,14 +298,13 @@ def resolve_file_from_ref(ref_str: str) -> Path | None:
         return candidate.with_suffix(".md")
 
     target_name = Path(clean).name
-    matches = list(VAULT.rglob(target_name))
-    if matches:
-        return matches[0]
-
     if not target_name.endswith(".md"):
-        matches_md = list(VAULT.rglob(target_name + ".md"))
-        if matches_md:
-            return matches_md[0]
+        target_name += ".md"
+
+    # Ищем строго среди файлов, исключая случайное попадание в директории
+    for p in VAULT.rglob(target_name):
+        if p.is_file():
+            return p
 
     return None
 
@@ -313,20 +433,23 @@ def resolve_next_chapter_dir() -> Path:
     return target
 
 
-def determine_draft_target_dir(mode: str, current_path: Path | None, raw_current: str = "") -> Path:
-    """Определяет физическую папку, куда должен лечь новый черновик."""
+def determine_draft_target_dir(mode: str, current_path: Path | None) -> Path:
+    """
+    Определяет целевую директорию для сохранения черновика:
+    - new без current: новая папка главы (chapters/<next>/)
+    - new с current: папка целевой главы
+    - lore: всегда папка lore/
+    - edit / dialog: папка целевого файла
+    """
     if mode == "new":
-        clean_current = raw_current.strip()
-        if clean_current.isdigit():
-            return CHAPTERS_DIR / clean_current
+        if current_path and current_path.exists():
+            return current_path.parent
         return resolve_next_chapter_dir()
     elif mode == "lore":
         return LORE_DIR
     elif current_path and current_path.exists():
         return current_path.parent
-    else:
-        # Fallback если для edit не задан current
-        return CHAPTERS_DIR / "misc"
+    return CHAPTERS_DIR / "misc"
 
 
 def write_in_place_draft(target_dir: Path, text: str, mode: str) -> Path:

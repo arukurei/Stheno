@@ -36,12 +36,11 @@ def _generate_with_retry(client, **kwargs):
         except Exception as e:
             last_error = e
             if not _is_retryable(e) or attempt == MAX_RETRIES:
-                if _is_retryable(e):
-                    raise RuntimeError(
-                        "Google временно перегружен (503 UNAVAILABLE).\n"
-                        "💡 Смени в input.md модель на gemini-2.0-flash или gemini-1.5-flash"
-                    ) from e
-                raise
+                # Выводим оригинальное исключение SDK Google без цензуры и оберток
+                err_details = f"{type(e).__name__}: {e}"
+                if hasattr(e, "message"):
+                    err_details += f" | {e.message}"
+                raise RuntimeError(f"Google API Error [{err_details}]") from e
             time.sleep(BASE_DELAY)
     raise last_error
 
@@ -108,26 +107,66 @@ def ensure_models_synced(settings_dict):
         refresh_models(settings_dict["api_key"])
 
 
-def call_gemini(settings_dict, system_instruction, context_text, user_text, media_paths=None, history_text=None):
+def call_gemini(
+    settings_dict: dict,
+    system_instruction: str,
+    background_context: str,
+    active_context: str,
+    user_text: str,
+    media_paths: list | None = None,
+    history_text: str | None = None
+) -> tuple[str, int]:
+    """
+    Вызов Gemini с ролевым разделением контекста:
+    - Ход 1 (User): пассивная база знаний, лор, канон, история.
+    - Ход 2 (Model): симулированное подтверждение усвоения базы.
+    - Ход 3 (User): фокус текущей задачи, слоты и приказ к действию.
+    """
     client = get_client(settings_dict["api_key"])
-    blocks = []
-    if history_text:
-        blocks.append(f"### ИСТОРИЯ ДИАЛОГА СО СФЕНО\n{history_text}")
-    if context_text:
-        blocks.append(context_text)
-    blocks.append(f"### ЗАДАЧА\n{user_text}")
-    text_payload = "\n\n".join(blocks)
+    contents = []
 
-    parts = [text_payload]
+    # 1. Формируем пассивный контекст (фон)
+    bg_blocks = []
+    if history_text:
+        bg_blocks.append(f"### ИСТОРИЯ ДИАЛОГА СО СФЕНО\n{history_text}")
+    if background_context:
+        bg_blocks.append(background_context)
+
+    if bg_blocks:
+        contents.append(genai_types.Content(
+            role="user",
+            parts=[genai_types.Part.from_text(text="\n\n".join(bg_blocks))]
+        ))
+        contents.append(genai_types.Content(
+            role="model",
+            parts=[genai_types.Part.from_text(text="Справочные материалы и контекст изучены. Жду задачу.")]
+        ))
+
+    # 2. Формируем активный контекст задачи
+    active_blocks = []
+    if active_context:
+        active_blocks.append(active_context)
+    if user_text:
+        active_blocks.append(f"### ЗАДАЧА\n{user_text}")
+
+    active_payload = "\n\n".join(active_blocks)
+    active_parts = [genai_types.Part.from_text(text=active_payload)]
+
     uploaded_files = []
     if media_paths:
         uploaded_files = [client.files.upload(file=str(p)) for p in media_paths]
-        parts.extend(uploaded_files)
+        active_parts.extend(uploaded_files)
+
+    contents.append(genai_types.Content(
+        role="user",
+        parts=active_parts
+    ))
 
     vault.LOGS_DIR.mkdir(exist_ok=True)
     log_text = (
         f"=== SYSTEM INSTRUCTION ===\n{system_instruction}\n\n"
-        f"=== CONTENTS ===\n{text_payload}\n\n"
+        f"=== BACKGROUND (PASSIVE) ===\n{'\n\n'.join(bg_blocks)}\n\n"
+        f"=== ACTIVE TASK ===\n{active_payload}\n\n"
         f"=== ATTACHED FILES ===\n{[str(p) for p in (media_paths or [])]}\n"
     )
     (vault.LOGS_DIR / "last_prompt.txt").write_text(log_text, encoding="utf-8")
@@ -137,7 +176,7 @@ def call_gemini(settings_dict, system_instruction, context_text, user_text, medi
         response = _generate_with_retry(
             client,
             model=settings_dict["model"],
-            contents=parts,
+            contents=contents,
             config=genai_types.GenerateContentConfig(
                 system_instruction=system_instruction,
                 temperature=settings_dict["temperature"],

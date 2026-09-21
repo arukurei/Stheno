@@ -87,52 +87,81 @@ def cmd_run():
                    title="[bold red]✖ Ошибка[/bold red]")
         return
 
-    # 1. Читаем current (только чтение!)
+    # 1. Проверка и резолв current
     current_path = vault.resolve_current_path(meta)
     cur_raw = vault.resolve_current_text(meta)
     cur_expanded, auto_media = vault.expand_embeds_and_gather_media(cur_raw)
-    clean_current, focus_snippet, replace_target = vault.parse_focus_and_text(cur_expanded)
 
-    # 2. Изоляция слоев callouts для edit
-    callout_stash = {}
-    is_targeted_focus = (replace_target and replace_target != clean_current)
+    # Жесткие предусловия для режимов точечной правки (включая deep-версии)
+    focus_slots = []
+    clean_template = cur_expanded
+    is_patch_mode = mode.startswith(("edit", "dialog"))
 
-    if mode == "edit" and not is_targeted_focus:
-        clean_current, callout_stash = vault.mask_protected_callouts(clean_current)
-        focus_snippet = clean_current
+    if is_patch_mode:
+        if not current_path or not current_path.exists():
+            set_status(f"Для режима [{mode}] укажи файл в current (например, [[v1]] или номер главы)",
+                       border_color=COLORS["red"], title="[bold red]✖ Нет целевого файла[/bold red]")
+            return
 
-    # 3. Сборка контекста
-    context_blocks = []
+        clean_template, focus_slots = vault.extract_focus_slots(cur_expanded, mode=mode)
+        if not focus_slots:
+            marker = "==фокус==" if mode.startswith("edit") else "> [!FOCUS]"
+            set_status(f"В файле [{current_path.name}] не найдены маркеры {marker}",
+                       border_color=COLORS["yellow"], title="[bold yellow]» Фокус не найден[/bold yellow]")
+            return
+
+    # 2. Формирование пассивного фона (Background Context)
+    bg_blocks = []
     required_context = prompt_meta.get("context", [])
 
-    if "chapters" in required_context:
-        context_blocks.append(f"### ВСЕ КАНОНИЧЕСКИЕ ГЛАВЫ\n{vault.read_canon_folder_as_text(vault.CHAPTERS_DIR)}")
-    if "lore" in required_context:
-        context_blocks.append(f"### КАНОНИЧЕСКИЙ ЛОР\n{vault.read_canon_folder_as_text(vault.LORE_DIR)}")
-    if "current" in required_context and clean_current:
-        label = str(current_path.relative_to(vault.VAULT)) if current_path else "current"
-        context_blocks.append(f"### ТЕКУЩИЙ ДОКУМЕНТ ({label}):\n{clean_current}")
-    if "focus" in required_context and focus_snippet:
-        if focus_snippet != clean_current:
-            context_blocks.append(f"### ЦЕЛЕВОЙ ФРАГМЕНТ В ФОКУСЕ:\n{focus_snippet}")
-
-    media_paths = list(auto_media)
-    if "pinned" in required_context:
-        for p in vault.gather_pinned_files(meta):
-            if p.suffix.lower() in vault.IMAGE_EXTS:
-                if p not in media_paths:
-                    media_paths.append(p)
-            elif p.suffix in (".md", ".txt"):
-                _, p_body = vault.read_frontmatter(p)
-                context_blocks.append(f"### Файл: {p.relative_to(vault.VAULT)}\n{p_body}")
+    if mode == "stheno":
+        # Сфено получает всё хранилище целиком
+        bg_blocks.append(f"### ВСЕ МАТЕРИАЛЫ ПРОЕКТА (ЛОP, ГЛАВЫ, ЧЕРНОВИКИ):\n{vault.read_all_vault_for_stheno()}")
+    else:
+        if "chapters" in required_context:
+            bg_blocks.append(f"### КАНОНИЧЕСКИЕ ГЛАВЫ:\n{vault.read_canon_folder_as_text(vault.CHAPTERS_DIR)}")
+        if "lore" in required_context:
+            bg_blocks.append(f"### КАНОНИЧЕСКИЙ ЛОР:\n{vault.read_canon_folder_as_text(vault.LORE_DIR)}")
 
     history_text = None
     if "history" in required_context and vault.STHENO_FILE.exists():
         history_text = vault.STHENO_FILE.read_text(encoding="utf-8")
 
-    full_context_str = "\n\n".join(context_blocks)
+    background_context_str = "\n\n".join(bg_blocks)
 
-    # 4. Генерация
+    # 3. Формирование активного контекста (Active Task Context)
+    active_blocks = []
+    if "current" in required_context and clean_template:
+        label = str(current_path.relative_to(vault.VAULT)) if current_path else "current"
+        active_blocks.append(f"### ОКРУЖЕНИЕ СЦЕНЫ ({label}):\n{clean_template}")
+
+    # Драматургический профиль сцены из frontmatter (Вариант 3)
+    scene_directives = []
+    if meta.get("tone"):
+        scene_directives.append(f"- Атмосфера / Тон: {str(meta['tone']).strip()}")
+    if meta.get("pacing"):
+        scene_directives.append(f"- Темп / Ритм: {str(meta['pacing']).strip()}")
+    if meta.get("agenda"):
+        scene_directives.append(f"- Скрытые цели / Подтекст: {str(meta['agenda']).strip()}")
+
+    if scene_directives:
+        active_blocks.append(f"### ДРАМАТУРГИЧЕСКИЙ ПРОФИЛЬ СЦЕНЫ:\n" + "\n".join(scene_directives))
+
+    if focus_slots:
+        active_blocks.append(f"### ЦЕЛЕВЫЕ ФРАГМЕНТЫ ДЛЯ ОБРАБОТКИ:\n{vault.pack_slots_for_llm(focus_slots)}")
+
+    media_paths = list(auto_media)
+    if "pinned" in required_context:
+        for p in vault.gather_pinned_files(meta):
+            if p.suffix.lower() in vault.IMAGE_EXTS and p not in media_paths:
+                media_paths.append(p)
+            elif p.suffix in (".md", ".txt"):
+                _, p_body = vault.read_frontmatter(p)
+                active_blocks.append(f"### Файл: {p.relative_to(vault.VAULT)}\n{p_body}")
+
+    active_context_str = "\n\n".join(active_blocks)
+
+    # 4. Генерация с ролевым разделением
     latency_ms = 0
     ai_out = None
     err_str = None
@@ -143,7 +172,8 @@ def cmd_run():
             ai_out, latency_ms = gemini.call_gemini(
                 settings_dict=settings_dict,
                 system_instruction=system_instruction,
-                context_text=full_context_str,
+                background_context=background_context_str,
+                active_context=active_context_str,
                 user_text=user_text,
                 media_paths=media_paths,
                 history_text=history_text
@@ -151,7 +181,7 @@ def cmd_run():
         except Exception as e:
             err_str = str(e)
 
-    # 5. Вывод
+    # 5. Сборка результата
     output_type = prompt_meta.get("output", "draft")
     output_path_str = None
 
@@ -169,27 +199,22 @@ def cmd_run():
                        title="[bold green]Диалог[/bold green]")
 
         else:
-            out_text = ai_out.strip()
-            if callout_stash:
-                out_text = vault.unmask_protected_callouts(out_text, callout_stash)
+            target_dir = vault.determine_draft_target_dir(mode, current_path)
 
-            raw_current = str(meta.get("current") or "").strip()
-            target_dir = vault.determine_draft_target_dir(mode, current_path, raw_current)
-
-            if is_targeted_focus:
-                final_text = cur_raw.replace(replace_target, out_text, 1)
-            elif mode == "new" and raw_current:
-                # Если явно пишем в существующую главу и в ней уже есть канон — склеиваем продолжение
-                canon_body = vault.get_chapter_canon_text(target_dir)
-                if canon_body:
-                    final_text = f"{canon_body.strip()}\n\n{out_text}"
+            if is_patch_mode:
+                # Восстанавливаем слоты и вырезаем <analysis> обратно в шаблон документа
+                final_text = vault.unpack_slots_and_patch(clean_template, ai_out, focus_slots)
+            elif mode == "new":
+                if current_path:
+                    # Режим дописывания: склеиваем исходный файл + продолжение
+                    final_text = f"{cur_raw.strip()}\n\n{ai_out.strip()}"
                 else:
-                    final_text = out_text
+                    # Режим новой главы с нуля: чистый ответ ИИ без склейки
+                    final_text = ai_out.strip()
             else:
-                final_text = out_text
+                final_text = ai_out.strip()
 
             draft_path = vault.write_in_place_draft(target_dir, final_text, mode)
-
             rel_path = draft_path.relative_to(vault.VAULT)
             output_path_str = str(rel_path)
             set_status(
@@ -208,7 +233,8 @@ def cmd_run():
         "model": settings_dict["model"],
         "temperature": settings_dict["temperature"],
         "system_instruction": system_instruction,
-        "context_text": full_context_str,
+        "background_context": background_context_str,
+        "active_context": active_context_str,
         "user_text": user_text,
         "media_paths": [str(p) for p in (media_paths or [])],
         "raw_response_text": ai_out,
