@@ -24,6 +24,7 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 PROMPTS_YAML_FILE = PROMPTS_DIR / "prompts.yaml"
 STYLES_DIR = PROMPTS_DIR / "styles"
+LANGS_DIR = PROMPTS_DIR / "lang"
 # endregion
 
 
@@ -46,6 +47,7 @@ REQUIRED_FILES = (INPUT_FILE, STHENO_FILE, CONFIG_REF_FILE)
 INPUT_TEMPLATE = f"""---
 mode: "new"
 style: "default"
+lang: "ru"
 current: ""
 tone: ""
 pacing: ""
@@ -62,55 +64,68 @@ temperature: {settings.DEFAULT_TEMPERATURE}
 
 STHENO_TEMPLATE = "# Разговор со Сфено\n\n"
 
-PROMPTS_YAML_TEMPLATE = """modes:
-  new: new.md
-  edit: edit.md
-  edit-deep: edit-deep.md
-  dialog: dialog.md
-  dialog-deep: dialog-deep.md
-  stheno: stheno.md
-  audit: audit.md
-  lore: lore.md
-
-styles:
-  default: stheno-default.md
-  myth: homer-myth.md
-  pulp: action-pulp.md
-"""
-
 CONFIG_REF_TEMPLATE = """---
 modes:
 {modes}
 styles:
 {styles}
+languages:
+{languages}
 model:
   -
 ---
 
 # Справочник настроек
-Обновляется скриптом автоматически при /setup.
+Обновляется скриптом автоматически при запуске.
 """
 # endregion
 
 
 def read_prompts_registry() -> dict:
-    """Читает реестр промптов и стилей."""
+    """Читает реестр промптов и стилей с защитой от синтаксических ошибок."""
     if not PROMPTS_YAML_FILE.exists():
         return {"modes": {}, "styles": {}}
     try:
-        return yaml.safe_load(PROMPTS_YAML_FILE.read_text(encoding="utf-8")) or {"modes": {}, "styles": {}}
+        data = yaml.safe_load(PROMPTS_YAML_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return {"modes": {}, "styles": {}}
+        return data
     except Exception:
         return {"modes": {}, "styles": {}}
 
 
-def get_available_modes():
+def get_available_modes() -> list[str]:
+    """Возвращает список зарегистрированных режимов (первый — дефолтный)."""
     reg = read_prompts_registry()
-    return list(reg.get("modes", {}).keys()) or ["new", "edit", "dialog", "stheno", "audit"]
+    modes = list(reg.get("modes", {}).keys())
+    return modes if modes else ["new"]
 
 
-def get_available_styles():
+def get_available_styles() -> list[str]:
+    """Возвращает список зарегистрированных стилей (первый — дефолтный)."""
     reg = read_prompts_registry()
-    return list(reg.get("styles", {}).keys()) or ["default"]
+    styles = list(reg.get("styles", {}).keys())
+    return styles if styles else ["default"]
+
+
+def get_available_languages() -> list[str]:
+    """
+    Возвращает список зарегистрированных языков.
+    Берет секцию languages из prompts.yaml, либо сканирует prompts/lang/*.md.
+    """
+    reg = read_prompts_registry()
+    raw_langs = reg.get("languages") or reg.get("langs")
+    if isinstance(raw_langs, dict):
+        return list(raw_langs.keys())
+    elif isinstance(raw_langs, list) and raw_langs:
+        return [str(l).strip() for l in raw_langs if str(l).strip()]
+
+    if LANGS_DIR.exists():
+        found = [p.stem for p in sorted(LANGS_DIR.glob("*.md"))]
+        if found:
+            return found
+
+    return ["ru"]
 
 
 def is_vault_ready() -> bool:
@@ -118,10 +133,9 @@ def is_vault_ready() -> bool:
 
 
 def run_setup():
+    """Инициализирует структуру ТОЛЬКО внутри хранилища Obsidian."""
     created = []
     VAULT.mkdir(parents=True, exist_ok=True)
-    PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
-    STYLES_DIR.mkdir(parents=True, exist_ok=True)
 
     for d in REQUIRED_DIRS:
         was_missing = not d.exists()
@@ -130,10 +144,6 @@ def run_setup():
             (d / ".gitkeep").touch()
         if was_missing:
             created.append(str(d.relative_to(VAULT)) + "/")
-
-    if not PROMPTS_YAML_FILE.exists():
-        PROMPTS_YAML_FILE.write_text(PROMPTS_YAML_TEMPLATE, encoding="utf-8")
-        created.append("prompts/prompts.yaml")
 
     if not INPUT_FILE.exists():
         INPUT_FILE.write_text(INPUT_TEMPLATE, encoding="utf-8")
@@ -152,13 +162,24 @@ def run_setup():
     return created
 
 
-def read_frontmatter(path: Path):
-    text = path.read_text(encoding="utf-8")
+def read_frontmatter(path: Path) -> tuple[dict, str]:
+    """Безопасно читает Frontmatter, защищая процесс от сбоев невалидного YAML."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except Exception:
+        return {}, ""
+
     m = FRONTMATTER_RE.match(text)
     if not m:
         return {}, text
     meta_raw, body = m.groups()
-    meta = yaml.safe_load(meta_raw) or {}
+    try:
+        meta = yaml.safe_load(meta_raw)
+        if not isinstance(meta, dict):
+            meta = {}
+    except yaml.YAMLError as err:
+        # Помещаем причину ошибки внутрь словаря, предотвращая краш приложения
+        meta = {"_yaml_error": str(err)}
     return meta, body.strip("\n")
 
 
@@ -180,12 +201,78 @@ def update_yaml_field(path: Path, field: str, value):
     path.write_text(text, encoding="utf-8")
 
 
-def update_config_models(model_names):
+def update_config_models(model_names: list[str]) -> None:
     if not CONFIG_REF_FILE.exists():
         run_setup()
     meta, body = read_frontmatter(CONFIG_REF_FILE)
-    meta["model"] = model_names
+    if "_yaml_error" not in meta:
+        meta["model"] = model_names
+        write_with_frontmatter(CONFIG_REF_FILE, meta, body)
+
+
+def sync_vault_config() -> None:
+    """Синхронизирует актуальные modes, styles и languages из реестра в config.md."""
+    if not CONFIG_REF_FILE.exists():
+        return
+    meta, body = read_frontmatter(CONFIG_REF_FILE)
+    if "_yaml_error" in meta:
+        return
+    meta["modes"] = get_available_modes()
+    meta["styles"] = get_available_styles()
+    meta["languages"] = get_available_languages()
     write_with_frontmatter(CONFIG_REF_FILE, meta, body)
+
+
+def sanitize_input_frontmatter(available_models: list[str] | None = None) -> list[str]:
+    """
+    Проверяет frontmatter в input.md.
+    Если mode/style/lang/model не заданы или отсутствуют в списках —
+    автоматически выставляет первый доступный элемент по умолчанию.
+    """
+    if not INPUT_FILE.exists():
+        return []
+
+    meta, body = read_frontmatter(INPUT_FILE)
+    if "_yaml_error" in meta:
+        return []
+
+    updated = False
+    modes = get_available_modes()
+    styles = get_available_styles()
+    languages = get_available_languages()
+
+    current_mode = str(meta.get("mode") or "").strip()
+    if current_mode not in modes:
+        meta["mode"] = modes[0]
+        updated = True
+
+    current_style = str(meta.get("style") or "").strip()
+    if current_style not in styles:
+        meta["style"] = styles[0]
+        updated = True
+
+    current_lang = str(meta.get("lang") or "").strip()
+    if current_lang not in languages:
+        meta["lang"] = languages[0]
+        updated = True
+
+    models_pool = available_models
+    if not models_pool and CONFIG_REF_FILE.exists():
+        cfg_meta, _ = read_frontmatter(CONFIG_REF_FILE)
+        raw_models = cfg_meta.get("model")
+        if isinstance(raw_models, list) and raw_models and raw_models[0]:
+            models_pool = [m for m in raw_models if m]
+
+    if models_pool:
+        current_model = str(meta.get("model") or "").strip()
+        if current_model not in models_pool:
+            meta["model"] = models_pool[0]
+            updated = True
+
+    if updated:
+        write_with_frontmatter(INPUT_FILE, meta, body)
+
+    return [meta.get("mode", ""), meta.get("style", ""), meta.get("lang", ""), meta.get("model", "")]
 
 
 def read_canon_folder_as_text(folder: Path, exts=(".md",)):
@@ -602,13 +689,31 @@ def parse_focus_and_text(raw_text: str):
     return raw_text, raw_text, raw_text
 
 
-def load_prompt_recipe(mode: str, style_key: str = "default"):
+def load_prompt_recipe(mode: str, style_key: str = "default", lang: str = "ru"):
+    """
+    Загружает и собирает рецепт промпта:
+    1. Находит файл режима (строка или маппинг под конкретный язык).
+    2. Внедряет правила стиля ({{STYLE_RULES}}).
+    3. Внедряет правила языка ({{LANG_RULES}} или конкатенация в конец).
+    """
     registry = read_prompts_registry()
 
-    # 1. Поиск файла для режима (mode) по реестру
-    mode_filename = registry.get("modes", {}).get(mode)
-    if not mode_filename:
+    # 1. Разрешение файла режима: поддержка как строки, так и словаря языков
+    mode_entry = registry.get("modes", {}).get(mode)
+    if not mode_entry:
         raise FileNotFoundError(f"Режим '{mode}' не зарегистрирован в prompts.yaml")
+
+    mode_filename = None
+    if isinstance(mode_entry, dict):
+        mode_filename = mode_entry.get(lang)
+        if not mode_filename:
+            # Fallback: первый доступный язык в словаре режима
+            mode_filename = next(iter(mode_entry.values()), None)
+    elif isinstance(mode_entry, str):
+        mode_filename = mode_entry
+
+    if not mode_filename:
+        raise FileNotFoundError(f"Не удалось определить файл для режима '{mode}' (язык: '{lang}')")
 
     prompt_file = PROMPTS_DIR / mode_filename
     if not prompt_file.exists():
@@ -621,10 +726,9 @@ def load_prompt_recipe(mode: str, style_key: str = "default"):
     if version_match:
         system_instruction = system_instruction[version_match.end():]
 
-    # 2. Инъекция стиля: заменяем {{STYLE_RULES}} на содержимое файла стиля
+    # 2. Инъекция стиля: заменяем {{STYLE_RULES}}
     if "{{STYLE_RULES}}" in system_instruction:
         style_filename = registry.get("styles", {}).get(style_key)
-        # Если стиль не найден, делаем fallback на default
         if not style_filename and style_key != "default":
             style_filename = registry.get("styles", {}).get("default")
 
@@ -635,6 +739,29 @@ def load_prompt_recipe(mode: str, style_key: str = "default"):
                 style_text = style_file.read_text(encoding="utf-8").strip()
 
         system_instruction = system_instruction.replace("{{STYLE_RULES}}", style_text)
+
+    # 3. Инъекция правил языка: читаем prompts/lang/{lang}.md
+    raw_lang_entry = registry.get("languages", {}).get(lang) if isinstance(registry.get("languages"), dict) else None
+    target_filename = Path(raw_lang_entry).name if raw_lang_entry else f"{lang}.md"
+    lang_file = LANGS_DIR / target_filename
+
+    # Если файла запрошенного языка нет на диске — пробуем взять файл дефолтного (первого) языка
+    if not lang_file.exists():
+        default_lang = get_available_languages()[0]
+        raw_default = registry.get("languages", {}).get(default_lang) if isinstance(registry.get("languages"),
+                                                                                    dict) else None
+        fallback_filename = Path(raw_default).name if raw_default else f"{default_lang}.md"
+        lang_file = LANGS_DIR / fallback_filename
+
+    lang_text = ""
+    if lang_file.exists():
+        lang_text = lang_file.read_text(encoding="utf-8").strip()
+
+    if "{{LANG_RULES}}" in system_instruction:
+        system_instruction = system_instruction.replace("{{LANG_RULES}}", lang_text)
+    elif lang_text:
+        # Если в промпте режима нет плейсхолдера {{LANG_RULES}}, безопасно добавляем правила в конец
+        system_instruction = f"{system_instruction.rstrip()}\n\nПРАВИЛА ЯЗЫКА ({lang.upper()}):\n{lang_text}"
 
     return meta, system_instruction, prompt_version
 

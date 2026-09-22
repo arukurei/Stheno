@@ -67,6 +67,14 @@ def cmd_key(args):
 
 def cmd_run():
     meta, body = vault.read_frontmatter(vault.INPUT_FILE)
+    if "_yaml_error" in meta:
+        set_status(
+            f"Синтаксическая ошибка YAML в input.md:\n[#6c7086]└─ {meta['_yaml_error']}[/#6c7086]",
+            border_color=COLORS["red"],
+            title="[bold red]✖ Ошибка YAML[/bold red]"
+        )
+        return
+
     settings_dict = gemini.read_settings(meta)
 
     if not settings_dict["api_key"]:
@@ -81,9 +89,10 @@ def cmd_run():
 
     mode = str(meta.get("mode") or "new").strip()
     style_key = str(meta.get("style") or "default").strip()
+    lang = str(meta.get("lang") or "ru").strip()
 
     try:
-        prompt_meta, system_instruction, prompt_version = vault.load_prompt_recipe(mode, style_key)
+        prompt_meta, system_instruction, prompt_version = vault.load_prompt_recipe(mode, style_key, lang)
     except FileNotFoundError as e:
         set_status(str(e), border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
         return
@@ -231,6 +240,7 @@ def cmd_run():
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "mode": mode,
         "style": style_key,
+        "lang": lang,
         "prompt_version": prompt_version,
         "model": settings_dict["model"],
         "temperature": settings_dict["temperature"],
@@ -364,8 +374,17 @@ def cmd_exit() -> bool:
 
 def main():
     if vault.is_vault_ready():
+        # 1. Синхронизируем режимы, стили и языки из prompts.yaml в config.md
+        vault.sync_vault_config()
+
+        # 2. Синхронизируем список доступных моделей через API
         s = gemini.read_settings()
-        if s["api_key"]: gemini.ensure_models_synced(s)
+        discovered_models = None
+        if s["api_key"]:
+            discovered_models = gemini.refresh_models(s["api_key"])
+
+        # 3. Валидируем input.md (mode, style, lang, model) и выставляем первые элементы при сбое
+        vault.sanitize_input_frontmatter(available_models=discovered_models)
     else:
         set_status("Хранилище не инициализировано. Запусти /setup", border_color=COLORS["red"], title="[bold red]✖ Внимание[/bold red]")
 
