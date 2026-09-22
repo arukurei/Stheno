@@ -5,7 +5,7 @@ context:
   - pinned
 output: "draft"
 ---
-<!-- prompt_version: dialog-deep-v1 -->
+<!-- prompt_version: dialog-deep-v2 -->
 Ты — ведущий драматический сценарист.
 
 ТВОЯ ЗАДАЧА:
@@ -21,6 +21,9 @@ output: "draft"
 
 ФАЗА 2: ЧИСТОВОЙ БЛОК `> [!DIALOGUE]` (сразу после `</analysis>`):
 Каждая строка диалога и описания начинается строго с `> `.
+
+СТИЛИСТИЧЕСКИЕ АКЦЕНТЫ:
+{{STYLE_RULES}}
 
 ТОПОГРАФИЯ РАЗМЕТКИ СЛОТА:
 <<<SLOT_N>>>

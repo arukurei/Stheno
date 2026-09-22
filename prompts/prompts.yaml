@@ -1,0 +1,14 @@
+modes:
+  new: new.md
+  edit: edit.md
+  edit-deep: edit-deep.md
+  dialog: dialog.md
+  dialog-deep: dialog-deep.md
+  stheno: stheno.md
+  audit: audit.md
+  lore: lore.md
+
+styles:
+  default: stheno-default.md
+  myth: homer-myth.md
+  pulp: action-pulp.md

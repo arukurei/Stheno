@@ -22,6 +22,8 @@ PROTECTED_CALLOUT_TAGS = {"DIALOGUE", "DRAFT", "DIALOGUE-DRAFT", "NOTE", "TODO",
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+PROMPTS_YAML_FILE = PROMPTS_DIR / "prompts.yaml"
+STYLES_DIR = PROMPTS_DIR / "styles"
 # endregion
 
 
@@ -42,7 +44,8 @@ REQUIRED_FILES = (INPUT_FILE, STHENO_FILE, CONFIG_REF_FILE)
 
 # region Templates
 INPUT_TEMPLATE = f"""---
-mode: "edit"
+mode: "new"
+style: "default"
 current: ""
 tone: ""
 pacing: ""
@@ -59,23 +62,55 @@ temperature: {settings.DEFAULT_TEMPERATURE}
 
 STHENO_TEMPLATE = "# Разговор со Сфено\n\n"
 
+PROMPTS_YAML_TEMPLATE = """modes:
+  new: new.md
+  edit: edit.md
+  edit-deep: edit-deep.md
+  dialog: dialog.md
+  dialog-deep: dialog-deep.md
+  stheno: stheno.md
+  audit: audit.md
+  lore: lore.md
+
+styles:
+  default: stheno-default.md
+  myth: homer-myth.md
+  pulp: action-pulp.md
+"""
+
 CONFIG_REF_TEMPLATE = """---
-mode:
+modes:
 {modes}
+styles:
+{styles}
 model:
   -
 ---
 
 # Справочник настроек
-Обновляется скриптом автоматически.
+Обновляется скриптом автоматически при /setup.
 """
 # endregion
 
 
+def read_prompts_registry() -> dict:
+    """Читает реестр промптов и стилей."""
+    if not PROMPTS_YAML_FILE.exists():
+        return {"modes": {}, "styles": {}}
+    try:
+        return yaml.safe_load(PROMPTS_YAML_FILE.read_text(encoding="utf-8")) or {"modes": {}, "styles": {}}
+    except Exception:
+        return {"modes": {}, "styles": {}}
+
+
 def get_available_modes():
-    if not PROMPTS_DIR.exists():
-        return ["edit", "stheno", "dialog", "new", "lore", "audit"]
-    return [p.stem for p in sorted(PROMPTS_DIR.glob("*.md"))]
+    reg = read_prompts_registry()
+    return list(reg.get("modes", {}).keys()) or ["new", "edit", "dialog", "stheno", "audit"]
+
+
+def get_available_styles():
+    reg = read_prompts_registry()
+    return list(reg.get("styles", {}).keys()) or ["default"]
 
 
 def is_vault_ready() -> bool:
@@ -85,6 +120,9 @@ def is_vault_ready() -> bool:
 def run_setup():
     created = []
     VAULT.mkdir(parents=True, exist_ok=True)
+    PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
+    STYLES_DIR.mkdir(parents=True, exist_ok=True)
+
     for d in REQUIRED_DIRS:
         was_missing = not d.exists()
         d.mkdir(parents=True, exist_ok=True)
@@ -92,6 +130,10 @@ def run_setup():
             (d / ".gitkeep").touch()
         if was_missing:
             created.append(str(d.relative_to(VAULT)) + "/")
+
+    if not PROMPTS_YAML_FILE.exists():
+        PROMPTS_YAML_FILE.write_text(PROMPTS_YAML_TEMPLATE, encoding="utf-8")
+        created.append("prompts/prompts.yaml")
 
     if not INPUT_FILE.exists():
         INPUT_FILE.write_text(INPUT_TEMPLATE, encoding="utf-8")
@@ -103,7 +145,8 @@ def run_setup():
 
     if not CONFIG_REF_FILE.exists():
         modes_yaml = "\n".join(f"  - {m}" for m in get_available_modes())
-        CONFIG_REF_FILE.write_text(CONFIG_REF_TEMPLATE.format(modes=modes_yaml), encoding="utf-8")
+        styles_yaml = "\n".join(f"  - {s}" for s in get_available_styles())
+        CONFIG_REF_FILE.write_text(CONFIG_REF_TEMPLATE.format(modes=modes_yaml, styles=styles_yaml), encoding="utf-8")
         created.append(CONFIG_REF_FILE.name)
 
     return created
@@ -559,16 +602,39 @@ def parse_focus_and_text(raw_text: str):
     return raw_text, raw_text, raw_text
 
 
-def load_prompt_recipe(mode: str):
-    prompt_file = PROMPTS_DIR / f"{mode}.md"
+def load_prompt_recipe(mode: str, style_key: str = "default"):
+    registry = read_prompts_registry()
+
+    # 1. Поиск файла для режима (mode) по реестру
+    mode_filename = registry.get("modes", {}).get(mode)
+    if not mode_filename:
+        raise FileNotFoundError(f"Режим '{mode}' не зарегистрирован в prompts.yaml")
+
+    prompt_file = PROMPTS_DIR / mode_filename
     if not prompt_file.exists():
-        raise FileNotFoundError(f"Файл промпта не найден: {prompt_file}")
+        raise FileNotFoundError(f"Файл промпта для режима '{mode}' не найден: {prompt_file}")
+
     meta, system_instruction = read_frontmatter(prompt_file)
 
     version_match = PROMPT_VERSION_RE.match(system_instruction)
     prompt_version = version_match.group(1) if version_match else "unversioned"
     if version_match:
         system_instruction = system_instruction[version_match.end():]
+
+    # 2. Инъекция стиля: заменяем {{STYLE_RULES}} на содержимое файла стиля
+    if "{{STYLE_RULES}}" in system_instruction:
+        style_filename = registry.get("styles", {}).get(style_key)
+        # Если стиль не найден, делаем fallback на default
+        if not style_filename and style_key != "default":
+            style_filename = registry.get("styles", {}).get("default")
+
+        style_text = ""
+        if style_filename:
+            style_file = STYLES_DIR / style_filename
+            if style_file.exists():
+                style_text = style_file.read_text(encoding="utf-8").strip()
+
+        system_instruction = system_instruction.replace("{{STYLE_RULES}}", style_text)
 
     return meta, system_instruction, prompt_version
 

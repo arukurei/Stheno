@@ -79,12 +79,13 @@ def cmd_run():
         set_status("Задача в input.md пуста", border_color=COLORS["yellow"], title="[bold yellow]» Предупреждение[/bold yellow]")
         return
 
-    mode = meta.get("mode", "edit")
+    mode = str(meta.get("mode") or "new").strip()
+    style_key = str(meta.get("style") or "default").strip()
+
     try:
-        prompt_meta, system_instruction, prompt_version = vault.load_prompt_recipe(mode)
-    except FileNotFoundError:
-        set_status(f"Не найден промпт для режима: {mode}", border_color=COLORS["red"],
-                   title="[bold red]✖ Ошибка[/bold red]")
+        prompt_meta, system_instruction, prompt_version = vault.load_prompt_recipe(mode, style_key)
+    except FileNotFoundError as e:
+        set_status(str(e), border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
         return
 
     # 1. Проверка и резолв current
@@ -229,6 +230,7 @@ def cmd_run():
     vault.log_generation({
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "mode": mode,
+        "style": style_key,
         "prompt_version": prompt_version,
         "model": settings_dict["model"],
         "temperature": settings_dict["temperature"],
@@ -356,16 +358,6 @@ def cmd_setup():
 
 
 def cmd_exit() -> bool:
-    drafts = vault.get_all_drafts()
-    if drafts:
-        try:
-            ans = ui.console.input(f"[peach]» Есть активные черновики ({len(drafts)} шт.). Удалить их и выйти? [y/N]:[/peach] ").strip().lower()
-        except (KeyboardInterrupt, EOFError):
-            return False
-        if ans not in ("y", "yes", "д", "да"):
-            return False
-    for f in drafts:
-        f.unlink(missing_ok=True)
     ui.clear_screen()
     return True
 

@@ -44,7 +44,7 @@ def render_help():
     table.add_row("/check [scope]", "Аудит канона на противоречия (all|lore|chapters)")
     table.add_row("/key [ключ]", "Установить и проверить API-ключ")
     table.add_row("/setup", "Инициализировать структуру хранилища")
-    table.add_row("/exit", "Очистить черновики сессии и выйти")
+    table.add_row("/exit", "Выйти из программы (черновики сохраняются)")
 
     console.print(draw_box(table, border_color=COLORS["blue"], title=f"[bold {COLORS['blue']}]Команды[/bold {COLORS['blue']}]"))
 
