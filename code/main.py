@@ -383,8 +383,15 @@ def main():
         if s["api_key"]:
             discovered_models = gemini.refresh_models(s["api_key"])
 
-        # 3. Валидируем input.md (mode, style, lang, model) и выставляем первые элементы при сбое
-        vault.sanitize_input_frontmatter(available_models=discovered_models)
+        # 3. Миграция схемы и санитизация: дописываем новые поля в старый input.md
+        migrations = vault.migrate_and_sanitize_input(available_models=discovered_models)
+        if any(item.startswith("+ поле") for item in migrations):
+            added_fields = [item.replace("+ поле ", "") for item in migrations if item.startswith("+ поле")]
+            set_status(
+                f"[green]✔ Схема input.md обновлена[/green]\n[#6c7086]└─ Добавлены параметры: {', '.join(added_fields)}[/#6c7086]",
+                border_color=COLORS["green"],
+                title="[bold green]Миграция схемы[/bold green]"
+            )
     else:
         set_status("Хранилище не инициализировано. Запусти /setup", border_color=COLORS["red"], title="[bold red]✖ Внимание[/bold red]")
 

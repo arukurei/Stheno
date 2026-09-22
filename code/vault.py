@@ -211,7 +211,10 @@ def update_config_models(model_names: list[str]) -> None:
 
 
 def sync_vault_config() -> None:
-    """Синхронизирует актуальные modes, styles и languages из реестра в config.md."""
+    """
+    Синхронизирует актуальные modes, styles и languages в config.md.
+    Гарантирует наличие всех ключевых секций конфигурации в старых хранилищах.
+    """
     if not CONFIG_REF_FILE.exists():
         return
     meta, body = read_frontmatter(CONFIG_REF_FILE)
@@ -220,14 +223,37 @@ def sync_vault_config() -> None:
     meta["modes"] = get_available_modes()
     meta["styles"] = get_available_styles()
     meta["languages"] = get_available_languages()
+    if "model" not in meta:
+        meta["model"] = []
     write_with_frontmatter(CONFIG_REF_FILE, meta, body)
 
 
-def sanitize_input_frontmatter(available_models: list[str] | None = None) -> list[str]:
+def get_default_input_schema() -> dict:
     """
-    Проверяет frontmatter в input.md.
-    Если mode/style/lang/model не заданы или отсутствуют в списках —
-    автоматически выставляет первый доступный элемент по умолчанию.
+    Эталонная декларативная схема параметров input.md.
+    При добавлении нового параметра в проект достаточно дописать его сюда.
+    """
+    return {
+        "mode": get_available_modes()[0],
+        "style": get_available_styles()[0],
+        "lang": get_available_languages()[0],
+        "current": "",
+        "tone": "",
+        "pacing": "",
+        "agenda": "",
+        "pinned_files": [],
+        "api_key": "",
+        "model": "",
+        "temperature": settings.DEFAULT_TEMPERATURE,
+    }
+
+
+def migrate_and_sanitize_input(available_models: list[str] | None = None) -> list[str]:
+    """
+    Декларативная миграция и санитизация схемы input.md:
+    1. Инжектирует любые новые поля схемы, отсутствующие в старом хранилище.
+    2. Проверяет корректность значений (mode, style, lang, model) и сбрасывает на дефолт при сбое.
+    3. Сохраняет тело файла (body) и уже настроенные пользователем поля в неприкосновенности.
     """
     if not INPUT_FILE.exists():
         return []
@@ -236,7 +262,16 @@ def sanitize_input_frontmatter(available_models: list[str] | None = None) -> lis
     if "_yaml_error" in meta:
         return []
 
-    updated = False
+    changes = []
+    schema = get_default_input_schema()
+
+    # Шаг 1: Автомиграция — находим и добавляем только те поля, которых нет в файле
+    for key, default_value in schema.items():
+        if key not in meta:
+            meta[key] = default_value
+            changes.append(f"+ поле '{key}'")
+
+    # Шаг 2: Валидация существующих значений со сбросом на первые элементы списков
     modes = get_available_modes()
     styles = get_available_styles()
     languages = get_available_languages()
@@ -244,17 +279,17 @@ def sanitize_input_frontmatter(available_models: list[str] | None = None) -> lis
     current_mode = str(meta.get("mode") or "").strip()
     if current_mode not in modes:
         meta["mode"] = modes[0]
-        updated = True
+        changes.append(f"mode: '{current_mode}' -> '{modes[0]}'")
 
     current_style = str(meta.get("style") or "").strip()
     if current_style not in styles:
         meta["style"] = styles[0]
-        updated = True
+        changes.append(f"style: '{current_style}' -> '{styles[0]}'")
 
     current_lang = str(meta.get("lang") or "").strip()
     if current_lang not in languages:
         meta["lang"] = languages[0]
-        updated = True
+        changes.append(f"lang: '{current_lang}' -> '{languages[0]}'")
 
     models_pool = available_models
     if not models_pool and CONFIG_REF_FILE.exists():
@@ -267,12 +302,16 @@ def sanitize_input_frontmatter(available_models: list[str] | None = None) -> lis
         current_model = str(meta.get("model") or "").strip()
         if current_model not in models_pool:
             meta["model"] = models_pool[0]
-            updated = True
+            changes.append(f"model: '{current_model}' -> '{models_pool[0]}'")
 
-    if updated:
+    if changes:
         write_with_frontmatter(INPUT_FILE, meta, body)
 
-    return [meta.get("mode", ""), meta.get("style", ""), meta.get("lang", ""), meta.get("model", "")]
+    return changes
+
+
+# Алиас для сохранения обратной совместимости вызовов
+sanitize_input_frontmatter = migrate_and_sanitize_input
 
 
 def read_canon_folder_as_text(folder: Path, exts=(".md",)):
