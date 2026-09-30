@@ -230,13 +230,17 @@ def sync_vault_config() -> None:
 
 def get_default_input_schema() -> dict:
     """
-    Эталонная декларативная схема параметров input.md.
-    При добавлении нового параметра в проект достаточно дописать его сюда.
+    Считывает эталонную схему полей input.md прямо из prompts.yaml (секция input_schema).
+    Значения 'auto' автоматически заменяются на первые элементы из списков modes, styles, lang.
     """
-    return {
-        "mode": get_available_modes()[0],
-        "style": get_available_styles()[0],
-        "lang": get_available_languages()[0],
+    reg = read_prompts_registry()
+    yaml_schema = reg.get("input_schema")
+
+    # Базовый резервный минимум на случай, если секция в YAML ещё не создана
+    schema: dict = {
+        "mode": "auto",
+        "style": "auto",
+        "lang": "auto",
         "current": "",
         "tone": "",
         "pacing": "",
@@ -246,6 +250,19 @@ def get_default_input_schema() -> dict:
         "model": "",
         "temperature": settings.DEFAULT_TEMPERATURE,
     }
+
+    if isinstance(yaml_schema, dict):
+        schema.update(yaml_schema)
+
+    # Динамически разрешаем маркеры 'auto' в первые доступные элементы
+    if schema.get("mode") == "auto":
+        schema["mode"] = get_available_modes()[0]
+    if schema.get("style") == "auto":
+        schema["style"] = get_available_styles()[0]
+    if schema.get("lang") == "auto":
+        schema["lang"] = get_available_languages()[0]
+
+    return schema
 
 
 def migrate_and_sanitize_input(available_models: list[str] | None = None) -> list[str]:
@@ -728,35 +745,51 @@ def parse_focus_and_text(raw_text: str):
     return raw_text, raw_text, raw_text
 
 
+def _resolve_localized_path(
+    entry: str | dict | None,
+    lang: str,
+    base_dir: Path,
+    default_lang: str = "ru"
+) -> Path | None:
+    """
+    Универсальный резолвер путей к файлам с поддержкой мультиязычности.
+    Принимает либо строку с именем файла, либо словарь вида {'ru': 'file_ru.md', 'en': 'file_en.md'}.
+    При отсутствии целевого языка откатывается на default_lang или первый доступный вариант.
+    """
+    if not entry:
+        return None
+
+    filename = None
+    if isinstance(entry, str):
+        filename = entry
+    elif isinstance(entry, dict):
+        filename = entry.get(lang) or entry.get(default_lang) or next(iter(entry.values()), None)
+
+    if not filename:
+        return None
+
+    target_path = base_dir / Path(filename).name
+    return target_path if target_path.exists() else None
+
+
 def load_prompt_recipe(mode: str, style_key: str = "default", lang: str = "ru"):
     """
     Загружает и собирает рецепт промпта:
-    1. Находит файл режима (строка или маппинг под конкретный язык).
-    2. Внедряет правила стиля ({{STYLE_RULES}}).
+    1. Находит файл режима через универсальный резолвер локализации.
+    2. Находит и внедряет правила стиля ({{STYLE_RULES}}) с учетом языка.
     3. Внедряет правила языка ({{LANG_RULES}} или конкатенация в конец).
     """
     registry = read_prompts_registry()
+    default_lang = get_available_languages()[0]
 
-    # 1. Разрешение файла режима: поддержка как строки, так и словаря языков
+    # 1. Универсальное разрешение файла режима
     mode_entry = registry.get("modes", {}).get(mode)
     if not mode_entry:
         raise FileNotFoundError(f"Режим '{mode}' не зарегистрирован в prompts.yaml")
 
-    mode_filename = None
-    if isinstance(mode_entry, dict):
-        mode_filename = mode_entry.get(lang)
-        if not mode_filename:
-            # Fallback: первый доступный язык в словаре режима
-            mode_filename = next(iter(mode_entry.values()), None)
-    elif isinstance(mode_entry, str):
-        mode_filename = mode_entry
-
-    if not mode_filename:
-        raise FileNotFoundError(f"Не удалось определить файл для режима '{mode}' (язык: '{lang}')")
-
-    prompt_file = PROMPTS_DIR / mode_filename
-    if not prompt_file.exists():
-        raise FileNotFoundError(f"Файл промпта для режима '{mode}' не найден: {prompt_file}")
+    prompt_file = _resolve_localized_path(mode_entry, lang, PROMPTS_DIR, default_lang)
+    if not prompt_file:
+        raise FileNotFoundError(f"Файл промпта для режима '{mode}' (язык: '{lang}') не найден на диске")
 
     meta, system_instruction = read_frontmatter(prompt_file)
 
@@ -765,17 +798,14 @@ def load_prompt_recipe(mode: str, style_key: str = "default", lang: str = "ru"):
     if version_match:
         system_instruction = system_instruction[version_match.end():]
 
-    # 2. Инъекция стиля: заменяем {{STYLE_RULES}}
+    # 2. Универсальное разрешение и инъекция стиля: заменяем {{STYLE_RULES}}
     if "{{STYLE_RULES}}" in system_instruction:
-        style_filename = registry.get("styles", {}).get(style_key)
-        if not style_filename and style_key != "default":
-            style_filename = registry.get("styles", {}).get("default")
+        style_entry = registry.get("styles", {}).get(style_key)
+        if not style_entry and style_key != "default":
+            style_entry = registry.get("styles", {}).get("default")
 
-        style_text = ""
-        if style_filename:
-            style_file = STYLES_DIR / style_filename
-            if style_file.exists():
-                style_text = style_file.read_text(encoding="utf-8").strip()
+        style_file = _resolve_localized_path(style_entry, lang, STYLES_DIR, default_lang)
+        style_text = style_file.read_text(encoding="utf-8").strip() if style_file else ""
 
         system_instruction = system_instruction.replace("{{STYLE_RULES}}", style_text)
 

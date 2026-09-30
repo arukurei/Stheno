@@ -9,6 +9,24 @@ modes:
   lore: lore.md
 
 styles:
-  default: stheno-default.md
-  myth: homer-myth.md
-  pulp: action-pulp.md
+  default: default.md
+
+languages:
+  ru: ru.md
+  en: en.md
+
+input_schema:
+  mode: auto
+  style: auto
+  lang: auto
+  current: ""
+  tone: ""
+  pacing: ""
+  agenda: ""
+  pinned_files: []
+  api_key: ""
+  model: ""
+  temperature: 1.0
+  # Если завтра понадобится новое поле — просто напиши его здесь:
+  # pov: "third_person"
+  # max_tokens: 3000
