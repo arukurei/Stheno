@@ -65,14 +65,14 @@ temperature: {settings.DEFAULT_TEMPERATURE}
 STHENO_TEMPLATE = "# Разговор со Сфено\n\n"
 
 CONFIG_REF_TEMPLATE = """---
-modes:
-{modes}
-styles:
-{styles}
-tones:
-{tones}
-languages:
-{languages}
+mode:
+{mode}
+style:
+{style}
+tone:
+{tone}
+lang:
+{lang}
 model:
   -
 ---
@@ -172,9 +172,19 @@ def run_setup():
         created.append(STHENO_FILE.name)
 
     if not CONFIG_REF_FILE.exists():
-        modes_yaml = "\n".join(f"  - {m}" for m in get_available_modes())
-        styles_yaml = "\n".join(f"  - {s}" for s in get_available_styles())
-        CONFIG_REF_FILE.write_text(CONFIG_REF_TEMPLATE.format(modes=modes_yaml, styles=styles_yaml), encoding="utf-8")
+        mode_yaml = "\n".join(f"  - {m}" for m in get_available_modes())
+        style_yaml = "\n".join(f"  - {s}" for s in get_available_styles())
+        tone_yaml = "\n".join(f"  - {t}" for t in get_available_tones())
+        lang_yaml = "\n".join(f"  - {l}" for l in get_available_languages())
+        CONFIG_REF_FILE.write_text(
+            CONFIG_REF_TEMPLATE.format(
+                mode=mode_yaml,
+                style=style_yaml,
+                tone=tone_yaml,
+                lang=lang_yaml
+            ),
+            encoding="utf-8"
+        )
         created.append(CONFIG_REF_FILE.name)
 
     return created
@@ -230,20 +240,28 @@ def update_config_models(model_names: list[str]) -> None:
 
 def sync_vault_config() -> None:
     """
-    Синхронизирует актуальные modes, styles, tones и languages в config.md.
-    Гарантирует наличие всех ключевых секций конфигурации в старых хранилищах.
+    Синхронизирует актуальные mode, style, tone и lang в config.md.
+    Использует строго единственное число (1-в-1 со схемой input.md)
+    и подчищает устаревшие ключи во множественном числе из старых хранилищ.
     """
     if not CONFIG_REF_FILE.exists():
         return
     meta, body = read_frontmatter(CONFIG_REF_FILE)
     if "_yaml_error" in meta:
         return
-    meta["modes"] = get_available_modes()
-    meta["styles"] = get_available_styles()
-    meta["tones"] = get_available_tones()
-    meta["languages"] = get_available_languages()
+
+    # Записываем актуальные списки под именами в единственном числе
+    meta["mode"] = get_available_modes()
+    meta["style"] = get_available_styles()
+    meta["tone"] = get_available_tones()
+    meta["lang"] = get_available_languages()
     if "model" not in meta:
         meta["model"] = []
+
+    # Автоматический прунинг: удаляем старые свойства во множественном числе
+    for legacy_key in ("modes", "styles", "tones", "languages"):
+        meta.pop(legacy_key, None)
+
     write_with_frontmatter(CONFIG_REF_FILE, meta, body)
 
 
