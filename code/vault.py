@@ -25,6 +25,7 @@ PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 PROMPTS_YAML_FILE = PROMPTS_DIR / "prompts.yaml"
 STYLES_DIR = PROMPTS_DIR / "styles"
 LANGS_DIR = PROMPTS_DIR / "lang"
+TONES_DIR = PROMPTS_DIR / "tones"
 # endregion
 
 
@@ -50,7 +51,6 @@ style: "default"
 lang: "ru"
 current: ""
 tone: ""
-pacing: ""
 agenda: ""
 pinned_files:
   -
@@ -69,6 +69,8 @@ modes:
 {modes}
 styles:
 {styles}
+tones:
+{tones}
 languages:
 {languages}
 model:
@@ -106,6 +108,22 @@ def get_available_styles() -> list[str]:
     reg = read_prompts_registry()
     styles = list(reg.get("styles", {}).keys())
     return styles if styles else ["default"]
+
+
+def get_available_tones() -> list[str]:
+    """
+    Возвращает список зарегистрированных тонов.
+    Берет секцию tones из prompts.yaml, либо сканирует prompts/tones/*.md.
+    """
+    reg = read_prompts_registry()
+    tones = list(reg.get("tones", {}).keys())
+    if tones:
+        return tones
+    if TONES_DIR.exists():
+        found = [p.stem for p in sorted(TONES_DIR.glob("*.md"))]
+        if found:
+            return found
+    return []
 
 
 def get_available_languages() -> list[str]:
@@ -212,7 +230,7 @@ def update_config_models(model_names: list[str]) -> None:
 
 def sync_vault_config() -> None:
     """
-    Синхронизирует актуальные modes, styles и languages в config.md.
+    Синхронизирует актуальные modes, styles, tones и languages в config.md.
     Гарантирует наличие всех ключевых секций конфигурации в старых хранилищах.
     """
     if not CONFIG_REF_FILE.exists():
@@ -222,6 +240,7 @@ def sync_vault_config() -> None:
         return
     meta["modes"] = get_available_modes()
     meta["styles"] = get_available_styles()
+    meta["tones"] = get_available_tones()
     meta["languages"] = get_available_languages()
     if "model" not in meta:
         meta["model"] = []
@@ -236,14 +255,13 @@ def get_default_input_schema() -> dict:
     reg = read_prompts_registry()
     yaml_schema = reg.get("input_schema")
 
-    # Базовый резервный минимум на случай, если секция в YAML ещё не создана
+    # Базовый резервный минимум: pacing удален, tone и agenda сохранены
     schema: dict = {
         "mode": "auto",
         "style": "auto",
         "lang": "auto",
         "current": "",
         "tone": "",
-        "pacing": "",
         "agenda": "",
         "pinned_files": [],
         "api_key": "",
@@ -267,10 +285,11 @@ def get_default_input_schema() -> dict:
 
 def migrate_and_sanitize_input(available_models: list[str] | None = None) -> list[str]:
     """
-    Декларативная миграция и санитизация схемы input.md:
-    1. Инжектирует любые новые поля схемы, отсутствующие в старом хранилище.
-    2. Проверяет корректность значений (mode, style, lang, model) и сбрасывает на дефолт при сбое.
-    3. Сохраняет тело файла (body) и уже настроенные пользователем поля в неприкосновенности.
+    Двусторонняя миграция и санитизация схемы input.md:
+    1. Инжектирует любые новые поля схемы, отсутствующие в файле.
+    2. Очищает устаревшие поля (например, pacing), которых больше нет в схеме.
+    3. Проверяет валидность значений (mode, style, lang, model) и сбрасывает на дефолт при сбое.
+    4. Сохраняет тело файла (body) и пользовательские данные в неприкосновенности.
     """
     if not INPUT_FILE.exists():
         return []
@@ -282,13 +301,19 @@ def migrate_and_sanitize_input(available_models: list[str] | None = None) -> lis
     changes = []
     schema = get_default_input_schema()
 
-    # Шаг 1: Автомиграция — находим и добавляем только те поля, которых нет в файле
+    # Шаг 1: Автомиграция — добавляем недостающие поля
     for key, default_value in schema.items():
         if key not in meta:
             meta[key] = default_value
             changes.append(f"+ поле '{key}'")
 
-    # Шаг 2: Валидация существующих значений со сбросом на первые элементы списков
+    # Шаг 2: Прунинг — удаляем устаревшие поля, которых больше нет в схеме (исключая служебные с '_')
+    obsolete_keys = [k for k in list(meta.keys()) if k not in schema and not k.startswith("_")]
+    for key in obsolete_keys:
+        del meta[key]
+        changes.append(f"- удалено устаревшее поле '{key}'")
+
+    # Шаг 3: Валидация существующих значений со сбросом на первые элементы списков
     modes = get_available_modes()
     styles = get_available_styles()
     languages = get_available_languages()
@@ -772,17 +797,46 @@ def _resolve_localized_path(
     return target_path if target_path.exists() else None
 
 
-def load_prompt_recipe(mode: str, style_key: str = "default", lang: str = "ru"):
+def _resolve_localized_path(
+    entry: str | dict | None,
+    lang: str,
+    base_dir: Path,
+    default_lang: str = "ru"
+) -> Path | None:
     """
-    Загружает и собирает рецепт промпта:
-    1. Находит файл режима через универсальный резолвер локализации.
-    2. Находит и внедряет правила стиля ({{STYLE_RULES}}) с учетом языка.
-    3. Внедряет правила языка ({{LANG_RULES}} или конкатенация в конец).
+    Универсальный резолвер путей к файлам промптов, стилей и тонов с поддержкой мультиязычности.
+    Принимает либо строку с именем файла, либо словарь вида {'ru': 'file_ru.md', 'en': 'file_en.md'}.
+    При отсутствии целевого языка откатывается на default_lang или первый доступный вариант в словаре.
+    """
+    if not entry:
+        return None
+
+    filename = None
+    if isinstance(entry, str):
+        filename = entry
+    elif isinstance(entry, dict):
+        filename = entry.get(lang) or entry.get(default_lang) or next(iter(entry.values()), None)
+
+    if not filename:
+        return None
+
+    target_path = base_dir / Path(filename).name
+    return target_path if target_path.exists() else None
+
+
+def load_prompt_recipe(mode: str, style_key: str = "default", lang: str = "ru", tone_key: str = ""):
+    """
+    Загружает и собирает рецепт промпта строго по декларативным плейсхолдерам:
+    1. Находит файл режима через универсальный резолвер.
+    2. {{STYLE_RULES}} -> содержимое выбранного стиля (или чистая строка).
+    3. {{TONE_RULES}}  -> содержимое выбранного тона (или чистая строка).
+    4. {{LANG_RULES}}  -> содержимое правил языка (или чистая строка).
+    Система не генерирует заголовки в коде и ничего не дописывает в конец промпта.
     """
     registry = read_prompts_registry()
     default_lang = get_available_languages()[0]
 
-    # 1. Универсальное разрешение файла режима
+    # 1. Разрешение файла режима
     mode_entry = registry.get("modes", {}).get(mode)
     if not mode_entry:
         raise FileNotFoundError(f"Режим '{mode}' не зарегистрирован в prompts.yaml")
@@ -798,7 +852,7 @@ def load_prompt_recipe(mode: str, style_key: str = "default", lang: str = "ru"):
     if version_match:
         system_instruction = system_instruction[version_match.end():]
 
-    # 2. Универсальное разрешение и инъекция стиля: заменяем {{STYLE_RULES}}
+    # 2. Декларативная замена {{STYLE_RULES}}
     if "{{STYLE_RULES}}" in system_instruction:
         style_entry = registry.get("styles", {}).get(style_key)
         if not style_entry and style_key != "default":
@@ -806,33 +860,34 @@ def load_prompt_recipe(mode: str, style_key: str = "default", lang: str = "ru"):
 
         style_file = _resolve_localized_path(style_entry, lang, STYLES_DIR, default_lang)
         style_text = style_file.read_text(encoding="utf-8").strip() if style_file else ""
-
         system_instruction = system_instruction.replace("{{STYLE_RULES}}", style_text)
 
-    # 3. Инъекция правил языка: читаем prompts/lang/{lang}.md
-    raw_lang_entry = registry.get("languages", {}).get(lang) if isinstance(registry.get("languages"), dict) else None
-    target_filename = Path(raw_lang_entry).name if raw_lang_entry else f"{lang}.md"
-    lang_file = LANGS_DIR / target_filename
+    # 3. Декларативная замена {{TONE_RULES}}
+    if "{{TONE_RULES}}" in system_instruction:
+        clean_tone = str(tone_key or "").strip()
+        tone_text = ""
+        if clean_tone:
+            tone_entry = registry.get("tones", {}).get(clean_tone) or f"{clean_tone}.md"
+            tone_file = _resolve_localized_path(tone_entry, lang, TONES_DIR, default_lang)
+            tone_text = tone_file.read_text(encoding="utf-8").strip() if tone_file else ""
 
-    # Если файла запрошенного языка нет на диске — пробуем взять файл дефолтного (первого) языка
-    if not lang_file.exists():
-        default_lang = get_available_languages()[0]
-        raw_default = registry.get("languages", {}).get(default_lang) if isinstance(registry.get("languages"),
-                                                                                    dict) else None
-        fallback_filename = Path(raw_default).name if raw_default else f"{default_lang}.md"
-        lang_file = LANGS_DIR / fallback_filename
+        system_instruction = system_instruction.replace("{{TONE_RULES}}", tone_text)
 
-    lang_text = ""
-    if lang_file.exists():
-        lang_text = lang_file.read_text(encoding="utf-8").strip()
-
+    # 4. Декларативная замена {{LANG_RULES}}
     if "{{LANG_RULES}}" in system_instruction:
-        system_instruction = system_instruction.replace("{{LANG_RULES}}", lang_text)
-    elif lang_text:
-        # Если в промпте режима нет плейсхолдера {{LANG_RULES}}, безопасно добавляем правила в конец
-        system_instruction = f"{system_instruction.rstrip()}\n\nПРАВИЛА ЯЗЫКА ({lang.upper()}):\n{lang_text}"
+        raw_lang_entry = registry.get("languages", {}).get(lang) if isinstance(registry.get("languages"), dict) else None
+        target_filename = Path(raw_lang_entry).name if raw_lang_entry else f"{lang}.md"
+        lang_file = LANGS_DIR / target_filename
 
-    return meta, system_instruction, prompt_version
+        if not lang_file.exists():
+            raw_default = registry.get("languages", {}).get(default_lang) if isinstance(registry.get("languages"), dict) else None
+            fallback_filename = Path(raw_default).name if raw_default else f"{default_lang}.md"
+            lang_file = LANGS_DIR / fallback_filename
+
+        lang_text = lang_file.read_text(encoding="utf-8").strip() if lang_file.exists() else ""
+        system_instruction = system_instruction.replace("{{LANG_RULES}}", lang_text)
+
+    return meta, system_instruction.strip(), prompt_version
 
 
 def log_generation(log_data: dict) -> None:

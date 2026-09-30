@@ -90,9 +90,15 @@ def cmd_run():
     mode = str(meta.get("mode") or "new").strip()
     style_key = str(meta.get("style") or "default").strip()
     lang = str(meta.get("lang") or "ru").strip()
+    tone = str(meta.get("tone") or "").strip()
 
     try:
-        prompt_meta, system_instruction, prompt_version = vault.load_prompt_recipe(mode, style_key, lang)
+        prompt_meta, system_instruction, prompt_version = vault.load_prompt_recipe(
+            mode=mode,
+            style_key=style_key,
+            lang=lang,
+            tone_key=tone
+        )
     except FileNotFoundError as e:
         set_status(str(e), border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
         return
@@ -145,17 +151,10 @@ def cmd_run():
         label = str(current_path.relative_to(vault.VAULT)) if current_path else "current"
         active_blocks.append(f"### ОКРУЖЕНИЕ СЦЕНЫ ({label}):\n{clean_template}")
 
-    # Драматургический профиль сцены из frontmatter (Вариант 3)
-    scene_directives = []
-    if meta.get("tone"):
-        scene_directives.append(f"- Атмосфера / Тон: {str(meta['tone']).strip()}")
-    if meta.get("pacing"):
-        scene_directives.append(f"- Темп / Ритм: {str(meta['pacing']).strip()}")
-    if meta.get("agenda"):
-        scene_directives.append(f"- Скрытые цели / Подтекст: {str(meta['agenda']).strip()}")
-
-    if scene_directives:
-        active_blocks.append(f"### ДРАМАТУРГИЧЕСКИЙ ПРОФИЛЬ СЦЕНЫ:\n" + "\n".join(scene_directives))
+    # Подтекст и скрытые цели сцены (Agenda)
+    agenda_text = str(meta.get("agenda") or "").strip()
+    if agenda_text:
+        active_blocks.append(f"### ПОДТЕКСТ И СКРЫТЫЕ ЦЕЛИ СЦЕНЫ (AGENDA):\n{agenda_text}")
 
     if focus_slots:
         active_blocks.append(f"### ЦЕЛЕВЫЕ ФРАГМЕНТЫ ДЛЯ ОБРАБОТКИ:\n{vault.pack_slots_for_llm(focus_slots)}")

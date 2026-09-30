@@ -107,6 +107,63 @@ def ensure_models_synced(settings_dict):
         refresh_models(settings_dict["api_key"])
 
 
+def dump_knowledge_if_enabled(
+    settings_dict: dict,
+    system_instruction: str,
+    bg_blocks: list[str],
+    active_payload: str,
+    media_paths: list | None = None
+) -> None:
+    """
+    Если в logs/ существует файл knowledge.md, перезаписывает его полным снимком
+    контекста в читаемом Markdown-формате с отражением многоходовой структуры API.
+    """
+    knowledge_file = vault.LOGS_DIR / "knowledge.md"
+    if not knowledge_file.exists():
+        return
+
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S")
+    media_list_str = "\n".join(f"- `{p}`" for p in (media_paths or [])) if media_paths else "Нет"
+
+    bg_section = "\n\n".join(bg_blocks) if bg_blocks else "*(Пассивный фон пуст)*"
+
+    content = f"""# Снимок полного контекста запроса (Knowledge Snapshot)
+> **Сгенерирован:** {ts}  
+> **Модель:** `{settings_dict.get('model')}` | **Температура:** `{settings_dict.get('temperature')}`
+
+---
+
+## 1. Системная инструкция (System Instruction)
+```markdown
+{system_instruction.strip()}
+```
+
+---
+
+## 2. Диалоговый ход 1: User (Пассивный фон / Background Context)
+{bg_section}
+
+---
+
+## 3. Диалоговый ход 2: Model (Симулированное подтверждение)
+```text
+Справочные материалы и контекст изучены. Жду задачу.
+```
+
+---
+
+## 4. Диалоговый ход 3: User (Активная задача / Active Task)
+{active_payload}
+
+### ПРИКРЕПЛЕННЫЕ МЕДИАФАЙЛЫ (Files API):
+{media_list_str}
+"""
+    try:
+        knowledge_file.write_text(content, encoding="utf-8")
+    except Exception:
+        pass
+
+
 def call_gemini(
     settings_dict: dict,
     system_instruction: str,
@@ -161,6 +218,15 @@ def call_gemini(
         role="user",
         parts=active_parts
     ))
+
+    # Снимок полного контекста в knowledge.md (только если файл существует в logs/)
+    dump_knowledge_if_enabled(
+        settings_dict=settings_dict,
+        system_instruction=system_instruction,
+        bg_blocks=bg_blocks,
+        active_payload=active_payload,
+        media_paths=media_paths
+    )
 
     vault.LOGS_DIR.mkdir(exist_ok=True)
     log_text = (
