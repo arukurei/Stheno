@@ -21,7 +21,6 @@ input_schema:
   lang: auto
   current: ""
   tone: ""
-  pacing: ""
   agenda: ""
   pinned_files: []
   api_key: ""
