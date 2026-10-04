@@ -1,9 +1,11 @@
 from datetime import datetime
 from pathlib import Path
+from rich.markup import escape
 
 import ui
 import vault
 import gemini
+import settings
 from settings import COLORS, ALWAYS_ALLOWED
 
 LAST_STATUS_BLOCK = None
@@ -43,11 +45,12 @@ def cmd_key(args):
             client = gemini.get_client(key)
             names = [m.name.replace("models/", "") for m in client.models.list()]
         except Exception as e:
-            err_msg = f"Ключ не прошел валидацию\n[#6c7086]└─ Детали: {e}[/#6c7086]"
+            err_msg = f"Ключ не прошел валидацию\n[#6c7086]└─ Детали: {escape(str(e))}[/#6c7086]"
             set_status(err_msg, border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
             return
 
-    vault.update_yaml_field(vault.INPUT_FILE, "api_key", key)
+    # Сохраняем ключ в локальный .env проекта, НЕ засоряя открытый input.md в Obsidian
+    settings.save_env_api_key(key)
     best_model = gemini.detect_best_model(names)
     gemini.CACHED_LATEST_MODEL = best_model
     gemini.MODELS_SYNCED = True
@@ -69,7 +72,7 @@ def cmd_run():
     meta, body = vault.read_frontmatter(vault.INPUT_FILE)
     if "_yaml_error" in meta:
         set_status(
-            f"Синтаксическая ошибка YAML в input.md:\n[#6c7086]└─ {meta['_yaml_error']}[/#6c7086]",
+            f"Синтаксическая ошибка YAML в input.md:\n[#6c7086]└─ {escape(str(meta['_yaml_error']))}[/#6c7086]",
             border_color=COLORS["red"],
             title="[bold red]✖ Ошибка YAML[/bold red]"
         )
@@ -233,7 +236,7 @@ def cmd_run():
                 title="[bold green]Успех[/bold green]"
             )
     else:
-        set_status(f"Ошибка вызова: {err_str}", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+        set_status(f"Ошибка вызова: {escape(str(err_str))}", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
 
     vault.log_generation({
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -330,10 +333,9 @@ def cmd_check(args):
         report = vault.LOGS_DIR / f"AUDIT_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
         report.write_text(f"# Отчет аудита ({datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n{res}", encoding="utf-8")
         output_path_str = str(report.relative_to(vault.VAULT))
-        set_status(f"[green]✔ Отчет сформирован:[/green] [teal]{output_path_str}[/teal]", border_color=COLORS["green"],
-                   title="[bold green]Аудит[/bold green]")
+        set_status(f"[green]✔ Отчет сформирован:[/green] [teal]{output_path_str}[/teal]", border_color=COLORS["green"], title="[bold green]Аудит[/bold green]")
     else:
-        set_status(f"Ошибка аудита: {err_str}", border_color=COLORS["red"], title="[bold red]✖ Сбой[/bold red]")
+        set_status(f"Ошибка аудита: {escape(str(err_str))}", border_color=COLORS["red"], title="[bold red]✖ Сбой[/bold red]")
 
     vault.log_generation({
         "timestamp": datetime.now().isoformat(timespec="seconds"),

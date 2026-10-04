@@ -1,0 +1,25 @@
+# Секреты и ключи авторизации
+.env
+*.env
+
+# Байткод и кэш Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Виртуальные окружения (venv / poetry / conda)
+venv/
+.venv/
+env/
+ENV/
+
+# Временные файлы и кэш IDE (VS Code, PyCharm)
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Системный мусор
+.DS_Store
+Thumbs.db

@@ -67,7 +67,7 @@ def read_settings(meta=None):
     if meta is None:
         meta, _ = vault.read_frontmatter(vault.INPUT_FILE)
 
-    api_key = (meta.get("api_key") or os.environ.get("GEMINI_API_KEY") or "").strip()
+    api_key = (meta.get("api_key") or settings.load_env_api_key() or "").strip()
     model = (meta.get("model") or "").strip() or CACHED_LATEST_MODEL or settings.FALLBACK_MODEL
 
     temp_raw = meta.get("temperature")
@@ -229,11 +229,13 @@ def call_gemini(
     )
 
     vault.LOGS_DIR.mkdir(exist_ok=True)
+    bg_log_text = "\n\n".join(bg_blocks)
+    media_log_list = [str(p) for p in (media_paths or [])]
     log_text = (
         f"=== SYSTEM INSTRUCTION ===\n{system_instruction}\n\n"
-        f"=== BACKGROUND (PASSIVE) ===\n{'\n\n'.join(bg_blocks)}\n\n"
+        f"=== BACKGROUND (PASSIVE) ===\n{bg_log_text}\n\n"
         f"=== ACTIVE TASK ===\n{active_payload}\n\n"
-        f"=== ATTACHED FILES ===\n{[str(p) for p in (media_paths or [])]}\n"
+        f"=== ATTACHED FILES ===\n{media_log_list}\n"
     )
     (vault.LOGS_DIR / "last_prompt.txt").write_text(log_text, encoding="utf-8")
 

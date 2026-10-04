@@ -4,12 +4,38 @@ DEFAULT_VAULT_PATH = r"/home/alkrei/Документы/Обсидиан/Stheno"
 DEFAULT_TEMPERATURE = 1.0
 FALLBACK_MODEL = "gemini-2.5-flash"
 
+import os
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+ENV_FILE = PROJECT_ROOT / ".env"
+
 ALWAYS_ALLOWED = {"/setup", "/key", "/help", "/?", "/exit"}
 
 
+def load_env_api_key() -> str:
+    """Считывает GEMINI_API_KEY из окружения либо из локального файла .env."""
+    if "GEMINI_API_KEY" in os.environ and os.environ["GEMINI_API_KEY"].strip():
+        return os.environ["GEMINI_API_KEY"].strip()
+    if ENV_FILE.exists():
+        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line.startswith("GEMINI_API_KEY="):
+                val = line.split("=", 1)[1].strip().strip("\"'")
+                if val: return val
+    return ""
+
+
+def save_env_api_key(key: str) -> None:
+    """Сохраняет API-ключ в локальный файл .env проекта (вне заметок Obsidian)."""
+    lines = []
+    if ENV_FILE.exists():
+        lines = [line for line in ENV_FILE.read_text(encoding="utf-8").splitlines() if not line.strip().startswith("GEMINI_API_KEY=")]
+    lines.append(f"GEMINI_API_KEY={key.strip()}")
+    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def resolve_vault_path(argv) -> Path:
-    if len(argv) > 1:
-        return Path(argv[1]).expanduser().resolve()
+    if len(argv) > 1: return Path(argv[1]).expanduser().resolve()
     return Path(DEFAULT_VAULT_PATH).expanduser().resolve()
 
 

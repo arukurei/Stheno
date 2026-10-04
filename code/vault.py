@@ -420,7 +420,8 @@ def extract_focus_slots(raw_text: str, mode: str = "edit") -> tuple[str, list[di
     Возвращает шаблон текста с метками и список слотов с оригинальным содержимым.
     """
     # Поддерживаем и базовые режимы, и deep-модификации (edit, edit-deep, dialog, dialog-deep)
-    pattern = FOCUS_TEXT_RE if mode.startswith("edit") else FOCUS_CALLOUT_RE
+    is_edit_mode = mode.startswith("edit")
+    pattern = FOCUS_TEXT_RE if is_edit_mode else FOCUS_CALLOUT_RE
     slots = []
     template_parts = []
     last_idx = 0
@@ -429,7 +430,7 @@ def extract_focus_slots(raw_text: str, mode: str = "edit") -> tuple[str, list[di
     for match in pattern.finditer(raw_text):
         full_match = match.group(0)
         # Для regex ==(.*?)== берем group(1), для callout — весь блок
-        content = match.group(1) if mode == "edit" else full_match
+        content = match.group(1) if is_edit_mode else full_match
         start, end = match.span()
 
         template_parts.append(raw_text[last_idx:start])
@@ -723,6 +724,11 @@ def save_draft_to_canon(draft_path: Path) -> Path:
         else:
             final_file = parent / f"lore_entry_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
 
+        # Защита от потери данных: создаем бэкап существующей статьи перед перезаписью
+        if final_file.exists():
+            backup_name = f"{final_file.stem}_bak_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+            final_file.rename(parent / backup_name)
+
         final_meta = {
             "canon": True,
             "updated_at": datetime.now().isoformat(timespec="seconds")
@@ -740,8 +746,7 @@ def save_draft_to_canon(draft_path: Path) -> Path:
     next_v = 1
     if existing_versions:
         last_v_num = existing_versions[-1].stem[1:]
-        if last_v_num.isdigit():
-            next_v = int(last_v_num) + 1
+        if last_v_num.isdigit(): next_v = int(last_v_num) + 1
 
         # Снимаем canon со всех предыдущих версий в этой папке
         for old_file in existing_versions:
@@ -795,48 +800,17 @@ def _resolve_localized_path(
     default_lang: str = "ru"
 ) -> Path | None:
     """
-    Универсальный резолвер путей к файлам с поддержкой мультиязычности.
-    Принимает либо строку с именем файла, либо словарь вида {'ru': 'file_ru.md', 'en': 'file_en.md'}.
-    При отсутствии целевого языка откатывается на default_lang или первый доступный вариант.
-    """
-    if not entry:
-        return None
-
-    filename = None
-    if isinstance(entry, str):
-        filename = entry
-    elif isinstance(entry, dict):
-        filename = entry.get(lang) or entry.get(default_lang) or next(iter(entry.values()), None)
-
-    if not filename:
-        return None
-
-    target_path = base_dir / Path(filename).name
-    return target_path if target_path.exists() else None
-
-
-def _resolve_localized_path(
-    entry: str | dict | None,
-    lang: str,
-    base_dir: Path,
-    default_lang: str = "ru"
-) -> Path | None:
-    """
     Универсальный резолвер путей к файлам промптов, стилей и тонов с поддержкой мультиязычности.
     Принимает либо строку с именем файла, либо словарь вида {'ru': 'file_ru.md', 'en': 'file_en.md'}.
     При отсутствии целевого языка откатывается на default_lang или первый доступный вариант в словаре.
     """
-    if not entry:
-        return None
+    if not entry: return None
 
     filename = None
-    if isinstance(entry, str):
-        filename = entry
-    elif isinstance(entry, dict):
-        filename = entry.get(lang) or entry.get(default_lang) or next(iter(entry.values()), None)
+    if isinstance(entry, str):    filename = entry
+    elif isinstance(entry, dict): filename = entry.get(lang) or entry.get(default_lang) or next(iter(entry.values()), None)
 
-    if not filename:
-        return None
+    if not filename: return None
 
     target_path = base_dir / Path(filename).name
     return target_path if target_path.exists() else None
