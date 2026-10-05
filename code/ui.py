@@ -41,7 +41,6 @@ def render_help():
     table.add_row("/run [1|2|3]", "Выполнить задачу из слота input_N.md (по умолчанию 1)")
     table.add_row("/save <ID>", "Принять черновик в канон по месту нахождения")
     table.add_row("/status", "Показать активные черновики во всех папках")
-    table.add_row("/check [scope]", "Аудит канона на противоречия (all|lore|chapters)")
     table.add_row("/key [ключ]", "Установить и проверить API-ключ")
     table.add_row("/setup", "Инициализировать структуру хранилища")
     table.add_row("/exit", "Выйти из программы (черновики сохраняются)")
@@ -50,8 +49,7 @@ def render_help():
 
 
 def render_drafts_table(drafts: list[Path], vault_path: Path):
-    if not drafts:
-        return "[subtext]Черновиков пока нет[/subtext]"
+    if not drafts: return "[subtext]Черновиков пока нет[/subtext]"
     table = Table(box=None, header_style=f"bold {COLORS['mauve']}", pad_edge=False)
     table.add_column("ID", style=f"bold {COLORS['peach']}", justify="right", width=4)
     table.add_column("Файл", style=COLORS["teal"], width=16)

@@ -1,6 +1,11 @@
+import sys
+import time
+import threading
 from datetime import datetime
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from rich.markup import escape
+from rich.table import Table
 
 import ui
 import vault
@@ -13,6 +18,101 @@ from errors import ResourceLockedError
 LAST_STATUS_BLOCK = None
 
 
+# region Slot Execution & Progress Stack
+class SlotState:
+    """Состояние отдельного слота инпута."""
+
+    def __init__(self, slot_id: int) -> None:
+        self.slot_id = slot_id
+        self.is_active: bool = False  # Физический признак живого потока (иммунен к текстам статусов)
+        self.status: str = "IDLE"     # IDLE, RUNNING, SUCCESS, ERROR
+        self.message: str = ""
+        self.transient_warning: str = ""  # Предупреждение о повторном клике без сброса флага is_active
+        self.start_time: float | None = None
+
+
+class SlotExecutionManager:
+    """Менеджер асинхронного выполнения задач генерации по слотам 1..3."""
+
+    def __init__(self, max_workers: int = 3) -> None:
+        self._lock = threading.Lock()
+        self.slots: dict[int, SlotState] = {
+            1: SlotState(1),
+            2: SlotState(2),
+            3: SlotState(3)
+        }
+        self.executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="stheno_slot")
+
+    def is_running(self, slot_num: int) -> bool:
+        """Проверяет строго физическую активность потока, исключая race condition."""
+        with self._lock:
+            state = self.slots.get(slot_num)
+            return state.is_active if state else False
+
+    def mark_running(self, slot_num: int, message: str) -> None:
+        with self._lock:
+            state = self.slots.get(slot_num)
+            if state:
+                state.is_active = True
+                state.status = "RUNNING"
+                state.message = message
+                state.transient_warning = ""
+                state.start_time = time.time()
+
+    def set_warning_notice(self, slot_num: int, warning_text: str) -> None:
+        """Выставляет временную плашку предупреждения, НЕ сбрасывая флаг is_active!"""
+        with self._lock:
+            state = self.slots.get(slot_num)
+            if state: state.transient_warning = warning_text
+
+    def mark_finished(self, slot_num: int, status: str, message: str) -> None:
+        """Атомарно переводит слот в финальное состояние и освобождает его."""
+        with self._lock:
+            state = self.slots.get(slot_num)
+            if state:
+                state.is_active = False
+                state.status = status
+                state.message = message
+                state.transient_warning = ""
+
+    def render_stack(self):
+        """Отрисовывает компактный стек сообщений по всем активным слотам."""
+        with self._lock:
+            active_slots = [s for s in self.slots.values() if s.status != "IDLE"]
+            if not active_slots: return None
+
+            table = Table(box=None, pad_edge=False, show_header=False)
+            table.add_column("Слот", style="bold", width=6)
+            table.add_column("Сообщение", style="subtext")
+
+            for s in sorted(self.slots.values(), key=lambda x: x.slot_id):
+                if s.status == "IDLE": continue
+
+                if s.is_active:
+                    slot_tag = f"[{COLORS['mauve']}][{s.slot_id}][/{COLORS['mauve']}]"
+                    if s.transient_warning:
+                        text = f"[{COLORS['mauve']}]⏳ {s.message}[/{COLORS['mauve']}] [{COLORS['yellow']}][⚠ {s.transient_warning}][/{COLORS['yellow']}]"
+                    else:
+                        text = f"[{COLORS['mauve']}]⏳ {s.message}[/{COLORS['mauve']}]"
+                elif s.status == "SUCCESS":
+                    slot_tag = f"[{COLORS['green']}][{s.slot_id}][/{COLORS['green']}]"
+                    text = f"[{COLORS['green']}]{s.message}[/{COLORS['green']}]"
+                else:  # ERROR
+                    slot_tag = f"[{COLORS['red']}][{s.slot_id}][/{COLORS['red']}]"
+                    text = f"[{COLORS['red']}]{s.message}[/{COLORS['red']}]"
+
+                table.add_row(slot_tag, text)
+
+            return ui.draw_box(table, border_color=COLORS["peach"], title=f"[bold {COLORS['peach']}]Стек задач[/bold {COLORS['peach']}]")
+
+    def shutdown(self) -> None:
+        self.executor.shutdown(wait=False, cancel_futures=True)
+
+
+TASK_MANAGER = SlotExecutionManager(max_workers=3)
+# endregion
+
+
 def set_status(text: str, border_color=COLORS["mauve"], title=""):
     global LAST_STATUS_BLOCK
     LAST_STATUS_BLOCK = ui.draw_box(text, border_color=border_color, title=title)
@@ -23,9 +123,17 @@ def refresh_dashboard(ctx: vault.VaultContext):
     active_model = ctx.active_model or gemini.CACHED_LATEST_MODEL or ""
     ui.render_header(ctx.vault_path, active_model)
 
+    # 1. Постоянный стек задач генерации (Progress Stack)
+    stack_box = TASK_MANAGER.render_stack()
+    if stack_box:
+        print()
+        ui.console.print(stack_box)
+
+    # 2. Одноразовый системный статус команд
     if LAST_STATUS_BLOCK:
         print()
         ui.console.print(LAST_STATUS_BLOCK)
+
     print()
     ui.render_help()
     print()
@@ -50,7 +158,6 @@ def cmd_key(ctx: vault.VaultContext, args: list[str]):
             set_status(err_msg, border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
             return
 
-    # Сохраняем ключ в локальный .env проекта, НЕ засоряя открытый input.md в Obsidian
     settings.save_env_api_key(key)
     best_model = gemini.detect_best_model(names)
     ctx.active_model = best_model
@@ -58,10 +165,11 @@ def cmd_key(ctx: vault.VaultContext, args: list[str]):
     gemini.MODELS_SYNCED = True
     vault.update_config_models(ctx, names)
 
-    # Обновляем модель в слоте input_1.md, если она не была задана
+    # Обновляем модель в первом слоте, если была пустой
     input_1 = ctx.get_input_file(1)
     meta, _ = vault.read_frontmatter(input_1)
-    if not meta.get("model"): vault.update_yaml_field(input_1, "model", best_model)
+    if not meta.get("model"):
+        vault.update_yaml_field(input_1, "model", best_model)
 
     status_text = (
         f"[green]✔ Ключ проверен и сохранен[/green]\n"
@@ -71,91 +179,108 @@ def cmd_key(ctx: vault.VaultContext, args: list[str]):
     set_status(status_text, border_color=COLORS["green"], title="[bold green]Настройка API[/bold green]")
 
 
-def cmd_run(ctx: vault.VaultContext, slot_num: int = 1):
+def _execute_generation_worker(ctx: vault.VaultContext, slot_num: int):
+    """Фоновый воркер генерации: по завершении автоматически перерисовывает экран."""
+    try:
+        _run_slot_pipeline(ctx, slot_num)
+    except Exception as e:
+        TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Неожиданный сбой: {escape(str(e))}")
+    finally:
+        # Автоматически перерисовываем весь интерфейс: стек обновляется на месте!
+        refresh_dashboard(ctx)
+        ui.console.print(f"[{COLORS['mauve']}]›[/{COLORS['mauve']}] ", end="", flush=True)
+
+
+def _run_slot_pipeline(ctx: vault.VaultContext, slot_num: int):
+    """Внутренний конвейер подготовки и выполнения задачи слота."""
     input_file = ctx.get_input_file(slot_num)
     meta, body = vault.read_frontmatter(input_file)
+
     if "_yaml_error" in meta:
-        set_status(
-            f"Синтаксическая ошибка YAML в {input_file.name}:\n[#6c7086]└─ {escape(str(meta['_yaml_error']))}[/#6c7086]",
-            border_color=COLORS["red"],
-            title="[bold red]✖ Ошибка YAML[/bold red]"
-        )
+        TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Ошибка YAML в {input_file.name}: {escape(str(meta['_yaml_error']))}")
         return
 
     settings_dict = gemini.read_settings(meta, ctx=ctx, slot_num=slot_num)
-
     if not settings_dict["api_key"]:
-        set_status("API-ключ не задан (/key)", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
-        return
-
-    gemini.ensure_models_synced(settings_dict)
-    user_text = body.strip()
-    if not user_text:
-        set_status(f"Задача в {input_file.name} пуста", border_color=COLORS["yellow"], title="[bold yellow]» Предупреждение[/bold yellow]")
+        TASK_MANAGER.mark_finished(slot_num, "ERROR", "API-ключ не задан (/key)")
         return
 
     mode = str(meta.get("mode") or "new").strip()
+
     style_key = str(meta.get("style") or "default").strip()
     lang = str(meta.get("lang") or "ru").strip()
-    tone = str(meta.get("tone") or "").strip()
+    tone_key = str(meta.get("tone") or "").strip()
 
     try:
         prompt_meta, system_instruction, prompt_version = vault.load_prompt_recipe(
             mode=mode,
             style_key=style_key,
             lang=lang,
-            tone_key=tone
+            tone_key=tone_key
         )
-    except FileNotFoundError as e:
-        set_status(str(e), border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+    except Exception as e:
+        TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Ошибка промпта: {escape(str(e))}")
         return
 
-    # 1. Проверка и резолв current
+    mode_settings = prompt_meta.get("settings", {})
+
+    gemini.ensure_models_synced(settings_dict, ctx=ctx)
+    user_text = body.strip()
+
+    # Если юзер ничего не написал, но для режима это нормально (например, Аудит)
+    if not user_text and not mode_settings.get("user_text_optional", False):
+        TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Задача в {input_file.name} пуста")
+        return
+
+    required_context = prompt_meta.get("context", [])
+
     current_path = vault.resolve_current_path(ctx, meta)
     cur_raw = vault.resolve_current_text(ctx, meta)
     cur_expanded, auto_media = vault.expand_embeds_and_gather_media(ctx, cur_raw)
 
-    # Жесткие предусловия для режимов точечной правки (включая deep-версии)
+    # 1. Декларативная обработка слотов фокуса
     focus_slots = []
     clean_template = cur_expanded
-    is_patch_mode = mode.startswith(("edit", "dialog"))
+    has_focus_context = "focus" in required_context
+    focus_type = mode_settings.get("focus_type", "text")
 
-    if is_patch_mode:
+    if has_focus_context:
         if not current_path or not current_path.exists():
-            set_status(f"Для режима [{mode}] укажи файл в current (например, [[v1]] или номер главы)", border_color=COLORS["red"], title="[bold red]✖ Нет целевого файла[/bold red]")
+            TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Режим [{mode}] требует файл в current")
             return
 
-        clean_template, focus_slots = vault.extract_focus_slots(cur_expanded, mode=mode)
+        clean_template, focus_slots = vault.extract_focus_slots(cur_expanded, focus_type=focus_type)
         if not focus_slots:
-            marker = "==фокус==" if mode.startswith("edit") else "> [!FOCUS]"
-            set_status(f"В файле [{current_path.name}] не найдены маркеры {marker}", border_color=COLORS["yellow"], title="[bold yellow]» Фокус не найден[/bold yellow]")
+            marker = "==фокус==" if focus_type == "text" else "> [!FOCUS]"
+            TASK_MANAGER.mark_finished(slot_num, "ERROR", f"В [{current_path.name}] не найдены маркеры {marker}")
             return
 
-    # 2. Формирование пассивного фона (Background Context)
+    # 2. Декларативная сборка пассивного фона
     bg_blocks = []
-    required_context = prompt_meta.get("context", [])
-
-    if mode == "stheno": # Сфено получает всё хранилище целиком
-        bg_blocks.append(f"### ВСЕ МАТЕРИАЛЫ ПРОЕКТА (ЛОP, ГЛАВЫ, ЧЕРНОВИКИ):\n{vault.read_all_vault_for_stheno(ctx)}")
+    if "vault" in required_context:
+        bg_blocks.append(f"### ВСЕ МАТЕРИАЛЫ ПРОЕКТА:\n{vault.read_entire_vault(ctx)}")
     else:
-        if "chapters" in required_context: bg_blocks.append(f"### КАНОНИЧЕСКИЕ ГЛАВЫ:\n{vault.read_canon_folder_as_text(ctx, ctx.chapters_dir)}")
-        if "lore" in required_context:     bg_blocks.append(f"### КАНОНИЧЕСКИЙ ЛОР:\n{vault.read_canon_folder_as_text(ctx, ctx.lore_dir)}")
+        if "chapters" in required_context:
+            bg_blocks.append(f"### КАНОНИЧЕСКИЕ ГЛАВЫ:\n{vault.read_canon_folder_as_text(ctx, ctx.chapters_dir)}")
+        if "lore" in required_context:
+            bg_blocks.append(f"### КАНОНИЧЕСКИЙ ЛОР:\n{vault.read_canon_folder_as_text(ctx, ctx.lore_dir)}")
 
     history_text = None
-    if "history" in required_context and ctx.stheno_file.exists(): history_text = ctx.stheno_file.read_text(encoding="utf-8")
+    if "history" in required_context and current_path and current_path.exists(): history_text = current_path.read_text(encoding="utf-8")
 
     background_context_str = "\n\n".join(bg_blocks)
 
-    # 3. Формирование активного контекста (Active Task Context)
+    # 3. Формирование активного контекста
     active_blocks = []
     if "current" in required_context and clean_template:
         label = str(current_path.relative_to(ctx.vault_path)) if current_path else "current"
         active_blocks.append(f"### ОКРУЖЕНИЕ СЦЕНЫ ({label}):\n{clean_template}")
 
-    # Подтекст и скрытые цели сцены (Agenda)
     agenda_text = str(meta.get("agenda") or "").strip()
-    if agenda_text: active_blocks.append(f"### ПОДТЕКСТ И СКРЫТЫЕ ЦЕЛИ СЦЕНЫ (AGENDA):\n{agenda_text}")
-    if focus_slots: active_blocks.append(f"### ЦЕЛЕВЫЕ ФРАГМЕНТЫ ДЛЯ ОБРАБОТКИ:\n{vault.pack_slots_for_llm(focus_slots)}")
+    if agenda_text:
+        active_blocks.append(f"### ПОДТЕКСТ И ЦЕЛИ (AGENDA):\n{agenda_text}")
+    if focus_slots:
+        active_blocks.append(f"### ЦЕЛЕВЫЕ ФРАГМЕНТЫ:\n{vault.pack_slots_for_llm(focus_slots)}")
 
     media_paths = list(auto_media)
     if "pinned" in required_context:
@@ -168,8 +293,7 @@ def cmd_run(ctx: vault.VaultContext, slot_num: int = 1):
 
     active_context_str = "\n\n".join(active_blocks)
 
-    # 4. Проверка и захват блокировки ресурса в SQLite
-    mode_settings = prompt_meta.get("settings", {})
+    # 4. Декларативное вычисление блокировки
     target_key, lock_type = locks.resolve_lock_target(
         ctx=ctx,
         mode=mode,
@@ -183,24 +307,20 @@ def cmd_run(ctx: vault.VaultContext, slot_num: int = 1):
             ai_out = None
             err_str = None
 
-            with ui.console.status(
-                    f"[mauve]Генерация[/mauve] [subtext]({mode} | {settings_dict['model']})...[/subtext]",
-                    spinner="dots"):
-                try:
-                    ai_out, latency_ms = gemini.call_gemini(
-                        ctx=ctx,
-                        settings_dict=settings_dict,
-                        system_instruction=system_instruction,
-                        background_context=background_context_str,
-                        active_context=active_context_str,
-                        user_text=user_text,
-                        media_paths=media_paths,
-                        history_text=history_text
-                    )
-                except Exception as e:
-                    err_str = str(e)
+            try:
+                ai_out, latency_ms = gemini.call_gemini(
+                    ctx=ctx,
+                    settings_dict=settings_dict,
+                    system_instruction=system_instruction,
+                    background_context=background_context_str,
+                    active_context=active_context_str,
+                    user_text=user_text,
+                    media_paths=media_paths,
+                    history_text=history_text
+                )
+            except Exception as e:
+                err_str = str(e)
 
-            # 5. Сборка результата
             output_type = prompt_meta.get("output", "draft")
             output_path_str = None
 
@@ -210,45 +330,56 @@ def cmd_run(ctx: vault.VaultContext, slot_num: int = 1):
                     you_block = vault.to_callout("YOU", f"Вы ({ts})", user_text)
                     stheno_block = vault.to_callout("STHENO", "Сфено", ai_out)
 
-                    with open(ctx.stheno_file, "a", encoding="utf-8") as f:
-                        f.write(f"\n\n{you_block}\n\n{stheno_block}\n")
+                    # Выбор цели: существующий чат из current либо новый chat_N.md
+                    if current_path and current_path.exists():
+                        chat_file = current_path
+                        is_brand_new = False
+                    else:
+                        chat_file = vault.resolve_next_chat_path(ctx)
+                        is_brand_new = True
 
-                    output_path_str = "stheno.md"
-                    set_status("[green]✔ Ответ записан в stheno.md[/green]", border_color=COLORS["green"],
-                               title="[bold green]Диалог[/bold green]")
+                    chat_file.parent.mkdir(parents=True, exist_ok=True)
+                    with open(chat_file, "a", encoding="utf-8") as f:
+                        if is_brand_new: f.write(f"# Диалог со Сфено ({chat_file.stem})\n\n")
+                        f.write(f"{you_block}\n\n{stheno_block}\n\n")
+
+                    rel_path = chat_file.relative_to(ctx.vault_path)
+                    output_path_str = str(rel_path)
+                    TASK_MANAGER.mark_finished(slot_num, "SUCCESS", f"✔ Ответ: {rel_path}")
+
+                elif output_type == "audit":
+                    ctx.logs_dir.mkdir(exist_ok=True)
+                    report_file = ctx.logs_dir / f"AUDIT_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+                    report_file.write_text(f"# Отчет аудита ({datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n{ai_out}", encoding="utf-8")
+
+                    rel_path = report_file.relative_to(ctx.vault_path)
+                    output_path_str = str(rel_path)
+                    TASK_MANAGER.mark_finished(slot_num, "SUCCESS", f"✔ Отчет сформирован: {rel_path}")
+
                 else:
-                    target_dir = vault.determine_draft_target_dir(ctx, mode, current_path)
+                    target_folder = mode_settings.get("target_folder", "chapters")
+                    new_if_empty = mode_settings.get("new_if_empty", False)
+                    target_dir = vault.determine_draft_target_dir(ctx, target_folder, new_if_empty, current_path)
 
-                    if is_patch_mode:
+                    if has_focus_context and focus_slots:
                         final_text = vault.unpack_slots_and_patch(clean_template, ai_out, focus_slots)
-                    elif mode == "new":
-                        if current_path:
-                            final_text = f"{cur_raw.strip()}\n\n{ai_out.strip()}"
-                        else:
-                            final_text = ai_out.strip()
+                    elif new_if_empty and current_path:
+                        # Режим продолжения существующего файла (дописывание в конец)
+                        final_text = f"{cur_raw.strip()}\n\n{ai_out.strip()}"
                     else:
                         final_text = ai_out.strip()
 
                     draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, mode)
                     rel_path = draft_path.relative_to(ctx.vault_path)
                     output_path_str = str(rel_path)
-                    set_status(
-                        f"[green]✔ Черновик создан:[/green] [teal]{rel_path}[/teal]\n"
-                        f"[muted]└─ Принять в канон: /save {draft_path.stem.split('_')[-1]}[/muted]",
-                        border_color=COLORS["green"],
-                        title="[bold green]Успех[/bold green]"
-                    )
+                    draft_id = draft_path.stem.split("_")[-1]
+                    TASK_MANAGER.mark_finished(slot_num, "SUCCESS", f"✔ Черновик: {rel_path} (/save {draft_id})")
             else:
-                set_status(f"Ошибка вызова: {escape(str(err_str))}", border_color=COLORS["red"],
-                           title="[bold red]✖ Ошибка[/bold red]")
+                TASK_MANAGER.mark_finished(slot_num, "ERROR", f"✖ Ошибка API: {escape(str(err_str))}")
 
     except ResourceLockedError as e:
         locked_target = e.details.get("target_key", "целевой ресурс")
-        set_status(
-            f"Ресурс заблокирован активной генерацией:\n[#6c7086]└─ Занят: {locked_target}[/#6c7086]",
-            border_color=COLORS["yellow"],
-            title="[bold yellow]» Ресурс занят[/bold yellow]"
-        )
+        TASK_MANAGER.mark_finished(slot_num, "ERROR", f"⚠ Ресурс заблокирован другим процессом ({locked_target})")
         return
 
     vault.log_generation(ctx, {
@@ -270,6 +401,27 @@ def cmd_run(ctx: vault.VaultContext, slot_num: int = 1):
         "output_type": output_type,
         "output_path": output_path_str
     })
+
+
+def cmd_run_async(ctx: vault.VaultContext, slot_nums: list[int]):
+    """Запускает один или несколько слотов в неблокирующем режиме."""
+    for slot_num in slot_nums:
+        if slot_num not in (1, 2, 3):
+            set_status("Допустимы только слоты 1, 2 или 3", border_color=COLORS["yellow"], title="[bold yellow]» Ошибка[/bold yellow]")
+            continue
+
+        # Проверка повторного запуска: выставляем предупреждение без сброса флага is_active
+        if TASK_MANAGER.is_running(slot_num):
+            TASK_MANAGER.set_warning_notice(slot_num, "генерация всё еще выполняется")
+            continue
+
+        input_file = ctx.get_input_file(slot_num)
+        meta, _ = vault.read_frontmatter(input_file)
+        mode = str(meta.get("mode") or "new").strip()
+        model = str(meta.get("model") or settings.FALLBACK_MODEL).strip()
+
+        TASK_MANAGER.mark_running(slot_num, f"Генерація триває… ({mode} | {model})")
+        TASK_MANAGER.executor.submit(_execute_generation_worker, ctx, slot_num)
 
 
 def cmd_save(ctx: vault.VaultContext, args: list[str]):
@@ -307,69 +459,7 @@ def cmd_status(ctx: vault.VaultContext):
     LAST_STATUS_BLOCK = ui.render_drafts_table(drafts, ctx.vault_path)
 
 
-def cmd_check(ctx: vault.VaultContext, args: list[str]):
-    settings_dict = gemini.read_settings(ctx=ctx)
-    if not settings_dict["api_key"]:
-        set_status("API-ключ не задан. Используй /key", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
-        return
 
-    try:
-        _, system_instruction, prompt_version = vault.load_prompt_recipe("audit")
-    except FileNotFoundError:
-        set_status("Промпт prompts/audit.md не найден", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
-        return
-
-    scope = args[0] if args else "all"
-    parts = []
-    if scope in ("lore", "all"):             parts.append(f"### КАНОНИЧЕСКИЙ ЛОР\n{vault.read_canon_folder_as_text(ctx, ctx.lore_dir)}")
-    if scope in ("chapters", "plot", "all"): parts.append(f"### КАНОНИЧЕСКИЕ ГЛАВЫ\n{vault.read_canon_folder_as_text(ctx, ctx.chapters_dir)}")
-
-    context_text = "\n\n".join(parts)
-    user_text = "Найди противоречия и ошибки."
-    latency_ms = 0
-    res = None
-    err_str = None
-
-    with ui.console.status("[mauve]Аудит канона на противоречия...[/mauve]", spinner="dots"):
-        try:
-            res, latency_ms = gemini.call_gemini(
-                ctx=ctx,
-                settings_dict=settings_dict,
-                system_instruction=system_instruction,
-                background_context=context_text,
-                active_context="",
-                user_text=user_text
-            )
-        except Exception as e:
-            err_str = str(e)
-
-    output_path_str = None
-    if not err_str:
-        ctx.logs_dir.mkdir(exist_ok=True)
-        report = ctx.logs_dir / f"AUDIT_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
-        report.write_text(f"# Отчет аудита ({datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n{res}", encoding="utf-8")
-        output_path_str = str(report.relative_to(ctx.vault_path))
-        set_status(f"[green]✔ Отчет сформирован:[/green] [teal]{output_path_str}[/teal]", border_color=COLORS["green"], title="[bold green]Аудит[/bold green]")
-    else:
-        set_status(f"Ошибка аудита: {escape(str(err_str))}", border_color=COLORS["red"], title="[bold red]✖ Сбой[/bold red]")
-
-    vault.log_generation(ctx, {
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "mode": "audit",
-        "prompt_version": prompt_version,
-        "model": settings_dict["model"],
-        "temperature": settings_dict["temperature"],
-        "system_instruction": system_instruction,
-        "background_context": context_text,
-        "active_context": "",
-        "user_text": user_text,
-        "media_paths": [],
-        "raw_response_text": res,
-        "latency_ms": latency_ms,
-        "error": err_str,
-        "output_type": "audit",
-        "output_path": output_path_str
-    })
 
 
 def cmd_setup(ctx: vault.VaultContext):
@@ -379,35 +469,27 @@ def cmd_setup(ctx: vault.VaultContext):
     set_status(msg, border_color=COLORS["green"], title="[bold green]Setup[/bold green]")
 
     settings_dict = gemini.read_settings(ctx=ctx)
-    if settings_dict["api_key"]: gemini.ensure_models_synced(settings_dict)
+    if settings_dict["api_key"]: gemini.ensure_models_synced(settings_dict, ctx=ctx)
 
 
 def cmd_exit() -> bool:
+    TASK_MANAGER.shutdown()
     ui.clear_screen()
     return True
 
 
 def main():
-    import sys
     vault_path = settings.resolve_vault_path(sys.argv)
     ctx = vault.VaultContext(vault_path)
 
     if vault.is_vault_ready(ctx):
-        vault.sync_vault_config(ctx)      # 1. Синхронизируем режимы, стили и языки из prompts.yaml в config.md
-        s = gemini.read_settings(ctx=ctx) # 2. Синхронизируем список доступных моделей через API
+        vault.sync_vault_config(ctx)
+        s = gemini.read_settings(ctx=ctx)
         discovered_models = None
         if s["api_key"]: discovered_models = gemini.refresh_models(s["api_key"], ctx=ctx)
 
-        # 3. Миграция схемы и санитизация всех 3 слотов
         for slot_i in (1, 2, 3):
-            migrations = vault.migrate_and_sanitize_input(ctx, slot_num=slot_i, available_models=discovered_models)
-            if any(item.startswith("+ поле") for item in migrations) and slot_i == 1:
-                added_fields = [item.replace("+ поле ", "") for item in migrations if item.startswith("+ поле")]
-                set_status(
-                    f"[green]✔ Схемы инпутов обновлены[/green]\n[#6c7086]└─ Добавлены параметры: {', '.join(added_fields)}[/#6c7086]",
-                    border_color=COLORS["green"],
-                    title="[bold green]Миграция схемы[/bold green]"
-                )
+            vault.migrate_and_sanitize_input(ctx, slot_num=slot_i, available_models=discovered_models)
     else:
         set_status("Хранилище не инициализировано. Запусти /setup", border_color=COLORS["red"], title="[bold red]✖ Внимание[/bold red]")
 
@@ -428,17 +510,23 @@ def main():
             set_status("Сначала выполни команду /setup", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
             continue
 
-        if cmd == "/setup":                 cmd_setup(ctx)
-        elif cmd == "/key":                 cmd_key(ctx, tokens[1:])
-        elif cmd == "/save":                cmd_save(ctx, tokens[1:])
-        elif cmd == "/status":              cmd_status(ctx)
-        elif cmd == "/check":               cmd_check(ctx, tokens[1:])
-        elif cmd in ("/help", "/?"):        set_status("Справка отображена в основном окне", border_color=COLORS["mauve"], title="Помощь")
+        if cmd == "/setup": cmd_setup(ctx)
+        elif cmd == "/key": cmd_key(ctx, tokens[1:])
+        elif cmd == "/save": cmd_save(ctx, tokens[1:])
+        elif cmd == "/status": cmd_status(ctx)
+        elif cmd in ("/help", "/?"): set_status("Справка отображена в основном окне", border_color=COLORS["mauve"], title="Помощь")
         elif cmd == "/exit" and cmd_exit(): break
-        elif cmd == "/run": # Поддержка команд вида /run, /run 1, /run 2, /run 3
-            slot_num = 1
-            if len(tokens) > 1 and tokens[1].isdigit(): slot_num = int(tokens[1])
-            cmd_run(ctx, slot_num=slot_num)
+        elif cmd == "/run":
+            # Поддержка /run (слот 1), /run 2, /run 1 2 3, /run all
+            args = tokens[1:]
+            if not args:
+                target_slots = [1]
+            elif args[0].lower() == "all":
+                target_slots = [1, 2, 3]
+            else:
+                target_slots = [int(a) for a in args if a.isdigit()]
+                if not target_slots: target_slots = [1]
+            cmd_run_async(ctx, target_slots)
 
 
 if __name__ == "__main__":

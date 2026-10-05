@@ -18,7 +18,10 @@ except ImportError:
 CACHED_LATEST_MODEL = None
 MODELS_SYNCED = False
 
+from errors import GeminiTimeoutError
+
 RETRYABLE_MARKERS = ("503", "UNAVAILABLE", "overloaded", "high demand")
+TIMEOUT_MARKERS = ("timeout", "timed out", "deadline exceeded", "timeouterror")
 MAX_RETRIES = 2
 BASE_DELAY = 1.5
 
@@ -28,6 +31,11 @@ def _is_retryable(error: Exception) -> bool:
     return any(marker.lower() in text.lower() for marker in RETRYABLE_MARKERS)
 
 
+def _is_timeout(error: Exception) -> bool:
+    text = str(error).lower()
+    return any(marker in text for marker in TIMEOUT_MARKERS) or isinstance(error, TimeoutError)
+
+
 def _generate_with_retry(client, **kwargs):
     last_error = None
     for attempt in range(1, MAX_RETRIES + 1):
@@ -35,11 +43,11 @@ def _generate_with_retry(client, **kwargs):
             return client.models.generate_content(**kwargs)
         except Exception as e:
             last_error = e
+            if _is_timeout(e): raise GeminiTimeoutError(timeout_seconds=300) from e
+
             if not _is_retryable(e) or attempt == MAX_RETRIES:
-                # Выводим оригинальное исключение SDK Google без цензуры и оберток
                 err_details = f"{type(e).__name__}: {e}"
-                if hasattr(e, "message"):
-                    err_details += f" | {e.message}"
+                if hasattr(e, "message"): err_details += f" | {e.message}"
                 raise RuntimeError(f"Google API Error [{err_details}]") from e
             time.sleep(BASE_DELAY)
     raise last_error
@@ -58,7 +66,13 @@ def detect_best_model(model_names):
 def get_client(api_key: str):
     if genai is None: raise RuntimeError("Библиотека не установлена: pip install google-genai")
     if not api_key:   raise RuntimeError("API-ключ не задан")
-    return genai.Client(api_key=api_key)
+
+    # 5 минут = 300 000 миллисекунд (защищает и генерацию, и files.upload)
+    http_options = None
+    if genai_types and hasattr(genai_types, "HttpOptions"): http_options = genai_types.HttpOptions(timeout=300_000)
+    else: http_options = {"timeout": 300.0}
+
+    return genai.Client(api_key=api_key, http_options=http_options)
 
 
 def read_settings(meta: dict | None = None, ctx: vault.VaultContext | None = None, slot_num: int = 1) -> dict:
@@ -211,7 +225,9 @@ def call_gemini(
 
     uploaded_files = []
     if media_paths:
-        uploaded_files = [client.files.upload(file=str(p)) for p in media_paths]
+        for p in media_paths:
+            uploaded_file = client.files.upload(file=str(p))
+            uploaded_files.append(uploaded_file)
         active_parts.extend(uploaded_files)
 
     contents.append(genai_types.Content(

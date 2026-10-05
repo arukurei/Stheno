@@ -235,9 +235,9 @@ class GeminiFatalError(ProviderGatewayError):
 class GeminiTimeoutError(ProviderGatewayError):
     """Превышено максимальное время ожидания ответа от модели."""
 
-    def __init__(self, timeout_seconds: int = 120) -> None:
+    def __init__(self, timeout_seconds: int = 300) -> None:
         super().__init__(
-            message=f"Превышен таймаут ответа от Gemini ({timeout_seconds} сек).",
+            message=f"Превышен таймаут ответа от Gemini ({timeout_seconds} сек / 5 мин).",
             status_code=504,
             details={"timeout_seconds": timeout_seconds}
         )

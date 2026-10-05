@@ -80,7 +80,6 @@ class VaultContext:
             3: self.vault_path / "input_3.md",
         }
 
-        self.stheno_file = self.vault_path / "stheno.md"
         self.stheno_dir = self.vault_path / "stheno"
         self.config_ref_file = self.vault_path / "config.md"
 
@@ -90,7 +89,7 @@ class VaultContext:
         self.logs_dir = self.vault_path / "logs"
 
         self.required_dirs = (self.lore_dir, self.chapters_dir, self.refs_dir, self.logs_dir, self.stheno_dir)
-        self.required_files = (self.config_ref_file, self.stheno_file)
+        self.required_files = (self.config_ref_file,)
 
         self.active_model: str = "" # Локальный кэш модели для этого контекста
 
@@ -242,10 +241,6 @@ def run_setup(ctx: VaultContext) -> list[str]:
         if not input_path.exists():
             input_path.write_text(INPUT_TEMPLATE, encoding="utf-8")
             created.append(input_path.name)
-
-    if not ctx.stheno_file.exists():
-        ctx.stheno_file.write_text(STHENO_TEMPLATE, encoding="utf-8")
-        created.append(ctx.stheno_file.name)
 
     if not ctx.config_ref_file.exists():
         sync_vault_config(ctx)
@@ -417,9 +412,10 @@ def read_canon_folder_as_text(ctx: VaultContext, folder: Path, exts=(".md",)) ->
     return "\n".join(chunks)
 
 
-def read_all_vault_for_stheno(ctx: VaultContext, exts=(".md",)) -> str:
+def read_entire_vault(ctx: VaultContext, exts=(".md",)) -> str:
+    """Считывает весь утвержденный канон (исключая черновики, неканон и папку диалогов stheno)."""
     chunks = []
-    scan_dirs = (ctx.lore_dir, ctx.chapters_dir, ctx.refs_dir, ctx.stheno_dir)
+    scan_dirs = (ctx.lore_dir, ctx.chapters_dir, ctx.refs_dir)
     for base_dir in scan_dirs:
         if not base_dir.exists(): continue
         for p in sorted(base_dir.rglob("*")):
@@ -523,9 +519,9 @@ def expand_embeds_and_gather_media(ctx: VaultContext, raw_text: str):
 
 
 # region peach Focus & Slots
-def extract_focus_slots(raw_text: str, mode: str = "edit") -> tuple[str, list[dict]]:
-    is_edit_mode = mode.startswith("edit")
-    pattern = FOCUS_TEXT_RE if is_edit_mode else FOCUS_CALLOUT_RE
+def extract_focus_slots(raw_text: str, focus_type: str = "text") -> tuple[str, list[dict]]:
+    is_text_focus = (focus_type == "text")
+    pattern = FOCUS_TEXT_RE if is_text_focus else FOCUS_CALLOUT_RE
     slots = []
     template_parts = []
     last_idx = 0
@@ -533,7 +529,7 @@ def extract_focus_slots(raw_text: str, mode: str = "edit") -> tuple[str, list[di
 
     for match in pattern.finditer(raw_text):
         full_match = match.group(0)
-        content = match.group(1) if is_edit_mode else full_match
+        content = match.group(1) if is_text_focus else full_match
         start, end = match.span()
 
         template_parts.append(raw_text[last_idx:start])
@@ -619,18 +615,31 @@ def unmask_protected_callouts(text: str, stash: dict):
 
 
 # region mauve Draft Management & Routing
+CHAT_FILENAME_RE = re.compile(r"^chat_(\d+)\.md$")
+
+
+def _get_next_sequence_id(paths: list[Path], pattern: re.Pattern) -> int:
+    """Универсальный вычислитель следующего ID (max + 1) по регулярному выражению."""
+    nums = []
+    for p in paths:
+        m = pattern.match(p.name)
+        if m: nums.append(int(m.group(1)))
+    return max(nums) + 1 if nums else 1
+
+
+def resolve_next_chat_path(ctx: VaultContext) -> Path:
+    ctx.stheno_dir.mkdir(parents=True, exist_ok=True)
+    next_num = _get_next_sequence_id(list(ctx.stheno_dir.glob("chat_*.md")), CHAT_FILENAME_RE)
+    return ctx.stheno_dir / f"chat_{next_num}.md"
+
+
 def get_all_drafts(ctx: VaultContext) -> list[Path]:
-    drafts = []
-    for p in ctx.vault_path.rglob("draft_*.md"):
-        if DRAFT_FILENAME_RE.match(p.name) and ctx.is_inside_vault(p): drafts.append(p)
+    drafts = [p for p in ctx.vault_path.rglob("draft_*.md") if DRAFT_FILENAME_RE.match(p.name) and ctx.is_inside_vault(p)]
     return sorted(drafts, key=lambda p: int(DRAFT_FILENAME_RE.match(p.name).group(1)))
 
 
 def get_next_global_draft_num(ctx: VaultContext) -> int:
-    drafts = get_all_drafts(ctx)
-    if not drafts: return 1
-    max_num = max(int(DRAFT_FILENAME_RE.match(p.name).group(1)) for p in drafts)
-    return max_num + 1
+    return _get_next_sequence_id(get_all_drafts(ctx), DRAFT_FILENAME_RE)
 
 
 def get_chapter_canon_text(chapter_dir: Path) -> str:
@@ -649,24 +658,29 @@ def resolve_next_chapter_dir(ctx: VaultContext) -> Path:
         ctx.chapters_dir.mkdir(parents=True, exist_ok=True)
         return ctx.chapters_dir / "1"
 
-    canon_chapter_nums = []
-    for d in ctx.chapters_dir.iterdir():
-        if not d.is_dir(): continue
-        m = re.search(r"(\d+)", d.name)
-        if m and get_chapter_canon_text(d): canon_chapter_nums.append(int(m.group(1)))
-
-    next_num = (max(canon_chapter_nums) + 1) if canon_chapter_nums else 1
+    valid_dirs = [d for d in ctx.chapters_dir.iterdir() if d.is_dir() and get_chapter_canon_text(d)]
+    next_num = _get_next_sequence_id(valid_dirs, re.compile(r"^(\d+)$"))
     target = ctx.chapters_dir / str(next_num)
     target.mkdir(parents=True, exist_ok=True)
     return target
 
 
-def determine_draft_target_dir(ctx: VaultContext, mode: str, current_path: Path | None) -> Path:
-    if mode == "new":
+def determine_draft_target_dir(
+    ctx: VaultContext,
+    target_folder: str,
+    new_if_empty: bool,
+    current_path: Path | None
+) -> Path:
+    if target_folder == "lore":
+        return ctx.lore_dir
+    elif target_folder == "stheno":
+        return ctx.stheno_dir
+    elif target_folder == "chapters":
         if current_path and current_path.exists(): return current_path.parent
-        return resolve_next_chapter_dir(ctx)
-    elif mode == "lore": return ctx.lore_dir
-    elif current_path and current_path.exists(): return current_path.parent
+        if new_if_empty: return resolve_next_chapter_dir(ctx)
+        return ctx.chapters_dir
+    elif current_path and current_path.exists():
+        return current_path.parent
     return ctx.chapters_dir / "misc"
 
 

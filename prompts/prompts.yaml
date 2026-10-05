@@ -18,6 +18,7 @@ modes:
       new_if_empty: false
       target_folder: "chapters"
       lock_type: "file"
+      focus_type: "text"
     context:
       - current
       - focus
@@ -30,6 +31,7 @@ modes:
       new_if_empty: false
       target_folder: "chapters"
       lock_type: "file"
+      focus_type: "text"
     context:
       - current
       - focus
@@ -42,6 +44,7 @@ modes:
       new_if_empty: false
       target_folder: "chapters"
       lock_type: "file"
+      focus_type: "callout"
     context:
       - current
       - focus
@@ -54,6 +57,7 @@ modes:
       new_if_empty: false
       target_folder: "chapters"
       lock_type: "file"
+      focus_type: "callout"
     context:
       - current
       - focus
@@ -67,22 +71,20 @@ modes:
       target_folder: "stheno"
       lock_type: "chat"
     context:
-      - chapters
-      - lore
+      - vault
       - history
       - current
-      - focus
       - pinned
     output: "chat"
 
   audit:
     file: audit.md
     settings:
-      new_if_empty: false
-      target_folder: "chapters"
-      lock_type: "folder"
+      new_if_empty: true
+      target_folder: "logs"
+      lock_type: "singleton"
+      user_text_optional: true
     context:
-      - history
       - chapters
       - lore
     output: "audit"

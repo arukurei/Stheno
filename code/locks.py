@@ -16,7 +16,7 @@ import vault
 from errors import ResourceLockedError
 
 
-LOCK_TTL_SECONDS = 90.0 # Время жизни блокировки в секундах. Защита от зависших процессов при аварийном падении
+LOCK_TTL_SECONDS = 360.0
 DB_PATH = settings.PROJECT_ROOT / "stheno.db"
 
 
@@ -46,35 +46,30 @@ def resolve_lock_target(
     current_path: Path | None,
     mode_settings: dict
 ) -> tuple[str | None, str | None]:
-    """
-    Определяет ключ и тип блокировки согласно универсальной декларативной схеме:
-    1. 'chat' (Stheno) без current -> None (параллельные новые чаты разрешены без блокировок).
-    2. 'chat' (Stheno) с current -> блокировка конкретного файла диалога.
-    3. 'folder' (Lore) -> глобальная блокировка vault'а ('vault_global').
-    4. 'file' (New) без current -> эскалация до 'vault_global' (создание новой папки главы).
-    5. 'file' (New, Edit, Dialog) с current -> блокировка конкретного файла 'file:<relative_path>'.
-    """
-    declared_lock_type = mode_settings.get("lock_type", "file")
+    lock_type = mode_settings.get("lock_type", "file")
+    new_if_empty = mode_settings.get("new_if_empty", False)
+    target_folder = mode_settings.get("target_folder", "misc")
 
-    # Специфика чатов Stheno
-    if declared_lock_type == "chat":
+    # 1. Одиночный процесс (например, Аудит) - блокирует только сам себя
+    if lock_type == "singleton": return f"singleton:{mode}", "singleton"
+
+    # 2. Чат: без current лок не берется, с current лочится конкретный файл
+    if lock_type == "chat":
         if not current_path or not current_path.exists(): return None, None
         rel_path = str(current_path.relative_to(ctx.vault_path))
         return f"file:{rel_path}", "file"
 
-    # Специфика Lore (всегда лок на всё хранилище)
-    if declared_lock_type == "folder" or mode == "lore": return "vault_global", "folder"
+    # 3. Блокировка конкретной папки (Lore не блокирует Chapters)
+    if lock_type == "folder": return f"folder:{target_folder}", "folder"
 
-    # Режим New: если current пустой, эскалируем лок до глобального
-    if mode == "new" and (not current_path or not current_path.exists()): return "vault_global", "folder"
+    # 4. Файловый лок
+    if lock_type == "file":
+        if new_if_empty and (not current_path or not current_path.exists()): return f"folder:{target_folder}", "folder"
+        if current_path and current_path.exists():
+            rel_path = str(current_path.relative_to(ctx.vault_path))
+            return f"file:{rel_path}", "file"
 
-    # Режимы с конкретным целевым файлом
-    if current_path and current_path.exists():
-        rel_path = str(current_path.relative_to(ctx.vault_path))
-        return f"file:{rel_path}", "file"
-
-    # Резервный дефолт
-    return "vault_global", "folder"
+    return f"folder:{target_folder}", "folder"
 
 
 @contextmanager
@@ -112,10 +107,12 @@ def acquire_generation_lock(
             for active_target, active_type, locked_at in active_locks:
                 has_conflict = False
 
-                # Глобальный лок конфликтует с ЛЮБОЙ активностью в vault'е
-                if target_key == "vault_global" or active_target == "vault_global": has_conflict = True
-                # Файловые блокировки конфликтуют только при совпадении путей
-                elif target_key == active_target: has_conflict = True
+                # Точное совпадение ключей (файл с файлом, папка с папкой, синглтон с синглтоном)
+                if target_key == active_target: has_conflict = True
+                # Если пытаемся залочить папку, а внутри неё генерируется файл
+                elif lock_type == "folder" and active_target.startswith(f"file:{target_key.split(':', 1)[1]}"): has_conflict = True
+                # Если пытаемся залочить файл, а его папка целиком заблокирована
+                elif lock_type == "file" and active_target == f"folder:{target_key.split(':')[1].split('/')[0]}": has_conflict = True
 
                 if has_conflict: raise ResourceLockedError(target_key=active_target, lock_type=active_type)
 
