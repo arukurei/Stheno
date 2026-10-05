@@ -1,12 +1,104 @@
 modes:
-  new: new.md
-  edit: edit.md
-  edit-deep: edit-deep.md
-  dialog: dialog.md
-  dialog-deep: dialog-deep.md
-  stheno: stheno.md
-  audit: audit.md
-  lore: lore.md
+  new:
+    file: new.md
+    settings:
+      new_if_empty: true
+      target_folder: "chapters"
+      lock_type: "file"
+    context:
+      - chapters
+      - lore
+      - current
+      - pinned
+    output: "draft"
+
+  edit:
+    file: edit.md
+    settings:
+      new_if_empty: false
+      target_folder: "chapters"
+      lock_type: "file"
+    context:
+      - current
+      - focus
+      - pinned
+    output: "draft"
+
+  edit-deep:
+    file: edit-deep.md
+    settings:
+      new_if_empty: false
+      target_folder: "chapters"
+      lock_type: "file"
+    context:
+      - current
+      - focus
+      - pinned
+    output: "draft"
+
+  dialog:
+    file: dialog.md
+    settings:
+      new_if_empty: false
+      target_folder: "chapters"
+      lock_type: "file"
+    context:
+      - current
+      - focus
+      - pinned
+    output: "draft"
+
+  dialog-deep:
+    file: dialog-deep.md
+    settings:
+      new_if_empty: false
+      target_folder: "chapters"
+      lock_type: "file"
+    context:
+      - current
+      - focus
+      - pinned
+    output: "draft"
+
+  stheno:
+    file: stheno.md
+    settings:
+      new_if_empty: true
+      target_folder: "stheno"
+      lock_type: "chat"
+    context:
+      - chapters
+      - lore
+      - history
+      - current
+      - focus
+      - pinned
+    output: "chat"
+
+  audit:
+    file: audit.md
+    settings:
+      new_if_empty: false
+      target_folder: "chapters"
+      lock_type: "folder"
+    context:
+      - history
+      - chapters
+      - lore
+    output: "audit"
+
+  lore:
+    file: lore.md
+    settings:
+      new_if_empty: true
+      target_folder: "lore"
+      lock_type: "folder"
+    context:
+      - history
+      - chapters
+      - lore
+      - pinned
+    output: "draft"
 
 styles:
   default: default.md

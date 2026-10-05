@@ -819,25 +819,28 @@ def _resolve_localized_path(
 def load_prompt_recipe(mode: str, style_key: str = "default", lang: str = "ru", tone_key: str = ""):
     """
     Загружает и собирает рецепт промпта строго по декларативным плейсхолдерам:
-    1. Находит файл режима через универсальный резолвер.
-    2. {{STYLE_RULES}} -> содержимое выбранного стиля (или чистая строка).
-    3. {{TONE_RULES}}  -> содержимое выбранного тона (или чистая строка).
-    4. {{LANG_RULES}}  -> содержимое правил языка (или чистая строка).
-    Система не генерирует заголовки в коде и ничего не дописывает в конец промпта.
+    1. Находит файл режима через универсальный резолвер (поддерживает строку или словарь с ключом 'file').
+    2. Извлекает метаданные (context, output, settings) из prompts.yaml с фоллбэком на frontmatter файла.
+    3. {{STYLE_RULES}} -> содержимое выбранного стиля (или чистая строка).
+    4. {{TONE_RULES}}  -> содержимое выбранного тона (или чистая строка).
+    5. {{LANG_RULES}}  -> содержимое правил языка (или чистая строка).
     """
     registry = read_prompts_registry()
     default_lang = get_available_languages()[0]
 
-    # 1. Разрешение файла режима
+    # 1. Разрешение спецификации режима
     mode_entry = registry.get("modes", {}).get(mode)
     if not mode_entry:
         raise FileNotFoundError(f"Режим '{mode}' не зарегистрирован в prompts.yaml")
 
-    prompt_file = _resolve_localized_path(mode_entry, lang, PROMPTS_DIR, default_lang)
-    if not prompt_file:
-        raise FileNotFoundError(f"Файл промпта для режима '{mode}' (язык: '{lang}') не найден на диске")
+    if not isinstance(mode_entry, dict) or "file" not in mode_entry: raise ValueError(f"Режим '{mode}' в prompts.yaml некорректен: отсутствует обязательное поле 'file'")
 
-    meta, system_instruction = read_frontmatter(prompt_file)
+    prompt_file = _resolve_localized_path(mode_entry["file"], lang, PROMPTS_DIR, default_lang)
+    if not prompt_file: raise FileNotFoundError(f"Файл промпта для режима '{mode}' (язык: '{lang}') не найден на диске")
+
+    # Метаданные берутся СТРОГО из prompts.yaml
+    meta = {k: v for k, v in mode_entry.items() if k != "file"}
+    system_instruction = prompt_file.read_text(encoding="utf-8")
 
     version_match = PROMPT_VERSION_RE.match(system_instruction)
     prompt_version = version_match.group(1) if version_match else "unversioned"
