@@ -56,19 +56,18 @@ def detect_best_model(model_names):
 
 
 def get_client(api_key: str):
-    if genai is None:
-        raise RuntimeError("Библиотека не установлена: pip install google-genai")
-    if not api_key:
-        raise RuntimeError("API-ключ не задан")
+    if genai is None: raise RuntimeError("Библиотека не установлена: pip install google-genai")
+    if not api_key:   raise RuntimeError("API-ключ не задан")
     return genai.Client(api_key=api_key)
 
 
-def read_settings(meta=None):
-    if meta is None:
-        meta, _ = vault.read_frontmatter(vault.INPUT_FILE)
+def read_settings(meta: dict | None = None, ctx: vault.VaultContext | None = None, slot_num: int = 1) -> dict:
+    if meta is None and ctx is not None: meta, _ = vault.read_frontmatter(ctx.get_input_file(slot_num))
+    elif meta is None: meta = {}
 
     api_key = (meta.get("api_key") or settings.load_env_api_key() or "").strip()
-    model = (meta.get("model") or "").strip() or CACHED_LATEST_MODEL or settings.FALLBACK_MODEL
+    active_m = ctx.active_model if ctx and ctx.active_model else CACHED_LATEST_MODEL
+    model = (meta.get("model") or "").strip() or active_m or settings.FALLBACK_MODEL
 
     temp_raw = meta.get("temperature")
     try:
@@ -79,35 +78,40 @@ def read_settings(meta=None):
     return {"api_key": api_key, "model": model, "temperature": temperature}
 
 
-def refresh_models(api_key: str):
+def refresh_models(api_key: str, ctx: vault.VaultContext | None = None) -> list[str] | None:
     global CACHED_LATEST_MODEL, MODELS_SYNCED
-    if not api_key:
-        return None
+    if not api_key: return None
+
     try:
         client = get_client(api_key)
         names = [m.name.replace("models/", "") for m in client.models.list()]
     except Exception:
         return None
 
-    CACHED_LATEST_MODEL = detect_best_model(names)
-    vault.update_config_models(names)
+    best = detect_best_model(names)
+    CACHED_LATEST_MODEL = best
+    if ctx:
+        ctx.active_model = best
+        vault.update_config_models(ctx, names)
+
+        # Синхронизируем модель во всех существующих слотах инпутов
+        for slot_path in ctx.input_files.values():
+            if slot_path.exists():
+                meta, _ = vault.read_frontmatter(slot_path)
+                current_model = (meta.get("model") or "").strip()
+                if current_model and current_model not in names: vault.update_yaml_field(slot_path, "model", best)
+
     MODELS_SYNCED = True
-
-    meta, _ = vault.read_frontmatter(vault.INPUT_FILE)
-    current_model = (meta.get("model") or "").strip()
-    if current_model and current_model not in names:
-        vault.update_yaml_field(vault.INPUT_FILE, "model", CACHED_LATEST_MODEL)
-
     return names
 
 
 def ensure_models_synced(settings_dict):
     global MODELS_SYNCED
-    if not MODELS_SYNCED and settings_dict["api_key"]:
-        refresh_models(settings_dict["api_key"])
+    if not MODELS_SYNCED and settings_dict["api_key"]: refresh_models(settings_dict["api_key"])
 
 
 def dump_knowledge_if_enabled(
+    ctx: vault.VaultContext,
     settings_dict: dict,
     system_instruction: str,
     bg_blocks: list[str],
@@ -118,9 +122,8 @@ def dump_knowledge_if_enabled(
     Если в logs/ существует файл knowledge.md, перезаписывает его полным снимком
     контекста в читаемом Markdown-формате с отражением многоходовой структуры API.
     """
-    knowledge_file = vault.LOGS_DIR / "knowledge.md"
-    if not knowledge_file.exists():
-        return
+    knowledge_file = ctx.logs_dir / "knowledge.md"
+    if not knowledge_file.exists(): return
 
     ts = time.strftime("%Y-%m-%dT%H:%M:%S")
     media_list_str = "\n".join(f"- `{p}`" for p in (media_paths or [])) if media_paths else "Нет"
@@ -165,6 +168,7 @@ def dump_knowledge_if_enabled(
 
 
 def call_gemini(
+    ctx: vault.VaultContext,
     settings_dict: dict,
     system_instruction: str,
     background_context: str,
@@ -184,10 +188,8 @@ def call_gemini(
 
     # 1. Формируем пассивный контекст (фон)
     bg_blocks = []
-    if history_text:
-        bg_blocks.append(f"### ИСТОРИЯ ДИАЛОГА СО СФЕНО\n{history_text}")
-    if background_context:
-        bg_blocks.append(background_context)
+    if history_text:       bg_blocks.append(f"### ИСТОРИЯ ДИАЛОГА СО СФЕНО\n{history_text}")
+    if background_context: bg_blocks.append(background_context)
 
     if bg_blocks:
         contents.append(genai_types.Content(
@@ -201,10 +203,8 @@ def call_gemini(
 
     # 2. Формируем активный контекст задачи
     active_blocks = []
-    if active_context:
-        active_blocks.append(active_context)
-    if user_text:
-        active_blocks.append(f"### ЗАДАЧА\n{user_text}")
+    if active_context: active_blocks.append(active_context)
+    if user_text:      active_blocks.append(f"### ЗАДАЧА\n{user_text}")
 
     active_payload = "\n\n".join(active_blocks)
     active_parts = [genai_types.Part.from_text(text=active_payload)]
@@ -221,6 +221,7 @@ def call_gemini(
 
     # Снимок полного контекста в knowledge.md (только если файл существует в logs/)
     dump_knowledge_if_enabled(
+        ctx=ctx,
         settings_dict=settings_dict,
         system_instruction=system_instruction,
         bg_blocks=bg_blocks,
@@ -228,7 +229,7 @@ def call_gemini(
         media_paths=media_paths
     )
 
-    vault.LOGS_DIR.mkdir(exist_ok=True)
+    ctx.logs_dir.mkdir(exist_ok=True)
     bg_log_text = "\n\n".join(bg_blocks)
     media_log_list = [str(p) for p in (media_paths or [])]
     log_text = (
@@ -237,7 +238,7 @@ def call_gemini(
         f"=== ACTIVE TASK ===\n{active_payload}\n\n"
         f"=== ATTACHED FILES ===\n{media_log_list}\n"
     )
-    (vault.LOGS_DIR / "last_prompt.txt").write_text(log_text, encoding="utf-8")
+    (ctx.logs_dir / "last_prompt.txt").write_text(log_text, encoding="utf-8")
 
     try:
         start_time = time.perf_counter()

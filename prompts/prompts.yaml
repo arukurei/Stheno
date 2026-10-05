@@ -115,7 +115,6 @@ input_schema:
   tone: ""
   agenda: ""
   pinned_files: []
-  api_key: ""
   model: ""
   temperature: 1.0
   # Если завтра понадобится новое поле — просто напиши его здесь:
