@@ -105,9 +105,9 @@ def refresh_models(api_key: str, ctx: vault.VaultContext | None = None) -> list[
     return names
 
 
-def ensure_models_synced(settings_dict):
+def ensure_models_synced(settings_dict: dict, ctx: vault.VaultContext | None = None) -> None:
     global MODELS_SYNCED
-    if not MODELS_SYNCED and settings_dict["api_key"]: refresh_models(settings_dict["api_key"])
+    if not MODELS_SYNCED and settings_dict.get("api_key"): refresh_models(settings_dict["api_key"], ctx=ctx)
 
 
 def dump_knowledge_if_enabled(

@@ -20,6 +20,13 @@ ENV/
 *.swp
 *.swo
 
+# Базы данных SQLite и служебные журналы WAL
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
 # Системный мусор
 .DS_Store
 Thumbs.db

@@ -38,7 +38,7 @@ def render_help():
     table.add_column("Команда", style=f"bold {COLORS['teal']}", width=22)
     table.add_column("Описание", style=COLORS["subtext"])
 
-    table.add_row("/run", "Выполнить задачу из input.md")
+    table.add_row("/run [1|2|3]", "Выполнить задачу из слота input_N.md (по умолчанию 1)")
     table.add_row("/save <ID>", "Принять черновик в канон по месту нахождения")
     table.add_row("/status", "Показать активные черновики во всех папках")
     table.add_row("/check [scope]", "Аудит канона на противоречия (all|lore|chapters)")

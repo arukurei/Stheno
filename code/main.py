@@ -6,7 +6,9 @@ import ui
 import vault
 import gemini
 import settings
+import locks
 from settings import COLORS, ALWAYS_ALLOWED
+from errors import ResourceLockedError
 
 LAST_STATUS_BLOCK = None
 
@@ -74,7 +76,7 @@ def cmd_run(ctx: vault.VaultContext, slot_num: int = 1):
     meta, body = vault.read_frontmatter(input_file)
     if "_yaml_error" in meta:
         set_status(
-            f"Синтаксическая ошибка YAML в input.md:\n[#6c7086]└─ {escape(str(meta['_yaml_error']))}[/#6c7086]",
+            f"Синтаксическая ошибка YAML в {input_file.name}:\n[#6c7086]└─ {escape(str(meta['_yaml_error']))}[/#6c7086]",
             border_color=COLORS["red"],
             title="[bold red]✖ Ошибка YAML[/bold red]"
         )
@@ -166,63 +168,88 @@ def cmd_run(ctx: vault.VaultContext, slot_num: int = 1):
 
     active_context_str = "\n\n".join(active_blocks)
 
-    # 4. Генерация с ролевым разделением
-    latency_ms = 0
-    ai_out = None
-    err_str = None
+    # 4. Проверка и захват блокировки ресурса в SQLite
+    mode_settings = prompt_meta.get("settings", {})
+    target_key, lock_type = locks.resolve_lock_target(
+        ctx=ctx,
+        mode=mode,
+        current_path=current_path,
+        mode_settings=mode_settings
+    )
 
-    with ui.console.status(f"[mauve]Генерация[/mauve] [subtext]({mode} | {settings_dict['model']})...[/subtext]", spinner="dots"):
-        try:
-            ai_out, latency_ms = gemini.call_gemini(
-                ctx=ctx,
-                settings_dict=settings_dict,
-                system_instruction=system_instruction,
-                background_context=background_context_str,
-                active_context=active_context_str,
-                user_text=user_text,
-                media_paths=media_paths,
-                history_text=history_text
-            )
-        except Exception as e:
-            err_str = str(e)
+    try:
+        with locks.acquire_generation_lock(str(ctx.vault_path), target_key, lock_type):
+            latency_ms = 0
+            ai_out = None
+            err_str = None
 
-    # 5. Сборка результата
-    output_type = prompt_meta.get("output", "draft")
-    output_path_str = None
+            with ui.console.status(
+                    f"[mauve]Генерация[/mauve] [subtext]({mode} | {settings_dict['model']})...[/subtext]",
+                    spinner="dots"):
+                try:
+                    ai_out, latency_ms = gemini.call_gemini(
+                        ctx=ctx,
+                        settings_dict=settings_dict,
+                        system_instruction=system_instruction,
+                        background_context=background_context_str,
+                        active_context=active_context_str,
+                        user_text=user_text,
+                        media_paths=media_paths,
+                        history_text=history_text
+                    )
+                except Exception as e:
+                    err_str = str(e)
 
-    if not err_str:
-        if output_type == "chat":
-            ts = datetime.now().strftime("%Y-%m-%d %H:%M")
-            you_block = vault.to_callout("YOU", f"Вы ({ts})", user_text)
-            stheno_block = vault.to_callout("STHENO", "Сфено", ai_out)
+            # 5. Сборка результата
+            output_type = prompt_meta.get("output", "draft")
+            output_path_str = None
 
-            with open(ctx.stheno_file, "a", encoding="utf-8") as f:
-                f.write(f"\n\n{you_block}\n\n{stheno_block}\n")
+            if not err_str:
+                if output_type == "chat":
+                    ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+                    you_block = vault.to_callout("YOU", f"Вы ({ts})", user_text)
+                    stheno_block = vault.to_callout("STHENO", "Сфено", ai_out)
 
-            output_path_str = "stheno.md"
-            set_status("[green]✔ Ответ записан в stheno.md[/green]", border_color=COLORS["green"], title="[bold green]Диалог[/bold green]")
-        else:
-            target_dir = vault.determine_draft_target_dir(ctx, mode, current_path)
+                    with open(ctx.stheno_file, "a", encoding="utf-8") as f:
+                        f.write(f"\n\n{you_block}\n\n{stheno_block}\n")
 
-            if is_patch_mode:
-                final_text = vault.unpack_slots_and_patch(clean_template, ai_out, focus_slots)
-            elif mode == "new":
-                if current_path: final_text = f"{cur_raw.strip()}\n\n{ai_out.strip()}"
-                else:            final_text = ai_out.strip()
+                    output_path_str = "stheno.md"
+                    set_status("[green]✔ Ответ записан в stheno.md[/green]", border_color=COLORS["green"],
+                               title="[bold green]Диалог[/bold green]")
+                else:
+                    target_dir = vault.determine_draft_target_dir(ctx, mode, current_path)
+
+                    if is_patch_mode:
+                        final_text = vault.unpack_slots_and_patch(clean_template, ai_out, focus_slots)
+                    elif mode == "new":
+                        if current_path:
+                            final_text = f"{cur_raw.strip()}\n\n{ai_out.strip()}"
+                        else:
+                            final_text = ai_out.strip()
+                    else:
+                        final_text = ai_out.strip()
+
+                    draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, mode)
+                    rel_path = draft_path.relative_to(ctx.vault_path)
+                    output_path_str = str(rel_path)
+                    set_status(
+                        f"[green]✔ Черновик создан:[/green] [teal]{rel_path}[/teal]\n"
+                        f"[muted]└─ Принять в канон: /save {draft_path.stem.split('_')[-1]}[/muted]",
+                        border_color=COLORS["green"],
+                        title="[bold green]Успех[/bold green]"
+                    )
             else:
-                final_text = ai_out.strip()
+                set_status(f"Ошибка вызова: {escape(str(err_str))}", border_color=COLORS["red"],
+                           title="[bold red]✖ Ошибка[/bold red]")
 
-            draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, mode)
-            rel_path = draft_path.relative_to(ctx.vault_path)
-            output_path_str = str(rel_path)
-            set_status(
-                f"[green]✔ Черновик создан:[/green] [teal]{rel_path}[/teal]\n"
-                f"[muted]└─ Принять в канон: /save {draft_path.stem.split('_')[-1]}[/muted]",
-                border_color=COLORS["green"],
-                title="[bold green]Успех[/bold green]"
-            )
-    else:
-        set_status(f"Ошибка вызова: {escape(str(err_str))}", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]")
+    except ResourceLockedError as e:
+        locked_target = e.details.get("target_key", "целевой ресурс")
+        set_status(
+            f"Ресурс заблокирован активной генерацией:\n[#6c7086]└─ Занят: {locked_target}[/#6c7086]",
+            border_color=COLORS["yellow"],
+            title="[bold yellow]» Ресурс занят[/bold yellow]"
+        )
+        return
 
     vault.log_generation(ctx, {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -371,15 +398,16 @@ def main():
         discovered_models = None
         if s["api_key"]: discovered_models = gemini.refresh_models(s["api_key"], ctx=ctx)
 
-        # 3. Миграция схемы и санитизация слота 1
-        migrations = vault.migrate_and_sanitize_input(ctx, slot_num=1, available_models=discovered_models)
-        if any(item.startswith("+ поле") for item in migrations):
-            added_fields = [item.replace("+ поле ", "") for item in migrations if item.startswith("+ поле")]
-            set_status(
-                f"[green]✔ Схема input_1.md обновлена[/green]\n[#6c7086]└─ Добавлены параметры: {', '.join(added_fields)}[/#6c7086]",
-                border_color=COLORS["green"],
-                title="[bold green]Миграция схемы[/bold green]"
-            )
+        # 3. Миграция схемы и санитизация всех 3 слотов
+        for slot_i in (1, 2, 3):
+            migrations = vault.migrate_and_sanitize_input(ctx, slot_num=slot_i, available_models=discovered_models)
+            if any(item.startswith("+ поле") for item in migrations) and slot_i == 1:
+                added_fields = [item.replace("+ поле ", "") for item in migrations if item.startswith("+ поле")]
+                set_status(
+                    f"[green]✔ Схемы инпутов обновлены[/green]\n[#6c7086]└─ Добавлены параметры: {', '.join(added_fields)}[/#6c7086]",
+                    border_color=COLORS["green"],
+                    title="[bold green]Миграция схемы[/bold green]"
+                )
     else:
         set_status("Хранилище не инициализировано. Запусти /setup", border_color=COLORS["red"], title="[bold red]✖ Внимание[/bold red]")
 
