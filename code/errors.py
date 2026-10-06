@@ -32,27 +32,22 @@ class SthenoError(Exception):
         }
 
 
-# =============================================================================
-# 1. ОШИБКИ ВХОДНЫХ ДАННЫХ И ВАЛИДАЦИИ (400)
-# =============================================================================
+#region red ОШИБКИ ВХОДНЫХ ДАННЫХ И ВАЛИДАЦИИ (400)
 
 class ValidationError(SthenoError):
     """Базовый класс для ошибок синтаксической и семантической валидации."""
-
     def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(message=message, status_code=400, details=details)
 
 
 class EmptyUserTextError(ValidationError):
     """Поле пользовательского запроса (тело input-файла) пустое."""
-
     def __init__(self, message: str = "Поле задачи не может быть пустым.") -> None:
         super().__init__(message=message)
 
 
 class UnknownModeError(ValidationError):
     """Запрошенный режим отсутствует в реестре prompts.yaml."""
-
     def __init__(self, mode: str) -> None:
         super().__init__(
             message=f"Режим '{mode}' не зарегистрирован в системе.",
@@ -62,7 +57,6 @@ class UnknownModeError(ValidationError):
 
 class CurrentRequiredError(ValidationError):
     """Режим требует обязательного указания существующего файла в current."""
-
     def __init__(self, mode: str) -> None:
         super().__init__(
             message=f"Режим '{mode}' требует обязательного указания целевого файла в поле 'current'.",
@@ -72,7 +66,6 @@ class CurrentRequiredError(ValidationError):
 
 class FocusMarkersNotFoundError(ValidationError):
     """В целевом файле не найдены ожидаемые маркеры фокуса."""
-
     def __init__(self, file_path: str, expected_marker: str) -> None:
         super().__init__(
             message=f"В файле '{file_path}' не найдены маркеры фокуса: {expected_marker}",
@@ -82,7 +75,6 @@ class FocusMarkersNotFoundError(ValidationError):
 
 class InvalidFrontmatterError(ValidationError):
     """Ошибка синтаксиса YAML-разметки во frontmatter."""
-
     def __init__(self, file_path: str, yaml_error: str) -> None:
         super().__init__(
             message=f"Ошибка разметки YAML во frontmatter файла '{file_path}': {yaml_error}",
@@ -92,17 +84,16 @@ class InvalidFrontmatterError(ValidationError):
 
 class PathTraversalSecurityError(ValidationError):
     """Попытка обращения к файлу за пределами рабочей директории хранилища."""
-
     def __init__(self, requested_path: str) -> None:
         super().__init__(
             message=f"Запрещен доступ к пути вне хранилища: '{requested_path}'",
             details={"requested_path": requested_path}
         )
 
+#endregion red
 
-# =============================================================================
-# 2. ОШИБКИ СОСТОЯНИЯ И РЕСУРСОВ (404, 409, 413)
-# =============================================================================
+
+#region mauve ОШИБКИ СОСТОЯНИЯ И РЕСУРСОВ (404, 409, 413)
 
 class ResourceStateError(SthenoError):
     """Базовый класс для конфликтов состояния файловой системы и блокировок."""
@@ -111,7 +102,6 @@ class ResourceStateError(SthenoError):
 
 class ResourceLockedError(ResourceStateError):
     """Целевой ресурс (файл, папка или чат) занят параллельной генерацией."""
-
     def __init__(self, target_key: str, lock_type: str) -> None:
         super().__init__(
             message="Ресурс в данный момент заблокирован активной задачей генерации.",
@@ -122,7 +112,6 @@ class ResourceLockedError(ResourceStateError):
 
 class NameCollisionError(ResourceStateError):
     """Сущность с таким именем уже существует в каноне (защита перезаписи)."""
-
     def __init__(self, entity_name: str, existing_path: str) -> None:
         super().__init__(
             message=f"Сущность с именем '{entity_name}' уже существует в каноне.",
@@ -133,7 +122,6 @@ class NameCollisionError(ResourceStateError):
 
 class DraftNotFoundError(ResourceStateError):
     """Запрошенный черновик не найден по переданному ID."""
-
     def __init__(self, draft_id: int) -> None:
         super().__init__(
             message=f"Черновик с ID {draft_id} не найден в хранилище.",
@@ -144,7 +132,6 @@ class DraftNotFoundError(ResourceStateError):
 
 class StorageLimitExceededError(ResourceStateError):
     """Превышена квота дискового пространства аккаунта (10 МБ)."""
-
     def __init__(self, current_size_bytes: int, limit_bytes: int) -> None:
         super().__init__(
             message="Превышен лимит дискового пространства аккаунта (10 МБ).",
@@ -152,10 +139,10 @@ class StorageLimitExceededError(ResourceStateError):
             details={"current_size_bytes": current_size_bytes, "limit_bytes": limit_bytes}
         )
 
+#endregion mauve
 
-# =============================================================================
-# 3. ОШИБКИ АВТОРИЗАЦИИ И ДОСТУПА (400, 401, 403)
-# =============================================================================
+
+#region green ОШИБКИ АВТОРИЗАЦИИ И ДОСТУПА (400, 401, 403)
 
 class AuthError(SthenoError):
     """Базовый класс для ошибок аутентификации и проверки прав."""
@@ -164,7 +151,6 @@ class AuthError(SthenoError):
 
 class ApiKeyMissingError(AuthError):
     """Ключ Gemini API не настроен для данного vault'а."""
-
     def __init__(self) -> None:
         super().__init__(
             message="Gemini API-ключ не задан. Настройте ключ через /key или окружение.",
@@ -174,7 +160,6 @@ class ApiKeyMissingError(AuthError):
 
 class ApiKeyInvalidError(AuthError):
     """Ключ Gemini API не прошел авторизацию на сервере Google."""
-
     def __init__(self, provider_message: str) -> None:
         super().__init__(
             message=f"Gemini API-ключ недействителен: {provider_message}",
@@ -185,14 +170,12 @@ class ApiKeyInvalidError(AuthError):
 
 class NotAuthenticatedError(AuthError):
     """Пользователь не выполнил вход в систему (для будущего веб-API)."""
-
     def __init__(self) -> None:
         super().__init__(message="Требуется авторизация.", status_code=401)
 
 
 class VaultAccessDeniedError(AuthError):
     """У пользователя нет прав на доступ к указанному vault'у."""
-
     def __init__(self, vault_id: str) -> None:
         super().__init__(
             message="Доступ к данному хранилищу запрещен.",
@@ -200,10 +183,10 @@ class VaultAccessDeniedError(AuthError):
             details={"vault_id": vault_id}
         )
 
+#endregion green
 
-# =============================================================================
-# 4. ОШИБКИ ПРОВАЙДЕРА И СЕТИ (502, 503, 504)
-# =============================================================================
+
+#region blue ОШИБКИ ПРОВАЙДЕРА И СЕТИ (502, 503, 504)
 
 class ProviderGatewayError(SthenoError):
     """Базовый класс для ошибок взаимодействия с внешним AI API (Google Gemini)."""
@@ -212,7 +195,6 @@ class ProviderGatewayError(SthenoError):
 
 class GeminiRetryableError(ProviderGatewayError):
     """Сервис Google перегружен (503/UNAVAILABLE) после исчерпания всех ретраев."""
-
     def __init__(self, attempts: int, last_error: str) -> None:
         super().__init__(
             message=f"Сервис Gemini временно недоступен после {attempts} попыток.",
@@ -223,7 +205,6 @@ class GeminiRetryableError(ProviderGatewayError):
 
 class GeminiFatalError(ProviderGatewayError):
     """Невосстановимая ошибка запроса к Gemini (неверные параметры, лимит токенов)."""
-
     def __init__(self, error_message: str) -> None:
         super().__init__(
             message=f"Ошибка генерации Gemini: {error_message}",
@@ -234,10 +215,11 @@ class GeminiFatalError(ProviderGatewayError):
 
 class GeminiTimeoutError(ProviderGatewayError):
     """Превышено максимальное время ожидания ответа от модели."""
-
     def __init__(self, timeout_seconds: int = 300) -> None:
         super().__init__(
             message=f"Превышен таймаут ответа от Gemini ({timeout_seconds} сек / 5 мин).",
             status_code=504,
             details={"timeout_seconds": timeout_seconds}
         )
+
+#endregion blue

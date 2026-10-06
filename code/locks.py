@@ -68,7 +68,6 @@ def resolve_lock_target(
         if current_path and current_path.exists():
             rel_path = str(current_path.relative_to(ctx.vault_path))
             return f"file:{rel_path}", "file"
-
     return f"folder:{target_folder}", "folder"
 
 
@@ -127,7 +126,6 @@ def acquire_generation_lock(
                 """,
                 (vault_id, target_key, lock_type, now)
             )
-
         yield
 
     finally: # Гарантированное снятие блокировки при любом исходе генерации

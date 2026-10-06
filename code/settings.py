@@ -14,8 +14,7 @@ ALWAYS_ALLOWED = {"/setup", "/key", "/help", "/?", "/exit"}
 
 def load_env_api_key() -> str:
     """Считывает GEMINI_API_KEY из окружения либо из локального файла .env."""
-    if "GEMINI_API_KEY" in os.environ and os.environ["GEMINI_API_KEY"].strip():
-        return os.environ["GEMINI_API_KEY"].strip()
+    if "GEMINI_API_KEY" in os.environ and os.environ["GEMINI_API_KEY"].strip(): return os.environ["GEMINI_API_KEY"].strip()
     if ENV_FILE.exists():
         for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
             line = line.strip()
