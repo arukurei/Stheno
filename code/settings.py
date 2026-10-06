@@ -4,6 +4,8 @@ DEFAULT_VAULT_PATH = r"/home/alkrei/Документы/Обсидиан/Stheno"
 DEFAULT_TEMPERATURE = 1.0
 FALLBACK_MODEL = "gemini-2.5-flash"
 
+TTL_STATUS_BLOCK = 10.0 # Время жизни служебных системных плашек (/setup, /key, /save) в секундах
+
 import os
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent

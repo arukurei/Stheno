@@ -1,4 +1,5 @@
 import sys
+import time
 from rich.markup import escape
 
 import ui
@@ -6,7 +7,7 @@ import vault
 import gemini
 import settings
 from settings import COLORS, ALWAYS_ALLOWED
-from pipeline import TASK_MANAGER, run_slot_task, set_on_complete_callback
+from pipeline import TASK_MANAGER, run_slot_task
 
 
 LAST_STATUS_BLOCK = None
@@ -132,8 +133,6 @@ def cmd_exit() -> bool:
 
 
 def main():
-    # Регистрируем моментальную перерисовку дашборда при завершении любого фонового потока
-    set_on_complete_callback(lambda ctx: (refresh_dashboard(ctx), ui.console.print(f"[{COLORS['mauve']}]›[/{COLORS['mauve']}] ", end="", flush=True)))
     vault_path = settings.resolve_vault_path(sys.argv)
     ctx = vault.VaultContext(vault_path)
 

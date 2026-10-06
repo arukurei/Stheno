@@ -320,21 +320,12 @@ def _run_slot_pipeline(ctx: vault.VaultContext, slot_num: int):
     })
 
 
-ON_COMPLETE_CALLBACK = None # Коллбэк для уведомления UI о завершении задачи (отвязка бэкенда от консоли)
-
-def set_on_complete_callback(cb) -> None:
-    global ON_COMPLETE_CALLBACK
-    ON_COMPLETE_CALLBACK = cb
-
-
 def _execute_generation_worker(ctx: vault.VaultContext, slot_num: int):
-    """Фоновый воркер генерации: по завершении дергает зарегистрированный коллбэк UI."""
+    """Фоновый воркер генерации: обновляет состояние в памяти без вмешательства в поток ввода."""
     try:
         _run_slot_pipeline(ctx, slot_num)
     except Exception as e:
         TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Неожиданный сбой: {escape(str(e))}")
-    finally:
-        if ON_COMPLETE_CALLBACK: ON_COMPLETE_CALLBACK(ctx)
 
 
 def run_slot_task(ctx: vault.VaultContext, slot_num: int) -> bool:
