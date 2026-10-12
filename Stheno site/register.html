@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Stheno — Registration</title>
+  <link rel="stylesheet" href="css/stheno-core.css">
+  <link rel="stylesheet" href="css/stheno-bg.css">
+  <script src="js/stheno-footer.js" defer></script>
+  <!-- Плавний 2D паралакс-люфт логотипа -->
+  <script src="js/stheno-parallax.js" defer></script>
+  <!-- Живий градієнтний мерцаючий фон -->
+  <script src="js/stheno-shimmer.js" defer></script>
+</head>
+<body>
+
+  <!-- Логотип -->
+  <header class="brand-section">
+    <div class="brand-logo-container">
+      <img src="logo.jpg"
+           alt="Stheno"
+           class="brand-logo-img"
+           onerror="this.style.display='none'; document.getElementById('logo-fallback-text').style.display='block';">
+      <div id="logo-fallback-text" class="image-fallback">Logo</div>
+    </div>
+  </header>
+
+  <div class="auth-wrapper">
+    <!-- Картка Реєстрації -->
+    <main class="action-panel" role="main" aria-label="Registration Panel">
+      <h1 class="form-title">Registration</h1>
+
+      <form class="auth-form" action="/api/register" method="POST">
+        <div class="field-group">
+          <input type="text" name="username" class="stheno-input" placeholder="username" autocomplete="username" required>
+        </div>
+
+        <div class="field-group">
+          <input type="email" name="email" class="stheno-input" placeholder="email" autocomplete="email" required>
+        </div>
+
+        <div class="field-group">
+          <input type="password" name="password" class="stheno-input" placeholder="password" autocomplete="new-password" required>
+        </div>
+
+        <div class="field-group">
+          <input type="password" name="password_repeat" class="stheno-input" placeholder="repeat password" autocomplete="new-password" required>
+        </div>
+
+        <hr class="form-divider">
+
+        <div class="actions-row">
+          <a href="index.html" class="stheno-btn stheno-btn-secondary">Back</a>
+          <button type="submit" class="stheno-btn stheno-btn-primary">Register</button>
+        </div>
+      </form>
+    </main>
+
+    <!-- Повністю ідентичний нижній блок (Web Component) -->
+    <stheno-footer></stheno-footer>
+  </div>
+
+</body>
+</html>

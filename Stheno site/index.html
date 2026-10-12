@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Stheno</title>
+
+  <!-- Подключение единого файла стилей -->
+  <link rel="stylesheet" href="css/stheno-core.css">
+  <!-- Модульный фон Stheno (удаляется/меняется одной строчкой) -->
+  <link rel="stylesheet" href="css/stheno-bg.css">
+
+  <style>
+    /* Специфичный для лендинга крупный размер логотипа (как в исходном референсе) */
+    .brand-landing .brand-logo-container {
+      max-width: 360px;
+    }
+
+    .brand-landing .brand-logo-img {
+      max-height: 380px;
+      height: auto;
+    }
+
+    /* На лендинге ссылки идут списком, а панель не имеет отступа снизу, так как футер внутри */
+    .landing-menu {
+      display: flex;
+      flex-direction: column;
+      gap: 1.33rem;
+      margin-bottom: 0 !important;
+    }
+
+    /* Убираем верхний марджин футера внутри панели лендинга */
+    .landing-menu stheno-footer .panel-footer-row {
+      margin-top: 0.4rem;
+    }
+  </style>
+
+  <!-- Единый переиспользуемый компонент футера (язык + ?) -->
+  <script src="js/stheno-footer.js" defer></script>
+  <!-- 2.5D Параллакс логотипа -->
+  <script src="js/stheno-parallax.js" defer></script>
+  <!-- Модульне живе мерехтіння кожної точки (видаляється однією строчкою) -->
+  <script src="js/stheno-shimmer.js" defer></script>
+</head>
+<body>
+
+  <!-- 1. Логотип Stheno -->
+  <header class="brand-section brand-landing">
+    <div class="brand-logo-container">
+      <img src="logo.jpg"
+           alt="Stheno"
+           class="brand-logo-img"
+           onerror="this.style.display='none'; document.getElementById('logo-fallback-text').style.display='block';">
+
+      <div id="logo-fallback-text" class="image-fallback">
+        Image not found
+      </div>
+    </div>
+  </header>
+
+  <!-- 2. Главная панель -->
+  <div class="auth-wrapper">
+    <main class="action-panel landing-menu" role="main" aria-label="Головне меню">
+      <!-- Навигация на отдельные страницы -->
+      <a href="login.html" class="stheno-btn stheno-btn-secondary">Login</a>
+      <a href="register.html" class="stheno-btn stheno-btn-secondary">Register</a>
+
+      <!-- На главном экране селектор расположен внутри панели (как на Скетче 1) -->
+      <stheno-footer></stheno-footer>
+    </main>
+  </div>
+
+</body>
+</html>

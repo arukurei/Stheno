@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Stheno — Delete Account</title>
+  <link rel="stylesheet" href="css/stheno-core.css">
+  <link rel="stylesheet" href="css/stheno-bg.css">
+  <script src="js/stheno-shimmer.js" defer></script>
+
+  <style>
+    /* Розширюємо модальне вікно до 490px, щоб текст підказки вільно поміщався в 2 рядки без ламання слів */
+    .danger-modal {
+      max-width: 490px;
+    }
+
+    .modal-subtitle {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      line-height: 1.45;
+      margin-top: -0.4rem;
+      margin-bottom: 1.4rem; /* Збільшено відстань від підказки до поля введення */
+      width: 100%;
+      white-space: nowrap;   /* Текст не ламається випадково, поміщається на всю ширину */
+    }
+
+    /* Інпут небезпечного введення */
+    .stheno-input-danger {
+      border-color: var(--heading-1) !important;
+      background-color: var(--callout-red-bg) !important;
+      color: var(--text-primary) !important;
+    }
+
+    .stheno-input-danger:focus {
+      background-color: color-mix(in srgb, var(--heading-1) 25%, var(--callout-red-bg)) !important;
+      box-shadow: 0 0 0 1px var(--heading-1) !important;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="auth-wrapper danger-modal">
+    <!-- Картка підтвердження видалення (Скетч 2) -->
+    <main class="action-panel" role="alertdialog" aria-labelledby="delete-title" style="margin-bottom: 0;">
+      <h1 class="form-title" id="delete-title">Delete Account</h1>
+
+      <p class="modal-subtitle">
+        print "delete" directly to delete your account
+      </p>
+
+      <form class="auth-form" action="/api/account/delete" method="POST">
+        <div class="field-group">
+          <!-- Інпут з вимогою ввести "delete" -->
+          <input
+            type="text"
+            name="confirm_delete"
+            class="stheno-input stheno-input-danger"
+            placeholder='print "delete"'
+            required
+            autocomplete="off"
+            pattern="delete"
+            title='You must type "delete" to proceed'
+          >
+        </div>
+
+        <!-- Полосочка-розділювач як у формах авторизації зі скетчу -->
+        <hr class="form-divider">
+
+        <div class="actions-row">
+          <a href="settings.html" class="stheno-btn stheno-btn-secondary">Back</a>
+          <button type="submit" class="stheno-btn stheno-btn-secondary">Confirm</button>
+        </div>
+      </form>
+    </main>
+  </div>
+
+</body>
+</html>

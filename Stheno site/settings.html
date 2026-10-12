@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Stheno — Settings</title>
+  <link rel="stylesheet" href="css/stheno-core.css">
+  <link rel="stylesheet" href="css/stheno-bg.css">
+  <script src="js/stheno-footer.js" defer></script>
+  <script src="js/stheno-shimmer.js" defer></script>
+</head>
+<body>
+
+  <div class="auth-wrapper">
+    <!-- Картка налаштувань (Скетч 1) -->
+    <main class="action-panel" role="main" aria-label="Settings Panel">
+      <h1 class="form-title">Settings</h1>
+
+      <form class="auth-form" action="/api/settings" method="POST" onsubmit="event.preventDefault();">
+        <!-- 3 кнопки зміни параметрів облікового запису -->
+        <a href="#change-password" class="stheno-btn stheno-btn-secondary">change password</a>
+        <a href="#change-email" class="stheno-btn stheno-btn-secondary">change email</a>
+        <a href="#change-username" class="stheno-btn stheno-btn-secondary">change username</a>
+
+        <!-- Акцентна небезпечна кнопка переходу до видалення -->
+        <a href="delete-account.html" class="stheno-btn stheno-btn-primary" style="margin-top: 0.35rem;">Delete Account</a>
+
+        <hr class="form-divider">
+
+        <!-- Нижня дія: Назад та Зберегти -->
+        <div class="actions-row">
+          <a href="vaults.html" class="stheno-btn stheno-btn-secondary">Back</a>
+          <button type="submit" class="stheno-btn stheno-btn-secondary">Save</button>
+        </div>
+      </form>
+    </main>
+
+    <!-- Нижній селектор мови та кнопка допомоги -->
+    <stheno-footer></stheno-footer>
+  </div>
+
+</body>
+</html>
