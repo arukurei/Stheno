@@ -66,6 +66,24 @@
     }
 
     /* --------------------------------------------------------------------------
+       АРХИТЕКТУРА РЕЖИМОВ: Chapters / Lore / Stheno (data-mode на контейнере)
+       -------------------------------------------------------------------------- */
+    /* По умолчанию все специфичные для режимов блоки скрыты */
+    .ws-mode-view {
+      display: none;
+      width: 100%;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    /* Отображение нужного вида по атрибуту data-mode */
+    .workspace-layout[data-mode="chapters"] .ws-mode-view-chapters,
+    .workspace-layout[data-mode="lore"]     .ws-mode-view-lore,
+    .workspace-layout[data-mode="stheno"]   .ws-mode-view-stheno {
+      display: flex;
+    }
+
+    /* --------------------------------------------------------------------------
        ЛЕВАЯ КОЛОНКА: Проводник + Тулбар действий
        -------------------------------------------------------------------------- */
     .ws-col-left {
@@ -80,7 +98,133 @@
       padding: 1.2rem;
       display: flex;
       flex-direction: column;
-      gap: 1rem;
+      gap: 0.85rem;
+    }
+
+    /* Тулбар из 3 кнопок для Lore: Карандаш, Папка, Свернуть/Развернуть */
+    .ws-lore-toolbar {
+      display: flex;
+      gap: 0.6rem;
+      width: 100%;
+      margin-bottom: 0.25rem;
+    }
+
+    .ws-lore-tool-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background-color: var(--btn-secondary-bg);
+      border: 1.5px solid var(--btn-dark-border);
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      outline: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+      box-sizing: border-box;
+      padding: 0;
+    }
+    .ws-lore-tool-btn:hover {
+      background-color: var(--btn-secondary-hover);
+      border-color: var(--heading-5);
+    }
+    .ws-lore-tool-btn svg {
+      width: 18px;
+      height: 18px;
+      stroke: var(--text-primary);
+      fill: none;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* Stheno: Кнопка New в обычном неактивном состоянии */
+    .ws-stheno-new-btn {
+      width: 100%;
+      height: 44px;
+      border-radius: 12px;
+      background-color: var(--btn-secondary-bg);
+      border: 1.5px solid var(--btn-dark-border);
+      color: var(--text-primary);
+      font-size: 1rem;
+      font-weight: 700;
+      font-family: inherit;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      outline: none;
+      user-select: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      box-sizing: border-box;
+    }
+    .ws-stheno-new-btn:hover {
+      background-color: var(--btn-secondary-hover);
+    }
+
+    /* Активное состояние кнопки New (текущий новый пустой диалог) */
+    .ws-stheno-new-btn.is-active {
+      background-color: var(--callout-red-bg);
+      border-color: var(--heading-1);
+      color: var(--heading-1);
+    }
+    .ws-stheno-new-btn.is-active:hover {
+      background-color: color-mix(in srgb, var(--heading-1) 20%, var(--callout-red-bg));
+    }
+
+    /* Заголовок секции History */
+    .ws-history-section-title {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      user-select: none;
+      padding-left: 0.4rem;
+      margin-top: 0.6rem;
+      margin-bottom: -0.15rem;
+      letter-spacing: 0.02em;
+    }
+
+    /* Stheno: Список диалогов / истории */
+    .ws-chat-history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      margin-top: 0.35rem;
+      overflow-y: auto;
+    }
+
+    .ws-chat-item-btn {
+      width: 100%;
+      height: 40px;
+      border-radius: 10px;
+      background-color: var(--btn-secondary-bg);
+      border: 1.5px solid var(--btn-dark-border);
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      font-weight: 600;
+      font-family: inherit;
+      display: flex;
+      align-items: center;
+      padding: 0 1rem;
+      cursor: pointer;
+      outline: none;
+      user-select: none;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      box-sizing: border-box;
+      text-align: left;
+    }
+    .ws-chat-item-btn:hover {
+      background-color: var(--btn-secondary-hover);
+      color: var(--text-primary);
+    }
+
+    /* Активный выбранный чат из истории */
+    .ws-chat-item-btn.is-active {
+      background-color: var(--callout-red-bg);
+      border-color: var(--heading-1);
+      color: var(--heading-1);
+      font-weight: 700;
     }
 
     /* Верхние табы [C], [L], [S] */
@@ -255,40 +399,53 @@
       background-color: var(--surface-2);
       border: 1px solid var(--btn-dark-border);
       color: var(--text-primary);
-      font-size: 1.1rem;
-      font-weight: 700;
-      line-height: 1;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       box-sizing: border-box;
+      padding: 0;
       transition: background-color 0.15s ease;
     }
     .ws-add-file-btn:hover {
       background-color: var(--btn-secondary-hover);
     }
+    .ws-add-file-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: var(--text-primary);
+      stroke-width: 2.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+      display: block;
+    }
 
     /* --------------------------------------------------------------------------
-       ЦЕНТРАЛЬНАЯ ОБЛАСТЬ: Холст + Нижняя постоянная плашка ввода
+       ЦЕНТРАЛЬНАЯ ОБЛАСТЬ: Фиксированный независимый центр
        -------------------------------------------------------------------------- */
     .ws-col-center {
-      display: flex;
-      flex-direction: column;
+      position: relative;
       height: 100%;
       min-height: 0;
-      position: relative;
       box-sizing: border-box;
     }
 
-    /* Область контента/редактора (занимает всё пространство выше нижней плашки) */
+    /* Холст редактора: строго по центру родителя, разворачивание плашки на него не влияет */
     .ws-editor-viewport {
-      flex: 1 1 auto;
-      min-height: 0;
+      position: absolute;
+      inset: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 100%;
+      pointer-events: none; /* Пропускает клики на нижнюю плашку */
+      z-index: 10;
+    }
+
+    /* Интерактивные элементы по центру возвращают реакцию на клик */
+    .ws-empty-state-card,
+    .ws-lore-manual-row {
+      pointer-events: auto;
     }
 
     .ws-empty-state-card {
@@ -305,17 +462,59 @@
       user-select: none;
     }
 
+    /* Кнопка ручного создания заметки Lore: "Або створіть власноруч" */
+    .ws-lore-manual-row {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      user-select: none;
+    }
+
+    .ws-lore-pencil-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background-color: var(--callout-blue-bg);
+      border: 2px solid var(--heading-5);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      outline: none;
+      box-sizing: border-box;
+      transition: background-color 0.15s ease;
+    }
+    .ws-lore-pencil-btn:hover {
+      background-color: color-mix(in srgb, var(--heading-5) 25%, var(--callout-blue-bg));
+    }
+    .ws-lore-pencil-btn svg {
+      width: 20px;
+      height: 20px;
+      stroke: var(--heading-5);
+      fill: none;
+      stroke-width: 2.3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .ws-lore-manual-text {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: -0.01em;
+    }
+
     /* --------------------------------------------------------------------------
-       НИЖНЯЯ ПЛАШКА ВВОДА (ВСЕГДА ВИДНА, ПЛАВНО МЕНЯЕТ ЦВЕТ И ВЫСОТУ)
+       НИЖНЯЯ ПЛАШКА ВВОДА: Привязана к низу, растет вверх без сдвига центра
        -------------------------------------------------------------------------- */
     .ws-prompt-dock {
-      flex: 0 0 auto;
-      width: 100%;
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
       display: flex;
       justify-content: center;
-      padding-top: 0.75rem;
       box-sizing: border-box;
-      position: relative;
       z-index: 80;
     }
 
@@ -410,41 +609,49 @@
       display: flex;
     }
 
-    /* Пункты меню режимов со своими фирменными цветами палитры */
+    /* Пункты меню режимов без кружочков */
     .ws-mode-menu-item {
       width: 100%;
-      height: 36px;
-      padding: 0 0.85rem;
+      height: 34px;
+      padding: 0 1rem;
       border-radius: 9px;
-      border: 1px solid transparent;
+      border: 1.5px solid transparent;
       background: transparent;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       font-weight: 700;
       font-family: inherit;
       cursor: pointer;
       outline: none;
       display: flex;
       align-items: center;
-      gap: 0.65rem;
+      justify-content: flex-start;
       text-align: left;
       user-select: none;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
       box-sizing: border-box;
+      color: var(--text-muted);
     }
     .ws-mode-menu-item:hover {
       background-color: var(--btn-secondary-hover);
+      color: var(--text-primary);
     }
 
-    /* Цветные маркеры режимов */
-    .ws-mode-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      flex-shrink: 0;
+    /* Активный выбранный пункт: только чистый фон коллаута и цветной текст, БЕЗ рамки */
+    .ws-mode-menu-item[data-mode-item="chapters"].is-active {
+      background-color: var(--callout-orange-bg);
+      border-color: transparent;
+      color: var(--heading-3);
     }
-    .ws-mode-dot-yellow { background-color: var(--heading-3); }
-    .ws-mode-dot-blue   { background-color: var(--heading-5); }
-    .ws-mode-dot-pink   { background-color: var(--heading-1); }
+    .ws-mode-menu-item[data-mode-item="lore"].is-active {
+      background-color: var(--callout-blue-bg);
+      border-color: transparent;
+      color: var(--heading-5);
+    }
+    .ws-mode-menu-item[data-mode-item="stheno"].is-active {
+      background-color: var(--callout-red-bg);
+      border-color: transparent;
+      color: var(--heading-1);
+    }
 
     /* В свернутом виде поле полностью убрано из расчета высоты */
     .ws-prompt-input-box {
@@ -886,7 +1093,7 @@
 </head>
 <body>
 
-  <div class="workspace-layout">
+  <div class="workspace-layout" id="workspace-layout" data-mode="chapters">
     <!-- Левая колонка: навигация, файлы, профиль -->
     <aside class="ws-col-left" aria-label="Explorer navigation">
       <!-- Верхний блок проводника -->
@@ -901,24 +1108,78 @@
 
         <hr class="ws-divider">
 
-        <!-- Дерево файлов -->
+        <!-- Дерево файлов: 3 модульных вида под разные режимы -->
         <div class="ws-tree-container">
-          <div class="ws-folder-pill" id="folder-chapters">
-            <!-- Большая кликабельная кнопка сворачивания/разворачивания -->
+          <!-- 1. Вид режима Chapters (по умолчанию) -->
+          <div class="ws-mode-view ws-mode-view-chapters">
+            <div class="ws-folder-pill" id="folder-chapters">
+              <button
+                type="button"
+                class="ws-folder-toggle-btn"
+                onclick="toggleFolder('folder-chapters')"
+                aria-expanded="true"
+              >
+                <svg class="ws-folder-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+                <span>ChaptersFolder</span>
+              </button>
+              <button type="button" class="ws-add-file-btn" title="Add chapter file" aria-label="Add chapter file">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- 2. Вид режима Lore: тулбар из 3 кнопок + LoreFolder без плюса -->
+          <div class="ws-mode-view ws-mode-view-lore">
+            <div class="ws-lore-toolbar">
+              <button type="button" class="ws-lore-tool-btn" title="Створити замітку" aria-label="Створити замітку">
+                <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+              </button>
+              <button type="button" class="ws-lore-tool-btn" title="Створити папку" aria-label="Створити папку">
+                <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              </button>
+              <button type="button" class="ws-lore-tool-btn" title="Згорнути / розгорнути все" aria-label="Згорнути / розгорнути все">
+                <svg viewBox="0 0 24 24"><polyline points="7 15 12 20 17 15"/><polyline points="7 9 12 4 17 9"/></svg>
+              </button>
+            </div>
+
+            <div class="ws-folder-pill" id="folder-lore">
+              <button
+                type="button"
+                class="ws-folder-toggle-btn"
+                onclick="toggleFolder('folder-lore')"
+                aria-expanded="true"
+              >
+                <svg class="ws-folder-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+                <span>LoreFolder</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 3. Вид режима Stheno: кнопка New (активна при старте) + заголовок History + список диалогов -->
+          <div class="ws-mode-view ws-mode-view-stheno">
             <button
               type="button"
-              class="ws-folder-toggle-btn"
-              onclick="toggleFolder('folder-chapters')"
-              aria-expanded="true"
+              class="ws-stheno-new-btn is-active"
+              id="stheno-new-btn"
+              onclick="activateNewChat()"
+              title="Почати новий чат"
             >
-              <svg class="ws-folder-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-              <span>ChaptersFolder</span>
+              New
             </button>
 
-            <!-- Кнопка добавления файла -->
-            <button type="button" class="ws-add-file-btn" title="Add chapter file" aria-label="Add chapter file">+</button>
+            <span class="ws-history-section-title">History</span>
+
+            <div class="ws-chat-history-list" id="stheno-chat-list" aria-label="Історія чатів">
+              <button type="button" class="ws-chat-item-btn" onclick="activateChatSession(this)">Chat: Prologue Concept</button>
+              <button type="button" class="ws-chat-item-btn" onclick="activateChatSession(this)">Chat: Character Arc</button>
+            </div>
           </div>
         </div>
       </div>
@@ -956,22 +1217,40 @@
 
     <!-- Центральная колонка: холст редактора + постоянная нижняя плашка -->
     <main class="ws-col-center" aria-label="Document editor">
-      <!-- 1. Холст просмотра / пустое состояние -->
+      <!-- 1. Холст просмотра: модульные состояния под каждый режим -->
       <div class="ws-editor-viewport">
-        <div class="ws-empty-state-card hatched-card">
-          <span class="ws-empty-state-title">Створіть Новий Файл</span>
-          <button
-            type="button"
-            class="ws-empty-add-btn"
-            title="Створити новий файл (клікніть для перемикання стану файлу)"
-            aria-label="Створити новий файл"
-            onclick="toggleFileStateDemo()"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
-          </button>
+        <!-- Chapters: желтая карточка создания первого файла -->
+        <div class="ws-mode-view ws-mode-view-chapters" style="align-items: center; justify-content: center;">
+          <div class="ws-empty-state-card hatched-card">
+            <span class="ws-empty-state-title">Створіть Новий Файл</span>
+            <button
+              type="button"
+              class="ws-empty-add-btn"
+              title="Створити новий файл"
+              aria-label="Створити новий файл"
+              onclick="toggleFileStateDemo()"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Lore: синяя кнопка-карандаш "Створити власноруч" -->
+        <div class="ws-mode-view ws-mode-view-lore" style="align-items: center; justify-content: center;">
+          <div class="ws-lore-manual-row">
+            <button type="button" class="ws-lore-pencil-btn" title="Створити власноруч" aria-label="Створити власноруч">
+              <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            </button>
+            <span class="ws-lore-manual-text">Створити власноруч</span>
+          </div>
+        </div>
+
+        <!-- Stheno: чистое рабочее пространство для чата (состояние готовности к вводу) -->
+        <div class="ws-mode-view ws-mode-view-stheno" style="align-items: center; justify-content: center;">
+          <!-- Пустой холст ожидания первого сообщения -->
         </div>
       </div>
 
@@ -993,44 +1272,29 @@
                 <span id="mode-pill-label">new</span>
               </button>
 
-              <!-- Выпадающее вверх меню режимов -->
-              <div class="ws-mode-menu-up" role="listbox">
-                <button
-                  type="button"
-                  class="ws-mode-menu-item"
-                  onclick="setPromptMode('new', 'var(--heading-3)', 'var(--callout-orange-bg)')"
-                >
-                  <span class="ws-mode-dot ws-mode-dot-yellow"></span>
-                  <span style="color: var(--heading-3);">new</span>
+              <!-- Выпадающее вверх меню режимов без кружков (активный подсвечен фоном коллаута) -->
+              <div class="ws-mode-menu-up" role="listbox" id="mode-menu-up">
+                <button type="button" class="ws-mode-menu-item is-active" data-mode-item="chapters" onclick="setPromptMode('chapters')">
+                  new
                 </button>
 
-                <button
-                  type="button"
-                  class="ws-mode-menu-item"
-                  onclick="setPromptMode('continue', 'var(--heading-5)', 'var(--callout-blue-bg)')"
-                >
-                  <span class="ws-mode-dot ws-mode-dot-blue"></span>
-                  <span style="color: var(--heading-5);">continue</span>
+                <button type="button" class="ws-mode-menu-item" data-mode-item="lore" onclick="setPromptMode('lore')">
+                  lore
                 </button>
 
-                <button
-                  type="button"
-                  class="ws-mode-menu-item"
-                  onclick="setPromptMode('rewrite', 'var(--heading-1)', 'var(--callout-red-bg)')"
-                >
-                  <span class="ws-mode-dot ws-mode-dot-pink"></span>
-                  <span style="color: var(--heading-1);">rewrite</span>
+                <button type="button" class="ws-mode-menu-item" data-mode-item="stheno" onclick="setPromptMode('stheno')">
+                  stheno
                 </button>
               </div>
             </div>
           </div>
 
-          <!-- Нижний ряд: поле ввода строго ПОД кнопкой (плавное появление) -->
+          <!-- Нижний ряд: поле ввода строго ПОД кнопкой (универсальный плейсхолдер) -->
           <div class="ws-prompt-input-box">
             <textarea
               class="ws-prompt-textarea"
               id="ws-prompt-textarea"
-              placeholder="Введіть ваш запит до асистента..."
+              placeholder="input..."
             ></textarea>
           </div>
         </div>
@@ -1241,17 +1505,64 @@
     /**
      * Смена режима (new, continue, rewrite) с плавной сменой акцентного цвета плашки
      */
-    function setPromptMode(modeName, accentVar, bgVar) {
+    /**
+     * ЕДИНЫЙ КОНФИГУРАТОР РЕЖИМОВ (ВСЕ ЦВЕТА И НАЗВАНИЯ В ОДНОМ МЕСТЕ)
+     */
+    const WORKSPACE_MODES = {
+      chapters: {
+        label: 'new',
+        accentColor: 'var(--heading-3)',
+        accentBg: 'var(--callout-orange-bg)',
+        autoExpandInput: false
+      },
+      lore: {
+        label: 'lore',
+        accentColor: 'var(--heading-5)',
+        accentBg: 'var(--callout-blue-bg)',
+        autoExpandInput: true
+      },
+      stheno: {
+        label: 'stheno',
+        accentColor: 'var(--heading-1)',
+        accentBg: 'var(--callout-red-bg)',
+        autoExpandInput: true
+      }
+    };
+
+    /**
+     * Универсальный переключатель режимов: берет цвета из WORKSPACE_MODES
+     * @param {'chapters'|'lore'|'stheno'} modeKey
+     */
+    function setPromptMode(modeKey) {
+      const mode = WORKSPACE_MODES[modeKey];
+      if (!mode) return;
+
+      const layout = document.getElementById('workspace-layout');
       const bar = document.getElementById('ws-prompt-bar');
       const label = document.getElementById('mode-pill-label');
       const wrap = document.getElementById('mode-selector-wrap');
+      const textarea = document.getElementById('ws-prompt-textarea');
 
-      if (label) label.textContent = modeName;
+      // 1. Переключаем вид колонок через data-mode
+      if (layout) layout.setAttribute('data-mode', modeKey);
+
+      // 2. Назначаем акцентные цвета и фон
+      if (label) label.textContent = mode.label;
       if (bar) {
-        bar.style.setProperty('--bar-accent', accentVar);
-        bar.style.setProperty('--bar-accent-bg', bgVar);
+        bar.style.setProperty('--bar-accent', mode.accentColor);
+        bar.style.setProperty('--bar-accent-bg', mode.accentBg);
+        bar.classList.toggle('has-file', mode.autoExpandInput);
       }
 
+      // 3. Единый плейсхолдер
+      if (textarea) textarea.placeholder = 'input...';
+
+      // 4. Подсветка активного пункта в выпадающем меню
+      document.querySelectorAll('.ws-mode-menu-item').forEach(item => {
+        item.classList.toggle('is-active', item.getAttribute('data-mode-item') === modeKey);
+      });
+
+      // 5. Закрываем выпадающее меню
       if (wrap) {
         wrap.classList.remove('is-open');
         const btn = wrap.querySelector('.ws-mode-pill-btn');
@@ -1271,6 +1582,31 @@
       if (hasFile) {
         setTimeout(() => textarea.focus(), 150);
       }
+    }
+
+    /**
+     * Активация режима нового чата (кнопка New в Stheno)
+     */
+    function activateNewChat() {
+      const newBtn = document.getElementById('stheno-new-btn');
+      if (newBtn) newBtn.classList.add('is-active');
+
+      document.querySelectorAll('.ws-chat-item-btn').forEach(btn => {
+        btn.classList.remove('is-active');
+      });
+    }
+
+    /**
+     * Выбор существующего чата из истории (кнопка New гаснет, чат загорается)
+     */
+    function activateChatSession(chatBtn) {
+      const newBtn = document.getElementById('stheno-new-btn');
+      if (newBtn) newBtn.classList.remove('is-active');
+
+      document.querySelectorAll('.ws-chat-item-btn').forEach(btn => {
+        btn.classList.remove('is-active');
+      });
+      chatBtn.classList.add('is-active');
     }
   </script>
 </body>
