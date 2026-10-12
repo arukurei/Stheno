@@ -5,1091 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Stheno — Workspace</title>
 
-  <!-- Базовые переменные и шрифты дизайн-системы -->
+  <!-- Базовая дизайн-система -->
   <link rel="stylesheet" href="css/stheno-core.css">
-  <!-- Источник данных файлового проводника (YAML/JSON Registry) -->
-  <script src="js/stheno-tree-data.js"></script>
+  <!-- Модульные стили Workspace -->
+  <link rel="stylesheet" href="css/stheno-workspace.css">
 
-  <style>
-    /* ==========================================================================
-       БАЗОВЫЙ ХОЛСТ РАБОЧЕГО ПРОСТРАНСТВА (WORKSPACE CANVAS)
-       ========================================================================== */
-    :root {
-      --ws-col-width: clamp(260px, 20vw, 320px);
-    }
-
-    body {
-      margin: 0;
-      padding: 0;
-      width: 100vw;
-      height: 100dvh;
-      background-color: var(--surface-4);
-      color: var(--text-primary);
-      font-family: var(--font-main);
-      overflow: hidden;
-      box-sizing: border-box;
-    }
-
-    /* 3-колоночный каркас приложения */
-    .workspace-layout {
-      width: 100%;
-      height: 100%;
-      display: grid;
-      grid-template-columns: var(--ws-col-width) 1fr var(--ws-col-width);
-      gap: 1.5rem;
-      padding: 1.25rem 1.5rem;
-      box-sizing: border-box;
-    }
-
-    /* Базовые каркасы колонок */
-    .ws-col-left,
-    .ws-col-center,
-    .ws-col-right {
-      height: 100%;
-      min-height: 0;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      box-sizing: border-box;
-    }
-
-    /* Общий стиль штрихованных карточек */
-    .hatched-card {
-      border: 2px solid var(--surface-border);
-      background-color: var(--surface-3);
-      background-image: repeating-linear-gradient(
-        -45deg,
-        rgba(255, 255, 255, 0.025),
-        rgba(255, 255, 255, 0.025) 3px,
-        transparent 3px,
-        transparent 9px
-      );
-      box-sizing: border-box;
-    }
-
-    /* --------------------------------------------------------------------------
-       АРХИТЕКТУРА РЕЖИМОВ: Chapters / Lore / Stheno (data-mode на контейнере)
-       -------------------------------------------------------------------------- */
-    .ws-mode-view {
-      display: none;
-      width: 100%;
-      flex-direction: column;
-      gap: 0.75rem;
-    }
-
-    .workspace-layout[data-mode="chapters"] .ws-mode-view-chapters,
-    .workspace-layout[data-mode="lore"]     .ws-mode-view-lore,
-    .workspace-layout[data-mode="stheno"]   .ws-mode-view-stheno {
-      display: flex;
-    }
-
-    /* --------------------------------------------------------------------------
-       ЛЕВАЯ КОЛОНКА: Проводник + Тулбар действий
-       -------------------------------------------------------------------------- */
-    .ws-col-left {
-      gap: 1.25rem;
-    }
-
-    /* Верхняя карточка файлового дерева */
-    .ws-file-panel {
-      flex: 1 1 auto;
-      min-height: 0;
-      border-radius: 22px;
-      padding: 1.2rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.85rem;
-    }
-
-    /* Тулбар из 3 кнопок для Lore */
-    .ws-lore-toolbar {
-      display: flex;
-      gap: 0.6rem;
-      width: 100%;
-      margin-bottom: 0.25rem;
-    }
-
-    .ws-lore-tool-btn {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      background-color: var(--btn-secondary-bg);
-      border: 1.5px solid var(--btn-dark-border);
-      color: var(--text-primary);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      outline: none;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
-      box-sizing: border-box;
-      padding: 0;
-    }
-    .ws-lore-tool-btn:hover {
-      background-color: var(--btn-secondary-hover);
-      border-color: var(--heading-5);
-    }
-    .ws-lore-tool-btn svg {
-      width: 18px;
-      height: 18px;
-      stroke: var(--text-primary);
-      fill: none;
-      stroke-width: 2.2;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-
-    /* Stheno: Кнопка New */
-    .ws-stheno-new-btn {
-      width: 100%;
-      height: 44px;
-      border-radius: 12px;
-      background-color: var(--btn-secondary-bg);
-      border: 1.5px solid var(--btn-dark-border);
-      color: var(--text-primary);
-      font-size: 1rem;
-      font-weight: 700;
-      font-family: inherit;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      outline: none;
-      user-select: none;
-      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-      box-sizing: border-box;
-    }
-    .ws-stheno-new-btn:hover {
-      background-color: var(--btn-secondary-hover);
-    }
-    .ws-stheno-new-btn.is-active {
-      background-color: var(--callout-red-bg);
-      border-color: var(--heading-1);
-      color: var(--heading-1);
-    }
-
-    /* Заголовок секции History */
-    .ws-history-section-title {
-      font-size: 0.85rem;
-      font-weight: 600;
-      color: var(--text-muted);
-      user-select: none;
-      padding-left: 0.4rem;
-      margin-top: 0.6rem;
-      margin-bottom: -0.15rem;
-      letter-spacing: 0.02em;
-    }
-
-    /* Stheno: Список диалогов / истории */
-    .ws-chat-history-list {
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-      margin-top: 0.35rem;
-      overflow-y: auto;
-    }
-
-    .ws-chat-item-btn {
-      width: 100%;
-      height: 40px;
-      border-radius: 10px;
-      background-color: var(--btn-secondary-bg);
-      border: 1.5px solid var(--btn-dark-border);
-      color: var(--text-muted);
-      font-size: 0.92rem;
-      font-weight: 600;
-      font-family: inherit;
-      display: flex;
-      align-items: center;
-      padding: 0 1rem;
-      cursor: pointer;
-      outline: none;
-      user-select: none;
-      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-      box-sizing: border-box;
-      text-align: left;
-    }
-    .ws-chat-item-btn:hover {
-      background-color: var(--btn-secondary-hover);
-      color: var(--text-primary);
-    }
-    .ws-chat-item-btn.is-active {
-      background-color: var(--callout-red-bg);
-      border-color: var(--heading-1);
-      color: var(--heading-1);
-      font-weight: 700;
-    }
-
-    /* Разделитель */
-    .ws-divider {
-      width: 100%;
-      height: 1.5px;
-      background-color: var(--surface-border);
-      border: none;
-      margin: 0;
-    }
-
-    /* Список файлов / папок со скроллом */
-    .ws-tree-container {
-      flex: 1 1 auto;
-      min-height: 0;
-      overflow-y: auto;
-      padding-right: 0.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.35rem;
-    }
-    .ws-tree-container::-webkit-scrollbar { width: 5px; }
-    .ws-tree-container::-webkit-scrollbar-thumb {
-      background-color: var(--surface-border);
-      border-radius: 4px;
-    }
-
-    /* Ветка файлового дерева с направляющей линией */
-    .ws-tree-branch {
-      display: flex;
-      flex-direction: column;
-      gap: 0.35rem;
-      margin-left: 0.85rem;
-      padding-left: 0.65rem;
-      border-left: 1.5px solid var(--surface-border);
-    }
-
-    /* Элемент папки */
-    .ws-folder-pill {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      height: 44px;
-      padding: 0 0.55rem 0 0.85rem;
-      background-color: var(--btn-secondary-bg);
-      border: 1.5px solid var(--btn-dark-border);
-      border-radius: 12px;
-      color: var(--text-primary);
-      font-weight: 700;
-      font-size: 0.95rem;
-      box-sizing: border-box;
-      user-select: none;
-      transition: background-color 0.15s ease;
-    }
-    .ws-folder-pill:hover {
-      background-color: var(--btn-secondary-hover);
-    }
-
-    .ws-folder-toggle-btn {
-      display: flex;
-      align-items: center;
-      gap: 0.95rem;
-      background: transparent;
-      border: none;
-      color: inherit;
-      font: inherit;
-      cursor: pointer;
-      padding: 0;
-      flex-grow: 1;
-      height: 100%;
-      text-align: left;
-      outline: none;
-    }
-
-    .ws-folder-chevron {
-      width: 14px;
-      height: 14px;
-      stroke: var(--text-muted);
-      fill: none;
-      stroke-width: 2.8;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.15s ease;
-      flex-shrink: 0;
-    }
-    .ws-folder-pill:hover .ws-folder-chevron {
-      stroke: var(--text-primary);
-    }
-    .ws-folder-pill.is-collapsed .ws-folder-chevron {
-      transform: rotate(-90deg);
-    }
-
-    .ws-add-file-btn {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      background-color: var(--surface-2);
-      border: 1px solid var(--btn-dark-border);
-      color: var(--text-primary);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      box-sizing: border-box;
-      padding: 0;
-      transition: background-color 0.15s ease;
-    }
-    .ws-add-file-btn:hover {
-      background-color: var(--btn-secondary-hover);
-    }
-    .ws-add-file-btn svg {
-      width: 14px;
-      height: 14px;
-      stroke: var(--text-primary);
-      stroke-width: 2.6;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      fill: none;
-      display: block;
-    }
-
-    /* Элемент файла в дереве */
-    .ws-file-pill {
-      display: flex;
-      align-items: center;
-      gap: 0.65rem;
-      height: 38px;
-      padding: 0 0.85rem;
-      background-color: var(--btn-secondary-bg);
-      border: 1.5px solid var(--btn-dark-border);
-      border-radius: 11px;
-      color: var(--text-primary);
-      font-size: 0.92rem;
-      font-weight: 600;
-      cursor: pointer;
-      user-select: none;
-      box-sizing: border-box;
-      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-    }
-    .ws-file-pill:hover {
-      background-color: var(--btn-secondary-hover);
-    }
-    .ws-file-pill.is-canon-active {
-      background-color: var(--heading-3);
-      border-color: var(--btn-dark-border);
-      color: var(--surface-4);
-      font-weight: 700;
-    }
-    .ws-file-pill.is-lore-active {
-      background-color: var(--heading-5);
-      border-color: var(--btn-dark-border);
-      color: var(--surface-4);
-      font-weight: 700;
-    }
-
-    .ws-canon-star {
-      font-size: 1.05rem;
-      line-height: 1;
-      color: inherit;
-    }
-
-    /* --------------------------------------------------------------------------
-       ЦЕНТРАЛЬНАЯ ОБЛАСТЬ: Нативный Flexbox (без наложения плашки)
-       -------------------------------------------------------------------------- */
-    .ws-col-center {
-      height: 100%;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 1rem; /* Четкий зазор между редактором и плашкой ввода */
-      box-sizing: border-box;
-      position: relative;
-    }
-
-    /* Область просмотра документа / пустого состояния */
-    .ws-editor-viewport {
-      flex: 1 1 auto;
-      min-height: 0;
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-sizing: border-box;
-    }
-
-    /* Пустые состояния */
-    .ws-empty-state-view {
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .ws-editor-viewport.has-file-open .ws-empty-state-view {
-      display: none !important;
-    }
-
-    .ws-empty-state-card {
-      width: 100%;
-      max-width: 280px;
-      padding: 1.75rem 1.5rem;
-      border-radius: 20px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 1.25rem;
-      text-align: center;
-      user-select: none;
-    }
-    .ws-empty-state-title {
-      font-size: 1.05rem;
-      font-weight: 700;
-      color: var(--text-primary);
-      letter-spacing: -0.01em;
-    }
-
-    .ws-empty-add-btn {
-      width: 44px;
-      height: 44px;
-      border-radius: 12px;
-      background-color: var(--callout-orange-bg);
-      border: 2px solid var(--heading-3);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      outline: none;
-      box-sizing: border-box;
-      padding: 0;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
-    }
-    .ws-empty-add-btn:hover {
-      background-color: color-mix(in srgb, var(--heading-3) 20%, var(--callout-orange-bg));
-      border-color: var(--heading-3);
-    }
-    .ws-empty-add-btn svg {
-      width: 16px;
-      height: 16px;
-      stroke: var(--heading-3);
-      stroke-width: 2.6;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      fill: none;
-      display: block;
-    }
-
-    .ws-lore-manual-row {
-      display: flex;
-      align-items: center;
-      gap: 0.85rem;
-      user-select: none;
-    }
-    .ws-lore-pencil-btn {
-      width: 44px;
-      height: 44px;
-      border-radius: 12px;
-      background-color: var(--callout-blue-bg);
-      border: 2px solid var(--heading-5);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      outline: none;
-      box-sizing: border-box;
-      transition: background-color 0.15s ease;
-    }
-    .ws-lore-pencil-btn:hover {
-      background-color: color-mix(in srgb, var(--heading-5) 25%, var(--callout-blue-bg));
-    }
-    .ws-lore-pencil-btn svg {
-      width: 20px;
-      height: 20px;
-      stroke: var(--heading-5);
-      fill: none;
-      stroke-width: 2.3;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-    .ws-lore-manual-text {
-      font-size: 1.05rem;
-      font-weight: 700;
-      color: var(--text-primary);
-      letter-spacing: -0.01em;
-    }
-
-    /* Активное открытое полотно документа (ровно 740px) */
-    .ws-active-document-view {
-      display: none;
-      width: 100%;
-      height: 100%;
-      align-items: center;
-      justify-content: center;
-      box-sizing: border-box;
-    }
-    .ws-editor-viewport.has-file-open .ws-active-document-view {
-      display: flex !important;
-    }
-
-    .ws-md-editor-card {
-      width: 100%;
-      max-width: 740px; /* Строго по ширине нижней плашки */
-      height: 100%;
-      border: 2px solid var(--surface-border);
-      border-radius: 20px;
-      background-color: var(--surface-3);
-      padding: 1.75rem 2rem;
-      display: flex;
-      flex-direction: column;
-      box-sizing: border-box;
-      overflow-y: auto;
-      margin: 0 auto;
-    }
-
-    .ws-md-textarea {
-      width: 100%;
-      height: 100%;
-      background: transparent;
-      border: none;
-      outline: none;
-      resize: none;
-      color: var(--text-primary);
-      font-family: inherit;
-      font-size: 1.05rem;
-      line-height: 1.65;
-      box-sizing: border-box;
-      padding: 0;
-    }
-
-    /* --------------------------------------------------------------------------
-       НИЖНЯЯ ПЛАШКА ВВОДА: В потоке колонок, без наложения
-       -------------------------------------------------------------------------- */
-    .ws-prompt-dock {
-      flex: 0 0 auto;
-      width: 100%;
-      display: flex;
-      justify-content: center;
-      box-sizing: border-box;
-      z-index: 80;
-    }
-
-    .ws-prompt-bar {
-      --bar-accent: var(--heading-3);
-      --bar-accent-bg: var(--callout-orange-bg);
-
-      width: 100%;
-      max-width: 740px;
-      border-radius: 18px;
-      padding: 16px 1.6rem;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-start;
-      border: 2px solid var(--bar-accent-bg) !important;
-      background-color: var(--bar-accent-bg);
-      box-sizing: border-box;
-      transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
-      position: relative;
-      overflow: visible !important;
-    }
-    .ws-prompt-bar.has-file {
-      padding: 16px 1.6rem 20px;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-    }
-
-    .ws-prompt-top-row {
-      display: flex;
-      align-items: center;
-      width: 100%;
-      line-height: 1;
-    }
-
-    .ws-mode-selector-wrap {
-      position: relative;
-      flex-shrink: 0;
-    }
-
-    .ws-mode-pill-btn {
-      height: 32px;
-      padding: 0 0.95rem;
-      border-radius: 9px;
-      border: 1.5px solid var(--bar-accent);
-      background-color: var(--bar-accent-bg);
-      color: var(--bar-accent);
-      font-size: 0.86rem;
-      font-weight: 700;
-      font-family: inherit;
-      cursor: pointer;
-      outline: none;
-      user-select: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-      box-sizing: border-box;
-      line-height: 1;
-    }
-    .ws-mode-pill-btn:hover {
-      background-color: var(--bar-accent);
-      color: var(--surface-4);
-    }
-
-    .ws-mode-menu-up {
-      display: none;
-      position: absolute;
-      bottom: calc(100% + 8px);
-      left: 0;
-      min-width: 150px;
-      background-color: var(--surface-3);
-      border: 1.5px solid var(--surface-border);
-      border-radius: 14px;
-      padding: 6px;
-      box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.6);
-      flex-direction: column;
-      gap: 4px;
-      z-index: 120;
-      box-sizing: border-box;
-    }
-    .ws-mode-selector-wrap.is-open .ws-mode-menu-up {
-      display: flex;
-    }
-
-    .ws-mode-menu-item {
-      width: 100%;
-      height: 34px;
-      padding: 0 1rem;
-      border-radius: 9px;
-      border: 1.5px solid transparent;
-      background: transparent;
-      font-size: 0.88rem;
-      font-weight: 700;
-      font-family: inherit;
-      cursor: pointer;
-      outline: none;
-      display: flex;
-      align-items: center;
-      justify-content: flex-start;
-      text-align: left;
-      user-select: none;
-      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-      box-sizing: border-box;
-      color: var(--text-muted);
-    }
-    .ws-mode-menu-item:hover {
-      background-color: var(--btn-secondary-hover);
-      color: var(--text-primary);
-    }
-    .ws-mode-menu-item[data-mode-item="chapters"].is-active {
-      background-color: var(--callout-orange-bg);
-      border-color: transparent;
-      color: var(--heading-3);
-    }
-    .ws-mode-menu-item[data-mode-item="lore"].is-active {
-      background-color: var(--callout-blue-bg);
-      border-color: transparent;
-      color: var(--heading-5);
-    }
-    .ws-mode-menu-item[data-mode-item="stheno"].is-active {
-      background-color: var(--callout-red-bg);
-      border-color: transparent;
-      color: var(--heading-1);
-    }
-
-    .ws-prompt-input-box {
-      display: none;
-      width: 100%;
-      height: 110px;
-      box-sizing: border-box;
-    }
-    .ws-prompt-bar.has-file .ws-prompt-input-box {
-      display: block;
-      margin-top: 1rem;
-    }
-
-    .ws-prompt-textarea {
-      width: 100%;
-      height: 100%;
-      background: transparent;
-      border: none;
-      outline: none;
-      resize: none;
-      color: var(--text-primary);
-      font-size: 0.96rem;
-      font-family: inherit;
-      line-height: 1.45;
-      padding: 0 0.15rem;
-      box-sizing: border-box;
-    }
-    .ws-prompt-textarea::placeholder {
-      color: var(--text-muted);
-      font-size: 0.92rem;
-    }
-
-    /* --------------------------------------------------------------------------
-       ПРАВАЯ КОЛОНКА
-       -------------------------------------------------------------------------- */
-    .ws-col-right {
-      gap: 1.25rem;
-    }
-
-    .ws-model-card {
-      flex: 0 0 auto;
-      border-radius: 22px;
-      padding: 1.15rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
-    }
-
-    .ws-model-preview-box {
-      width: 100%;
-      height: 140px;
-      background-color: var(--btn-secondary-bg);
-      border: 1.5px solid var(--btn-dark-border);
-      border-radius: 14px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.15rem;
-      font-weight: 700;
-      color: var(--text-primary);
-      cursor: pointer;
-      user-select: none;
-      transition: background-color 0.15s ease;
-    }
-    .ws-model-preview-box:hover {
-      background-color: var(--btn-secondary-hover);
-    }
-
-    .ws-action-pill-btn {
-      width: 100%;
-      height: 38px;
-      background-color: var(--btn-secondary-bg);
-      border: 1.5px solid var(--btn-dark-border);
-      border-radius: 12px;
-      color: var(--text-primary);
-      font-size: 0.95rem;
-      font-weight: 700;
-      font-family: inherit;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      outline: none;
-      user-select: none;
-      box-sizing: border-box;
-      transition: background-color 0.15s ease;
-    }
-    .ws-action-pill-btn:hover {
-      background-color: var(--btn-secondary-hover);
-    }
-
-    .ws-field-group {
-      display: flex;
-      flex-direction: column;
-      gap: 0.35rem;
-      width: 100%;
-      margin-bottom: 0.5rem;
-    }
-
-    .ws-field-label {
-      font-size: 0.86rem;
-      font-weight: 600;
-      color: var(--text-muted);
-      user-select: none;
-      padding-left: 0.85rem;
-      padding-bottom: 0.1rem;
-    }
-
-    .ws-dropdown-wrapper {
-      position: relative;
-      width: 100%;
-    }
-
-    .ws-select-pill-btn {
-      width: 100%;
-      height: 38px;
-      background-color: var(--btn-secondary-bg);
-      border: 1.5px solid var(--btn-dark-border);
-      border-radius: 12px;
-      color: var(--text-primary);
-      font-size: 0.92rem;
-      font-family: inherit;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 0.85rem 0 1rem;
-      cursor: pointer;
-      outline: none;
-      user-select: none;
-      box-sizing: border-box;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
-    }
-    .ws-select-pill-btn:hover {
-      background-color: var(--btn-secondary-hover);
-    }
-    .ws-dropdown-wrapper.is-open .ws-select-pill-btn {
-      background-color: var(--btn-secondary-hover);
-      border-color: var(--surface-border);
-    }
-    .ws-select-value {
-      font-weight: 600;
-      color: var(--text-primary);
-    }
-
-    .ws-pill-chevron {
-      width: 14px;
-      height: 14px;
-      stroke: var(--text-muted);
-      stroke-width: 2.6;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      fill: none;
-      flex-shrink: 0;
-      transition: transform 0.2s ease, stroke 0.15s ease;
-    }
-    .ws-select-pill-btn:hover .ws-pill-chevron {
-      stroke: var(--text-primary);
-    }
-    .ws-dropdown-wrapper.is-open .ws-pill-chevron {
-      transform: rotate(180deg);
-      stroke: var(--text-primary);
-    }
-
-    .ws-dropdown-menu {
-      display: none;
-      position: absolute;
-      top: calc(100% + 5px);
-      left: 0;
-      width: 100%;
-      background-color: var(--surface-3);
-      border: 1.5px solid var(--surface-border);
-      border-radius: 12px;
-      padding: 4px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-      z-index: 100;
-      box-sizing: border-box;
-      flex-direction: column;
-      gap: 3px;
-    }
-    .ws-dropdown-wrapper.is-open .ws-dropdown-menu {
-      display: flex;
-    }
-
-    .ws-dropdown-item {
-      width: 100%;
-      padding: 0.45rem 0.75rem;
-      background: transparent;
-      border: none;
-      border-radius: 8px;
-      color: var(--text-muted);
-      font-size: 0.88rem;
-      font-weight: 600;
-      font-family: inherit;
-      text-align: left;
-      cursor: pointer;
-      outline: none;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      transition: background-color 0.12s ease, color 0.12s ease;
-      box-sizing: border-box;
-    }
-    .ws-dropdown-item:hover {
-      background-color: var(--btn-secondary-hover);
-      color: var(--text-primary);
-    }
-    .ws-dropdown-item.is-selected {
-      background-color: var(--btn-secondary-bg);
-      color: var(--text-primary);
-      font-weight: 700;
-    }
-
-    .ws-params-card {
-      flex: 1 1 auto;
-      min-height: 0;
-      border-radius: 22px;
-      padding: 1.15rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
-    }
-    .ws-params-group {
-      display: flex;
-      flex-direction: column;
-      gap: 0.65rem;
-    }
-    .ws-params-footer {
-      margin-top: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 0.65rem;
-    }
-
-    .ws-agenda-btn {
-      width: 100%;
-      height: 42px;
-      background-color: var(--btn-secondary-bg);
-      border: 1.5px solid var(--btn-dark-border);
-      border-radius: 12px;
-      color: var(--text-primary);
-      font-size: 1rem;
-      font-weight: 700;
-      letter-spacing: 0.05em;
-      font-family: inherit;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      outline: none;
-      user-select: none;
-      box-sizing: border-box;
-      transition: background-color 0.15s ease;
-    }
-    .ws-agenda-btn:hover {
-      background-color: var(--btn-secondary-hover);
-    }
-
-    .vault-disk-status {
-      display: flex;
-      align-items: baseline;
-      justify-content: center;
-      gap: 0.28rem;
-      user-select: none;
-      font-family: inherit;
-      padding-top: 0.2rem;
-    }
-    .disk-label {
-      font-size: 0.95rem;
-      font-weight: 600;
-      color: var(--text-muted);
-      margin-right: 0.15rem;
-    }
-    .disk-value {
-      font-size: 1.05rem;
-      font-weight: 700;
-      color: var(--text-primary);
-    }
-    .disk-unit {
-      font-size: 0.88rem;
-      font-weight: 600;
-      color: var(--text-muted);
-    }
-    .disk-sep {
-      font-size: 0.95rem;
-      color: var(--input-focus);
-      margin: 0 0.1rem;
-    }
-    .disk-badge {
-      font-size: 0.95rem;
-      font-weight: 700;
-      color: var(--heading-5);
-      margin-left: 0.2rem;
-    }
-
-    /* --------------------------------------------------------------------------
-       НИЖНЯЯ ПАНЕЛЬ ДЕЙСТВИЙ
-       -------------------------------------------------------------------------- */
-    .ws-bottom-bar {
-      flex: 0 0 74px;
-      height: 74px;
-      border-radius: 18px;
-      padding: 0 1.25rem;
-      display: flex;
-      align-items: center;
-      justify-content: flex-start;
-      gap: 1rem;
-    }
-
-    .ws-circle-btn {
-      width: 46px;
-      height: 46px;
-      border-radius: 50%;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      text-decoration: none;
-      border: 2px solid var(--surface-4);
-      transform: none !important;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
-      flex-shrink: 0;
-      box-sizing: border-box;
-      outline: none;
-    }
-    .btn-ws-logout { background-color: var(--callout-red-bg); }
-    .btn-ws-logout:hover { background-color: color-mix(in srgb, var(--callout-red-accent) 12%, var(--callout-red-bg)); }
-    .btn-ws-logout svg { stroke: var(--callout-red-accent); fill: none; width: 24px; height: 24px; }
-
-    .btn-ws-settings { background-color: var(--callout-blue-bg); }
-    .btn-ws-settings:hover { background-color: color-mix(in srgb, var(--callout-blue-accent) 12%, var(--callout-blue-bg)); }
-    .btn-ws-settings svg { fill: var(--callout-blue-accent); width: 20px; height: 20px; }
-
-    .btn-ws-export { background-color: var(--callout-orange-bg); }
-    .btn-ws-export:hover { background-color: color-mix(in srgb, var(--heading-3) 7%, var(--callout-orange-bg)); }
-    .btn-ws-export svg { stroke: var(--heading-3); fill: none; width: 22px; height: 22px; }
-
-    /* --------------------------------------------------------------------------
-       КОНТЕКСТНОЕ МЕНЮ И МОДАЛКА
-       -------------------------------------------------------------------------- */
-    .context-menu {
-      display: none;
-      position: absolute;
-      background-color: var(--surface-3);
-      border: 1.5px solid var(--surface-border);
-      border-radius: 12px;
-      padding: 0.4rem;
-      width: 140px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
-      z-index: 200;
-      flex-direction: column;
-      gap: 0.35rem;
-      box-sizing: border-box;
-    }
-    .context-item {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      width: 100%;
-      height: 34px;
-      padding: 0 0.65rem;
-      background-color: var(--btn-secondary-bg);
-      border: 1px solid var(--btn-dark-border);
-      border-radius: 8px;
-      color: var(--text-primary);
-      font-size: 0.85rem;
-      font-weight: 600;
-      font-family: inherit;
-      cursor: pointer;
-      box-sizing: border-box;
-    }
-    .context-item:hover { background-color: var(--btn-secondary-hover); }
-    .context-item.danger:hover { background-color: var(--heading-1); color: #fff; }
-
-    .modal-overlay {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background-color: rgba(0, 0, 0, 0.65);
-      z-index: 300;
-      align-items: center;
-      justify-content: center;
-      backdrop-filter: blur(2px);
-    }
-    .modal-box {
-      width: 100%;
-      max-width: 360px;
-      border: 2px solid var(--surface-border);
-      border-radius: 18px;
-      padding: 1.5rem;
-      background-color: var(--surface-3);
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
-    }
-    .modal-title { text-align: center; font-size: 1.2rem; font-weight: 700; color: var(--text-primary); }
-  </style>
+  <!-- Источник данных файлового проводника (JSON/YAML Registry) -->
+  <script src="js/stheno-tree-data.js" defer></script>
+  <!-- Модульный движок воркспейса (логика фокуса и состояний) -->
+  <script src="js/stheno-workspace.js" defer></script>
 </head>
 <body>
 
   <div class="workspace-layout" id="workspace-layout" data-mode="chapters">
-    <!-- Левая колонка: навигация, файлы, профиль -->
+    <!-- ЛЕВАЯ КОЛОНКА: Навигация, файлы, профиль -->
     <aside class="ws-col-left" aria-label="Explorer navigation">
       <div class="ws-file-panel hatched-card">
         <hr class="ws-divider">
 
-        <!-- Дерево файлов -->
+        <!-- Дерево файлов: рендерится автоматически из stheno-tree-data.js -->
         <div class="ws-tree-container" id="ws-tree-container">
-          <!-- 1. Вид Chapters -->
           <div class="ws-mode-view ws-mode-view-chapters" id="tree-view-chapters"></div>
 
-          <!-- 2. Вид Lore -->
           <div class="ws-mode-view ws-mode-view-lore" id="tree-view-lore">
             <div class="ws-lore-toolbar">
               <button type="button" class="ws-lore-tool-btn" title="Створити новий файл лору" aria-label="Створити новий файл лору">
@@ -1105,13 +42,12 @@
             <div id="tree-lore-content" style="display: flex; flex-direction: column; gap: 0.35rem;"></div>
           </div>
 
-          <!-- 3. Вид Stheno -->
           <div class="ws-mode-view ws-mode-view-stheno" id="tree-view-stheno">
             <button
               type="button"
               class="ws-stheno-new-btn is-active"
               id="stheno-new-btn"
-              onclick="activateNewChat()"
+              onclick="window.activateNewChat()"
               title="Почати новий чат"
             >
               New
@@ -1150,12 +86,11 @@
       </footer>
     </aside>
 
-    <!-- Центральная колонка: чистый вертикальный поток (без наложения плашки) -->
+    <!-- ЦЕНТРАЛЬНАЯ КОЛОНКА: Редактор + Плашка ввода -->
     <main class="ws-col-center" aria-label="Document editor">
       <div class="ws-editor-viewport" id="ws-editor-viewport">
-        <!-- 1. ПУСТЫЕ СОСТОЯНИЯ (когда файл НЕ выбран) -->
+        <!-- 1. Пустые состояния (когда файл НЕ выбран) -->
         <div class="ws-empty-state-view">
-          <!-- Chapters: желтая карточка -->
           <div class="ws-mode-view ws-mode-view-chapters" style="align-items: center; justify-content: center;">
             <div class="ws-empty-state-card hatched-card">
               <span class="ws-empty-state-title">Створіть Новий Файл</span>
@@ -1164,7 +99,6 @@
                 class="ws-empty-add-btn"
                 title="Створити новий файл"
                 aria-label="Створити новий файл"
-                onclick="openDocumentDemo()"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -1174,21 +108,19 @@
             </div>
           </div>
 
-          <!-- Lore: синяя кнопка "Створити власноруч" -->
           <div class="ws-mode-view ws-mode-view-lore" style="align-items: center; justify-content: center;">
             <div class="ws-lore-manual-row">
-              <button type="button" class="ws-lore-pencil-btn" title="Створити власноруч" aria-label="Створити власноруч" onclick="openDocumentDemo()">
+              <button type="button" class="ws-lore-pencil-btn" title="Створити власноруч" aria-label="Створити власноруч">
                 <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
               </button>
               <span class="ws-lore-manual-text">Створити власноруч</span>
             </div>
           </div>
 
-          <!-- Stheno: чистый экран ожидания (при старте/New) -->
           <div class="ws-mode-view ws-mode-view-stheno"></div>
         </div>
 
-        <!-- 2. АКТИВНЫЙ ДОКУМЕНТ (ширина ровно 740px, появляется ТОЛЬКО при выборе файла/чата) -->
+        <!-- 2. Активный документ (чистое полотно 740px) -->
         <div class="ws-active-document-view" id="ws-active-document-view">
           <div class="ws-md-editor-card">
             <textarea
@@ -1209,7 +141,7 @@
                 type="button"
                 class="ws-mode-pill-btn"
                 id="mode-pill-btn"
-                onclick="toggleModeSelector(event)"
+                onclick="window.toggleModeSelector(event)"
                 aria-haspopup="listbox"
                 aria-expanded="false"
                 title="Change Prompt Mode"
@@ -1218,13 +150,13 @@
               </button>
 
               <div class="ws-mode-menu-up" role="listbox" id="mode-menu-up">
-                <button type="button" class="ws-mode-menu-item is-active" data-mode-item="chapters" onclick="setPromptMode('chapters')">
+                <button type="button" class="ws-mode-menu-item is-active" data-mode-item="chapters" onclick="window.setPromptMode('chapters')">
                   new
                 </button>
-                <button type="button" class="ws-mode-menu-item" data-mode-item="lore" onclick="setPromptMode('lore')">
+                <button type="button" class="ws-mode-menu-item" data-mode-item="lore" onclick="window.setPromptMode('lore')">
                   lore
                 </button>
-                <button type="button" class="ws-mode-menu-item" data-mode-item="stheno" onclick="setPromptMode('stheno')">
+                <button type="button" class="ws-mode-menu-item" data-mode-item="stheno" onclick="window.setPromptMode('stheno')">
                   stheno
                 </button>
               </div>
@@ -1242,7 +174,7 @@
       </div>
     </main>
 
-    <!-- Правая колонка: параметры модели и сценария -->
+    <!-- ПРАВАЯ КОЛОНКА: Параметры AI и генерации -->
     <aside class="ws-col-right" aria-label="Workspace tools">
       <section class="ws-model-card hatched-card" aria-label="AI Model settings">
         <div class="ws-model-preview-box" role="button" tabindex="0" title="Select AI Model">
@@ -1253,78 +185,73 @@
           API_KEY
         </button>
 
-        <!-- Селектор языка -->
         <div class="ws-field-group">
           <label class="ws-field-label" for="select-lang-btn">Language</label>
           <div class="ws-dropdown-wrapper" id="dropdown-lang">
-            <button type="button" id="select-lang-btn" class="ws-select-pill-btn" onclick="toggleDropdown('dropdown-lang')" aria-expanded="false">
+            <button type="button" id="select-lang-btn" class="ws-select-pill-btn" onclick="window.toggleDropdown('dropdown-lang')" aria-expanded="false">
               <span class="ws-select-value">English</span>
               <svg class="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true">
                 <polyline points="6 9 12 15 18 9"></polyline>
               </svg>
             </button>
             <div class="ws-dropdown-menu" role="listbox">
-              <button type="button" class="ws-dropdown-item is-selected" onclick="selectOption('dropdown-lang', 'English')">English</button>
-              <button type="button" class="ws-dropdown-item" onclick="selectOption('dropdown-lang', 'Українська')">Українська</button>
-              <button type="button" class="ws-dropdown-item" onclick="selectOption('dropdown-lang', 'Deutsch')">Deutsch</button>
+              <button type="button" class="ws-dropdown-item is-selected" onclick="window.selectOption('dropdown-lang', 'English')">English</button>
+              <button type="button" class="ws-dropdown-item" onclick="window.selectOption('dropdown-lang', 'Українська')">Українська</button>
+              <button type="button" class="ws-dropdown-item" onclick="window.selectOption('dropdown-lang', 'Deutsch')">Deutsch</button>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Нижняя карточка: параметры Style, Tone, View, Agenda, статус диска -->
       <section class="ws-params-card hatched-card" aria-label="Generation parameters">
         <div class="ws-params-group">
-          <!-- Style -->
           <div class="ws-field-group">
             <label class="ws-field-label" for="select-style-btn">Style</label>
             <div class="ws-dropdown-wrapper" id="dropdown-style">
-              <button type="button" id="select-style-btn" class="ws-select-pill-btn" onclick="toggleDropdown('dropdown-style')" aria-expanded="false">
+              <button type="button" id="select-style-btn" class="ws-select-pill-btn" onclick="window.toggleDropdown('dropdown-style')" aria-expanded="false">
                 <span class="ws-select-value">default</span>
                 <svg class="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
               </button>
               <div class="ws-dropdown-menu" role="listbox">
-                <button type="button" class="ws-dropdown-item is-selected" onclick="selectOption('dropdown-style', 'default')">default</button>
-                <button type="button" class="ws-dropdown-item" onclick="selectOption('dropdown-style', 'academic')">academic</button>
-                <button type="button" class="ws-dropdown-item" onclick="selectOption('dropdown-style', 'creative')">creative</button>
+                <button type="button" class="ws-dropdown-item is-selected" onclick="window.selectOption('dropdown-style', 'default')">default</button>
+                <button type="button" class="ws-dropdown-item" onclick="window.selectOption('dropdown-style', 'academic')">academic</button>
+                <button type="button" class="ws-dropdown-item" onclick="window.selectOption('dropdown-style', 'creative')">creative</button>
               </div>
             </div>
           </div>
 
-          <!-- Tone -->
           <div class="ws-field-group">
             <label class="ws-field-label" for="select-tone-btn">Tone</label>
             <div class="ws-dropdown-wrapper" id="dropdown-tone">
-              <button type="button" id="select-tone-btn" class="ws-select-pill-btn" onclick="toggleDropdown('dropdown-tone')" aria-expanded="false">
+              <button type="button" id="select-tone-btn" class="ws-select-pill-btn" onclick="window.toggleDropdown('dropdown-tone')" aria-expanded="false">
                 <span class="ws-select-value">default</span>
                 <svg class="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
               </button>
               <div class="ws-dropdown-menu" role="listbox">
-                <button type="button" class="ws-dropdown-item is-selected" onclick="selectOption('dropdown-tone', 'default')">default</button>
-                <button type="button" class="ws-dropdown-item" onclick="selectOption('dropdown-tone', 'neutral')">neutral</button>
-                <button type="button" class="ws-dropdown-item" onclick="selectOption('dropdown-tone', 'dramatic')">dramatic</button>
+                <button type="button" class="ws-dropdown-item is-selected" onclick="window.selectOption('dropdown-tone', 'default')">default</button>
+                <button type="button" class="ws-dropdown-item" onclick="window.selectOption('dropdown-tone', 'neutral')">neutral</button>
+                <button type="button" class="ws-dropdown-item" onclick="window.selectOption('dropdown-tone', 'dramatic')">dramatic</button>
               </div>
             </div>
           </div>
 
-          <!-- View -->
           <div class="ws-field-group">
             <label class="ws-field-label" for="select-view-btn">View</label>
             <div class="ws-dropdown-wrapper" id="dropdown-view">
-              <button type="button" id="select-view-btn" class="ws-select-pill-btn" onclick="toggleDropdown('dropdown-view')" aria-expanded="false">
+              <button type="button" id="select-view-btn" class="ws-select-pill-btn" onclick="window.toggleDropdown('dropdown-view')" aria-expanded="false">
                 <span class="ws-select-value">default</span>
                 <svg class="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
               </button>
               <div class="ws-dropdown-menu" role="listbox">
-                <button type="button" class="ws-dropdown-item is-selected" onclick="selectOption('dropdown-view', 'default')">default</button>
-                <button type="button" class="ws-dropdown-item" onclick="selectOption('dropdown-view', 'first-person')">first-person</button>
-                <button type="button" class="ws-dropdown-item" onclick="selectOption('dropdown-view', 'omniscient')">omniscient</button>
+                <button type="button" class="ws-dropdown-item is-selected" onclick="window.selectOption('dropdown-view', 'default')">default</button>
+                <button type="button" class="ws-dropdown-item" onclick="window.selectOption('dropdown-view', 'first-person')">first-person</button>
+                <button type="button" class="ws-dropdown-item" onclick="window.selectOption('dropdown-view', 'omniscient')">omniscient</button>
               </div>
             </div>
           </div>
@@ -1346,18 +273,18 @@
     </aside>
   </div>
 
-  <!-- УНИВЕРСАЛЬНОЕ КОНТЕКСТНОЕ МЕНЮ (ПРАВЫЙ КЛИК ПО ФАЙЛУ / ПАПКЕ) -->
+  <!-- УНИВЕРСАЛЬНОЕ КОНТЕКСТНОЕ МЕНЮ -->
   <div id="ws-context-menu" class="context-menu" role="menu">
-    <button type="button" class="context-item" onclick="handleRenameItem()">
+    <button type="button" class="context-item" onclick="window.handleRenameItem()">
       <span>T</span> <span>rename</span>
     </button>
-    <button type="button" class="context-item" id="ctx-canonize-btn" onclick="handleCanonizeItem()">
+    <button type="button" class="context-item" id="ctx-canonize-btn" onclick="window.handleCanonizeItem()">
       <span>★</span> <span>canonize</span>
     </button>
-    <button type="button" class="context-item" onclick="handleCopyItem()">
+    <button type="button" class="context-item" onclick="window.handleCopyItem()">
       <span>❐</span> <span>copy</span>
     </button>
-    <button type="button" class="context-item danger" onclick="triggerDeleteModal()">
+    <button type="button" class="context-item danger" onclick="window.triggerDeleteModal()">
       <span>🗑</span> <span>delete</span>
     </button>
   </div>
@@ -1367,379 +294,11 @@
     <div class="modal-box">
       <h2 class="modal-title">Are you sure?</h2>
       <div class="actions-row">
-        <button type="button" class="stheno-btn stheno-btn-secondary" onclick="closeDeleteModal()">Back</button>
-        <button type="button" class="stheno-btn stheno-btn-primary" onclick="confirmDeleteItem()">🗑 delete</button>
+        <button type="button" class="stheno-btn stheno-btn-secondary" onclick="window.closeDeleteModal()">Back</button>
+        <button type="button" class="stheno-btn stheno-btn-primary" onclick="window.confirmDeleteItem()">🗑 delete</button>
       </div>
     </div>
   </div>
 
-  <script>
-    let activeContextTarget = null;
-
-    /**
-     * ЕДИНЫЙ КОНФИГУРАТОР РЕЖИМОВ
-     */
-    const WORKSPACE_MODES = {
-      chapters: {
-        label: 'new',
-        accentColor: 'var(--heading-3)',
-        accentBg: 'var(--callout-orange-bg)'
-      },
-      lore: {
-        label: 'lore',
-        accentColor: 'var(--heading-5)',
-        accentBg: 'var(--callout-blue-bg)'
-      },
-      stheno: {
-        label: 'stheno',
-        accentColor: 'var(--heading-1)',
-        accentBg: 'var(--callout-red-bg)'
-      }
-    };
-
-    /**
-     * Поиск активного файла в данных
-     */
-    function hasActiveFile(mode) {
-      if (!window.STHENO_TREE_DATA) return false;
-      if (mode === 'chapters') {
-        const findActive = (nodes) => nodes.some(n => n.isActive || (n.children && findActive(n.children)));
-        return findActive(window.STHENO_TREE_DATA.chapters);
-      }
-      if (mode === 'lore') {
-        const findActive = (nodes) => nodes.some(n => n.isActive || (n.children && findActive(n.children)));
-        return findActive(window.STHENO_TREE_DATA.lore);
-      }
-      if (mode === 'stheno') {
-        return window.STHENO_TREE_DATA.stheno.some(c => c.isActive);
-      }
-      return false;
-    }
-
-    /**
-     * Инициализация рендеринга деревьев из реестра STHENO_TREE_DATA
-     */
-    function renderAllTrees() {
-      if (!window.STHENO_TREE_DATA) return;
-
-      const chaptersContainer = document.getElementById('tree-view-chapters');
-      if (chaptersContainer) {
-        chaptersContainer.innerHTML = renderFolderNodes(window.STHENO_TREE_DATA.chapters, 'chapters');
-      }
-
-      const loreContainer = document.getElementById('tree-lore-content');
-      if (loreContainer) {
-        loreContainer.innerHTML = renderFolderNodes(window.STHENO_TREE_DATA.lore, 'lore');
-      }
-
-      const sthenoContainer = document.getElementById('stheno-chat-list');
-      if (sthenoContainer) {
-        sthenoContainer.innerHTML = window.STHENO_TREE_DATA.stheno.map(c => `
-          <button type="button" class="ws-chat-item-btn ${c.isActive ? 'is-active' : ''}"
-                  oncontextmenu="openContextMenu(event, '${c.id}', 'chat')"
-                  onclick="activateChatSession(this, '${c.id}')">
-            ${c.title}
-          </button>
-        `).join('');
-      }
-
-      // Синхронизация центра: если активен файл — открываем документ
-      const currentMode = document.getElementById('workspace-layout').getAttribute('data-mode') || 'chapters';
-      if (hasActiveFile(currentMode)) {
-        openDocumentDemo();
-      } else {
-        closeDocumentDemo();
-      }
-    }
-
-    /**
-     * Рекурсивный рендерер папок и файлов с направляющими линиями
-     */
-    function renderFolderNodes(nodes, mode) {
-      return nodes.map(node => {
-        if (node.type === 'folder') {
-          const hasPlus = mode === 'chapters';
-          const childrenHtml = node.children && node.children.length
-            ? `<div class="ws-tree-branch" id="branch-${node.id}" style="${node.isOpen ? '' : 'display: none;'}">
-                ${renderFolderNodes(node.children, mode)}
-               </div>`
-            : '';
-
-          return `
-            <div class="ws-folder-pill ${node.isOpen ? '' : 'is-collapsed'}" id="pill-${node.id}"
-                 oncontextmenu="openContextMenu(event, '${node.id}', 'folder')">
-              <button type="button" class="ws-folder-toggle-btn" onclick="toggleTreeNode('${node.id}')" aria-expanded="${node.isOpen}">
-                <svg class="ws-folder-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                <span>${node.name}</span>
-              </button>
-              ${hasPlus ? `
-                <button type="button" class="ws-add-file-btn" title="Створити новий файл глави" aria-label="Add file">
-                  <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                </button>
-              ` : ''}
-            </div>
-            ${childrenHtml}
-          `;
-        } else {
-          let activeClass = '';
-          if (node.isActive) {
-            activeClass = mode === 'chapters' ? 'is-canon-active' : 'is-lore-active';
-          }
-
-          return `
-            <div class="ws-file-pill ${activeClass}" id="file-${node.id}"
-                 oncontextmenu="openContextMenu(event, '${node.id}', 'file')"
-                 onclick="selectFileNode('${node.id}', '${mode}')">
-              ${node.isCanon ? '<span class="ws-canon-star">★</span>' : ''}
-              <span>${node.name}</span>
-            </div>
-          `;
-        }
-      }).join('');
-    }
-
-    function toggleTreeNode(folderId) {
-      const pill = document.getElementById(`pill-${folderId}`);
-      const branch = document.getElementById(`branch-${folderId}`);
-      if (!pill) return;
-
-      const isCollapsed = pill.classList.toggle('is-collapsed');
-      if (branch) {
-        branch.style.display = isCollapsed ? 'none' : 'flex';
-      }
-    }
-
-    /**
-     * Открытие документа при клике на файл в проводнике
-     */
-    function selectFileNode(fileId, mode) {
-      document.querySelectorAll('.ws-file-pill').forEach(el => {
-        el.classList.remove('is-canon-active', 'is-lore-active');
-      });
-      const target = document.getElementById(`file-${fileId}`);
-      if (target) {
-        target.classList.add(mode === 'chapters' ? 'is-canon-active' : 'is-lore-active');
-      }
-
-      openDocumentDemo();
-    }
-
-    /**
-     * Показать центральное полотно (740px) и развернуть нижнюю плашку
-     */
-    function openDocumentDemo() {
-      const viewport = document.getElementById('ws-editor-viewport');
-      const bar = document.getElementById('ws-prompt-bar');
-      if (viewport) viewport.classList.add('has-file-open');
-      if (bar) bar.classList.add('has-file');
-    }
-
-    /**
-     * Скрыть центральное полотно (возврат к пустому состоянию)
-     */
-    function closeDocumentDemo() {
-      const viewport = document.getElementById('ws-editor-viewport');
-      const bar = document.getElementById('ws-prompt-bar');
-      if (viewport) viewport.classList.remove('has-file-open');
-      if (bar) bar.classList.remove('has-file');
-    }
-
-    /**
-     * Контекстное меню правого клика
-     */
-    const ctxMenu = document.getElementById('ws-context-menu');
-    const deleteModal = document.getElementById('ws-delete-modal');
-
-    function openContextMenu(e, targetId, itemType) {
-      e.preventDefault();
-      e.stopPropagation();
-      activeContextTarget = { id: targetId, type: itemType };
-
-      const canonBtn = document.getElementById('ctx-canonize-btn');
-      if (canonBtn) {
-        canonBtn.style.display = itemType === 'file' ? 'flex' : 'none';
-      }
-
-      ctxMenu.style.display = 'flex';
-      ctxMenu.style.left = e.pageX + 10 + 'px';
-      ctxMenu.style.top = e.pageY - 10 + 'px';
-    }
-
-    document.addEventListener('click', (e) => {
-      if (ctxMenu) ctxMenu.style.display = 'none';
-
-      if (!e.target.closest('.ws-dropdown-wrapper')) {
-        document.querySelectorAll('.ws-dropdown-wrapper').forEach(w => {
-          w.classList.remove('is-open');
-          const b = w.querySelector('.ws-select-pill-btn');
-          if (b) b.setAttribute('aria-expanded', 'false');
-        });
-      }
-
-      if (!e.target.closest('.ws-mode-selector-wrap')) {
-        const wrap = document.getElementById('mode-selector-wrap');
-        if (wrap) {
-          wrap.classList.remove('is-open');
-          const btn = wrap.querySelector('.ws-mode-pill-btn');
-          if (btn) btn.setAttribute('aria-expanded', 'false');
-        }
-      }
-    });
-
-    function triggerDeleteModal() {
-      if (ctxMenu) ctxMenu.style.display = 'none';
-      if (deleteModal) deleteModal.style.display = 'flex';
-    }
-
-    function closeDeleteModal() {
-      if (deleteModal) deleteModal.style.display = 'none';
-    }
-
-    function confirmDeleteItem() {
-      closeDeleteModal();
-      alert(`Deleted item: ${activeContextTarget ? activeContextTarget.id : ''}`);
-    }
-
-    function handleRenameItem() {
-      if (ctxMenu) ctxMenu.style.display = 'none';
-      const newName = prompt('Enter new name:');
-      if (newName) alert(`Renamed to: ${newName}`);
-    }
-
-    function handleCanonizeItem() {
-      if (ctxMenu) ctxMenu.style.display = 'none';
-      alert('File marked as canon ★');
-    }
-
-    function handleCopyItem() {
-      if (ctxMenu) ctxMenu.style.display = 'none';
-      alert('Copied to clipboard');
-    }
-
-    /**
-     * Селекторы правой колонки
-     */
-    function toggleDropdown(wrapperId) {
-      const target = document.getElementById(wrapperId);
-      const isOpen = target.classList.contains('is-open');
-
-      document.querySelectorAll('.ws-dropdown-wrapper').forEach(w => {
-        w.classList.remove('is-open');
-        const b = w.querySelector('.ws-select-pill-btn');
-        if (b) b.setAttribute('aria-expanded', 'false');
-      });
-
-      if (!isOpen) {
-        target.classList.add('is-open');
-        const btn = target.querySelector('.ws-select-pill-btn');
-        if (btn) btn.setAttribute('aria-expanded', 'true');
-      }
-    }
-
-    function selectOption(wrapperId, value) {
-      const wrapper = document.getElementById(wrapperId);
-      if (!wrapper) return;
-      const valueSpan = wrapper.querySelector('.ws-select-value');
-      if (valueSpan) valueSpan.textContent = value;
-
-      wrapper.querySelectorAll('.ws-dropdown-item').forEach(item => {
-        item.classList.toggle('is-selected', item.textContent.trim() === value);
-      });
-
-      wrapper.classList.remove('is-open');
-      const btn = wrapper.querySelector('.ws-select-pill-btn');
-      if (btn) btn.setAttribute('aria-expanded', 'false');
-    }
-
-    /**
-     * Селектор режимов нижней плашки
-     */
-    function toggleModeSelector(e) {
-      e.stopPropagation();
-      const wrap = document.getElementById('mode-selector-wrap');
-      if (!wrap) return;
-      const isOpen = wrap.classList.contains('is-open');
-      wrap.classList.toggle('is-open', !isOpen);
-      const btn = wrap.querySelector('.ws-mode-pill-btn');
-      if (btn) btn.setAttribute('aria-expanded', String(!isOpen));
-    }
-
-    function setPromptMode(modeKey) {
-      const mode = WORKSPACE_MODES[modeKey];
-      if (!mode) return;
-
-      const layout = document.getElementById('workspace-layout');
-      const bar = document.getElementById('ws-prompt-bar');
-      const label = document.getElementById('mode-pill-label');
-      const wrap = document.getElementById('mode-selector-wrap');
-      const textarea = document.getElementById('ws-prompt-textarea');
-
-      if (layout) layout.setAttribute('data-mode', modeKey);
-
-      if (label) label.textContent = mode.label;
-      if (bar) {
-        bar.style.setProperty('--bar-accent', mode.accentColor);
-        bar.style.setProperty('--bar-accent-bg', mode.accentBg);
-      }
-
-      if (textarea) textarea.placeholder = 'input...';
-
-      document.querySelectorAll('.ws-mode-menu-item').forEach(item => {
-        item.classList.toggle('is-active', item.getAttribute('data-mode-item') === modeKey);
-      });
-
-      if (wrap) {
-        wrap.classList.remove('is-open');
-        const btn = wrap.querySelector('.ws-mode-pill-btn');
-        if (btn) btn.setAttribute('aria-expanded', 'false');
-      }
-
-      // Синхронизация центра при смене режима
-      if (modeKey === 'stheno') {
-        activateNewChat();
-      } else {
-        if (hasActiveFile(modeKey)) {
-          openDocumentDemo();
-        } else {
-          closeDocumentDemo();
-        }
-      }
-    }
-
-    /**
-     * Stheno чаты
-     */
-    function activateNewChat() {
-      const newBtn = document.getElementById('stheno-new-btn');
-      if (newBtn) newBtn.classList.add('is-active');
-
-      document.querySelectorAll('.ws-chat-item-btn').forEach(btn => {
-        btn.classList.remove('is-active');
-      });
-
-      // В режиме New чат пустой — полотно скрыто, плашка ввода активна
-      const viewport = document.getElementById('ws-editor-viewport');
-      const bar = document.getElementById('ws-prompt-bar');
-      if (viewport) viewport.classList.remove('has-file-open');
-      if (bar) bar.classList.add('has-file'); // Ввод открыт сразу
-    }
-
-    function activateChatSession(chatBtn, chatId) {
-      const newBtn = document.getElementById('stheno-new-btn');
-      if (newBtn) newBtn.classList.remove('is-active');
-
-      document.querySelectorAll('.ws-chat-item-btn').forEach(btn => {
-        btn.classList.remove('is-active');
-      });
-      chatBtn.classList.add('is-active');
-
-      // Открываем диалоговое полотно
-      openDocumentDemo();
-    }
-
-    document.addEventListener('DOMContentLoaded', () => {
-      renderAllTrees();
-    });
-  </script>
 </body>
 </html>
