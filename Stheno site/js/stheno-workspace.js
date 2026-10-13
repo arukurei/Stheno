@@ -100,11 +100,13 @@
     const sthenoContainer = document.getElementById('stheno-chat-list');
     if (sthenoContainer) {
       sthenoContainer.innerHTML = window.STHENO_TREE_DATA.stheno.map(c => `
-        <button type="button" class="ws-chat-item-btn" id="chat-${c.id}"
-                oncontextmenu="window.openContextMenu(event, '${c.id}', 'chat')"
-                onclick="window.activateChatSession('${c.id}')">
-          ${c.title}
-        </button>
+        <li>
+          <button type="button" class="ws-chat-item-btn" id="chat-${c.id}"
+                  oncontextmenu="window.openContextMenu(event, '${c.id}', 'chat')"
+                  onclick="window.activateChatSession('${c.id}')">
+            ${c.title}
+          </button>
+        </li>
       `).join('');
     }
 

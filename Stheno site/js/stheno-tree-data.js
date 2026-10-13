@@ -160,10 +160,21 @@ window.STHENO_I18N = {
     // Params
     'params.apikey_placeholder': 'API key',
     'params.agenda_placeholder': 'Agenda',
+    // Storage table modal
+    'storage.disk_tooltip': 'View storage breakdown',
+    'storage.title': 'Storage Breakdown',
+    'storage.th_vault': 'Vault',
+    'storage.th_files': 'Files',
+    'storage.th_size': 'Size',
+    'storage.th_modified': 'Modified',
+    'storage.close': 'Close',
     // Account deletion
     'account.delete_hint': 'Type "delete" to confirm account deletion',
     'account.delete_placeholder': 'Type "delete"',
-    'account.delete_title': 'You must type "delete" to proceed'
+    'account.delete_title': 'You must type "delete" to proceed',
+    'account.rule_1': 'All chapters, lore files, and chat history will be permanently wiped.',
+    'account.rule_2': 'Access to all local vaults and custom configurations will be revoked.',
+    'account.rule_3': 'This action is irreversible and cannot be recovered.'
   },
   ua: {
     'lore.new_file': 'Створити новий файл лору',
@@ -186,9 +197,21 @@ window.STHENO_I18N = {
     'prompt.placeholder': 'Почніть вводити промпт...',
     'params.apikey_placeholder': 'API ключ',
     'params.agenda_placeholder': 'Agenda',
+    // Storage table modal
+    'storage.disk_tooltip': 'Переглянути статистику диска',
+    'storage.title': 'Статистика сховищ',
+    'storage.th_vault': 'Сховище',
+    'storage.th_files': 'Файлів',
+    'storage.th_size': 'Розмір',
+    'storage.th_modified': 'Змінено',
+    'storage.close': 'Закрити',
+    // Account deletion
     'account.delete_hint': 'Введіть "delete" для підтвердження видалення',
     'account.delete_placeholder': 'Введіть "delete"',
-    'account.delete_title': 'Необхідно ввести "delete" для продовження'
+    'account.delete_title': 'Необхідно ввести "delete" для продовження',
+    'account.rule_1': 'Усі глави, файли лору та історія чатів будуть видалені назавжди.',
+    'account.rule_2': 'Доступ до локальних сховищ та налаштувань буде анульовано.',
+    'account.rule_3': 'Ця дія незворотна і не може бути скасована.'
   }
 };
 

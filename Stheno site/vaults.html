@@ -132,14 +132,26 @@
     }
 
     .vault-disk-status {
-      flex-grow: 1;                     /* Забирає весь вільний простір плашки */
-      display: flex;
+      flex-grow: 0;
+      margin: 0 auto;
+      display: inline-flex;
       align-items: baseline;
-      justify-content: center;          /* Центрує інформацію про диск по горизонталі */
+      justify-content: center;
       gap: 0.28rem;
       user-select: none;
       font-family: inherit;
-      padding-left: 0.5rem;             /* Акуратний зазор від синьої кнопки */
+      padding: 0.6rem 1.35rem;
+      border-radius: 14px;
+      background-color: transparent;
+      border: 1.5px solid transparent;
+      cursor: pointer;
+      outline: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+      box-sizing: border-box;
+    }
+    .vault-disk-status:hover {
+      background-color: var(--btn-secondary-hover);
+      border-color: var(--surface-border);
     }
 
     /* 1. Статичний текст "Disk (/):" — приглушений серый */
@@ -393,6 +405,31 @@
     }
     .modal-title { text-align: center; font-size: 1.2rem; font-weight: 700; }
 
+    /* Таблица статистики (Лабораторная №2) */
+    .storage-modal-box {
+      max-width: 520px;
+    }
+    .storage-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      text-align: left;
+    }
+    .storage-table th {
+      color: var(--text-muted);
+      font-weight: 700;
+      padding: 0.65rem 0.75rem;
+      border-bottom: 1.5px solid var(--surface-border);
+    }
+    .storage-table td {
+      color: var(--text-primary);
+      padding: 0.65rem 0.75rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .storage-table tbody tr:hover {
+      background-color: var(--surface-2);
+    }
+
     @media (max-width: 960px) {
       :root { --col-w: 100%; }
       body { overflow-y: auto; height: auto; min-height: 100dvh; }
@@ -454,8 +491,8 @@
           </a>
         </div>
 
-        <!-- Структурированный индикатор диска: автоматически заполняется из STHENO_CONFIG -->
-        <div class="vault-disk-status" id="vault-disk-status">
+        <!-- Структурированный индикатор диска (клик открывает таблицу статистики) -->
+        <div class="vault-disk-status" id="vault-disk-status" onclick="openStorageModal()" title="View storage breakdown" data-i18n-title="storage.disk_tooltip" role="button" tabindex="0">
           <span class="disk-label">DISK :</span>
           <span class="disk-value" id="disk-used">330</span><span class="disk-unit">MB</span>
           <span class="disk-sep">/</span>
@@ -536,6 +573,48 @@
     </div>
   </div>
 
+  <!-- МОДАЛЬНОЕ ОКНО ДЕТАЛИЗАЦИИ ДИСКА (Требование Лабы №2: таблица <table>) -->
+  <div id="storage-modal-overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="storage-modal-title">
+    <div class="modal-box storage-modal-box">
+      <h2 class="modal-title" id="storage-modal-title" data-i18n="storage.title">Storage Breakdown</h2>
+
+      <table class="storage-table">
+        <thead>
+          <tr>
+            <th scope="col" data-i18n="storage.th_vault">Vault</th>
+            <th scope="col" data-i18n="storage.th_files">Files</th>
+            <th scope="col" data-i18n="storage.th_size">Size</th>
+            <th scope="col" data-i18n="storage.th_modified">Modified</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Vault_1</td>
+            <td>14</td>
+            <td>120 MB</td>
+            <td>Oct 12, 2026</td>
+          </tr>
+          <tr>
+            <td>"Aeritheya"</td>
+            <td>28</td>
+            <td>185 MB</td>
+            <td>Oct 13, 2026</td>
+          </tr>
+          <tr>
+            <td>Test Project</td>
+            <td>4</td>
+            <td>25 MB</td>
+            <td>Sep 28, 2026</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="actions-row" style="grid-template-columns: 1fr;">
+        <button type="button" class="stheno-btn stheno-btn-secondary" onclick="closeStorageModal()" data-i18n="storage.close">Close</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const contextMenu = document.getElementById('vault-context-menu');
     const deleteModal = document.getElementById('delete-modal-overlay');
@@ -551,6 +630,10 @@
     function triggerDeleteModal() { contextMenu.style.display = 'none'; deleteModal.style.display = 'flex'; }
     function closeDeleteModal() { deleteModal.style.display = 'none'; }
     function confirmDelete() { alert('Vault deleted'); closeDeleteModal(); }
+
+    const storageModal = document.getElementById('storage-modal-overlay');
+    function openStorageModal() { if (storageModal) storageModal.style.display = 'flex'; }
+    function closeStorageModal() { if (storageModal) storageModal.style.display = 'none'; }
 
     // Автоматическая синхронизация статуса диска из STHENO_CONFIG
     document.addEventListener('DOMContentLoaded', () => {

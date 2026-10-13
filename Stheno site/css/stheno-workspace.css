@@ -216,6 +216,14 @@ body {
   gap: 0.5rem;
   margin-top: 0.35rem;
   overflow-y: auto;
+  list-style: none;
+  padding: 0;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.ws-chat-history-list li {
+  width: 100%;
 }
 
 .ws-chat-item-btn {

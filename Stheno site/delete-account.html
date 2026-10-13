@@ -14,6 +14,22 @@
       max-width: 490px;
     }
 
+    /* Нумерованный список предупреждений (Лабораторная №2) */
+    .danger-rules-list {
+      margin: 2.0rem 0 2.0rem 1.4rem;
+      padding: 0;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      line-height: 1.5;
+    }
+    .danger-rules-list li {
+      margin-bottom: 0.35rem;
+    }
+    .danger-rules-list li::marker {
+      color: var(--heading-1);
+      font-weight: 700;
+    }
+
     .modal-subtitle {
       text-align: center;
       color: var(--text-muted);
@@ -48,6 +64,13 @@
       <p class="modal-subtitle" data-i18n="account.delete_hint">
         Type "delete" to confirm account deletion
       </p>
+
+      <!-- Нумерованный список правил (Лабораторная №2: тег <ol>) -->
+      <ol class="danger-rules-list">
+        <li data-i18n="account.rule_1">All chapters, lore files, and chat history will be permanently wiped.</li>
+        <li data-i18n="account.rule_2">Access to all local vaults and custom configurations will be revoked.</li>
+        <li data-i18n="account.rule_3">This action is irreversible and cannot be recovered.</li>
+      </ol>
 
       <form class="auth-form" action="/api/account/delete" method="POST">
         <div class="field-group">
