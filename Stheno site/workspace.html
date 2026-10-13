@@ -21,6 +21,23 @@
     <!-- ЛЕВАЯ КОЛОНКА: Навигация, файлы, профиль -->
     <aside class="ws-col-left" aria-label="Explorer navigation">
       <div class="ws-file-panel hatched-card">
+        <!-- Шапка с картой ссылок (выполнение требования Лабы №2: <map> и <area>) -->
+        <div class="ws-logo-header">
+          <img
+            src="workspace_logo.jpg"
+            alt="Workspace Logo"
+            usemap="#ws-logo-map"
+            class="ws-tree-logo"
+            onerror="this.style.display='none'; document.getElementById('ws-logo-fallback').style.display='flex';"
+          >
+          <div id="ws-logo-fallback" class="ws-logo-fallback-btn" onclick="window.defocusCurrentMode()" title="Close document / Deselect file">
+            STHENO
+          </div>
+          <map name="ws-logo-map" id="ws-logo-map">
+            <area shape="default" href="javascript:void(0)" onclick="window.defocusCurrentMode()" alt="Deselect active file" title="Close document / Deselect file">
+          </map>
+        </div>
+
         <hr class="ws-divider">
 
         <!-- Дерево файлов: рендерится автоматически из stheno-tree-data.js -->

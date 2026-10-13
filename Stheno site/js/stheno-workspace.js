@@ -62,7 +62,7 @@
   };
 
   /**
-   * Снятие фокуса с файла (дефокус при клике в пустое место)
+   * Снятие фокуса с файла (дефокус при осознанном клике по карте логотипа)
    */
   const defocusCurrentMode = () => {
     const layout = document.getElementById('workspace-layout');
@@ -76,6 +76,7 @@
       syncViewportState(currentMode);
     }
   };
+  window.defocusCurrentMode = defocusCurrentMode;
 
   /**
    * Рендеринг деревьев из реестра данных STHENO_TREE_DATA
@@ -488,16 +489,8 @@
       return;
     }
 
-    // 4. Обычный дефокус: только вторым осознанным кликом по пустой области фона
-    const isInsideCard = e.target.closest('.hatched-card') ||
-                         e.target.closest('.ws-md-editor-card') ||
-                         e.target.closest('.context-menu') ||
-                         e.target.closest('.modal-overlay') ||
-                         e.target.closest('.ws-prompt-dock');
-
-    if (!isInsideCard) {
-      defocusCurrentMode();
-    }
+    // Дефокус по клику на тёмный фон полностью отключён:
+    // Файл закрывается только осознанным кликом по карте логотипа в левой колонке.
   });
 
   document.addEventListener('DOMContentLoaded', renderAllTrees);
