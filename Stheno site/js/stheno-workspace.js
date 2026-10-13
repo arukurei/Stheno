@@ -31,20 +31,32 @@
   };
 
   /**
-   * Синхронизация центрального вьюпорта с состоянием текущего режима
+   * Синхронизация центрального вьюпорта с состоянием текущего режима.
+   * Поведение ввода определяется параметром lock_type из STHENO_CONFIG.modes:
+   * lock_type !== 'file' -> поле ввода активно всегда (Lore, Stheno).
    */
   const syncViewportState = (modeKey) => {
     const viewport = document.getElementById('ws-editor-viewport');
     const bar = document.getElementById('ws-prompt-bar');
     if (!viewport || !bar) return;
 
+    const modeConfig = window.STHENO_CONFIG?.modes?.[modeKey];
+    const lockType = modeConfig?.settings?.lock_type || 'file';
+    const isAlwaysInputMode = lockType !== 'file';
+
     if (modeKey === 'stheno') {
       const isNew = MODE_STATE_STORE.stheno.activeChatId === 'new';
       viewport.classList.toggle('has-file-open', !isNew);
-      bar.classList.add('has-file'); // Ввод открыт всегда
     } else {
       const hasActive = Boolean(MODE_STATE_STORE[modeKey].activeFileId);
       viewport.classList.toggle('has-file-open', hasActive);
+    }
+
+    // Если lock_type папочный или чатовый (не file) — ввод открыт всегда
+    if (isAlwaysInputMode) {
+      bar.classList.add('has-file');
+    } else {
+      const hasActive = Boolean(MODE_STATE_STORE[modeKey]?.activeFileId);
       bar.classList.toggle('has-file', hasActive);
     }
   };
@@ -131,33 +143,97 @@
   };
 
   /**
-   * Автоматический рендеринг списков опций селекторов правой панели из конфига
+   * ДИНАМИЧЕСКИЙ РЕНДЕРИНГ СЕЛЕКТОРА
+   * Генерирует универсальную HTML-разметку выпадающего списка
+   */
+  const buildDropdownHtml = (id, label, items, activeValue) => {
+    const optionsHtml = items.map(item => `
+      <button type="button" class="ws-dropdown-item ${item === activeValue ? 'is-selected' : ''}"
+              onclick="window.selectOption('${id}', '${item}')">
+        ${item}
+      </button>
+    `).join('');
+
+    return `
+      <div class="ws-field-group">
+        <label class="ws-field-label">${label}</label>
+        <div class="ws-dropdown-wrapper" id="${id}">
+          <button type="button" class="ws-select-pill-btn" onclick="window.toggleDropdown('${id}')" aria-expanded="false">
+            <span class="ws-select-value">${activeValue}</span>
+            <svg class="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+          <div class="ws-dropdown-menu" role="listbox">
+            ${optionsHtml}
+          </div>
+        </div>
+      </div>
+    `;
+  };
+
+  /**
+   * СХЕМАТИЧЕСКИЙ ДВИЖОК ПРАВОЙ ПАНЕЛИ
+   * Читает input_schema: если поле есть в схеме — строит селектор, если нет — удаляет.
    */
   const renderDropdownOptions = () => {
-    const opts = window.STHENO_CONFIG?.generationOptions;
-    if (!opts) return;
+    const cfg = window.STHENO_CONFIG;
+    if (!cfg || !cfg.input_schema) return;
 
-    const populateMenu = (wrapperId, items, defaultVal) => {
-      const wrapper = document.getElementById(wrapperId);
-      if (!wrapper) return;
-      const menu = wrapper.querySelector('.ws-dropdown-menu');
-      const valSpan = wrapper.querySelector('.ws-select-value');
-      if (!menu) return;
+    // 1. Компактный селектор модели в верхней карточке
+    const modelContainer = document.getElementById('model-selector-container');
+    if (modelContainer && cfg.models && cfg.input_schema.model) {
+      modelContainer.innerHTML = buildDropdownHtml(
+        'dropdown-model',
+        'Model',
+        cfg.models,
+        cfg.input_schema.model
+      );
+    }
 
-      if (valSpan && defaultVal) valSpan.textContent = defaultVal;
+    // 2. Универсальные параметры генерации в нижней карточке
+    const paramsContainer = document.getElementById('ws-dynamic-params');
+    if (!paramsContainer) return;
 
-      menu.innerHTML = items.map(item => `
-        <button type="button" class="ws-dropdown-item ${item === defaultVal ? 'is-selected' : ''}"
-                onclick="window.selectOption('${wrapperId}', '${item}')">
-          ${item}
-        </button>
-      `).join('');
+    let html = '';
+    const schema = cfg.input_schema;
+
+    // Маппинг ключей схемы к справочникам и отображаемым названиям
+    const schemaMap = {
+      lang: {
+        label: 'Language',
+        getItems: () => typeof cfg.languages === 'object' && !Array.isArray(cfg.languages)
+          ? Object.keys(cfg.languages)
+          : cfg.languages
+      },
+      style: {
+        label: 'Style',
+        getItems: () => typeof cfg.styles === 'object' && !Array.isArray(cfg.styles)
+          ? Object.keys(cfg.styles)
+          : cfg.styles
+      },
+      tone: {
+        label: 'Tone',
+        getItems: () => cfg.tones
+      },
+      view: {
+        label: 'View',
+        getItems: () => cfg.views
+      }
     };
 
-    populateMenu('dropdown-lang', opts.languages, 'English');
-    populateMenu('dropdown-style', opts.styles, 'default');
-    populateMenu('dropdown-tone', opts.tones, 'default');
-    populateMenu('dropdown-view', opts.views, 'default');
+    // Проходим строго по полям, объявленным в input_schema
+    Object.keys(schema).forEach(key => {
+      if (key === 'model') return; // Модель уже отрендерена в своей секции
+      const meta = schemaMap[key];
+      if (meta && meta.getItems()) {
+        const items = meta.getItems();
+        const activeVal = schema[key];
+        html += buildDropdownHtml(`dropdown-${key}`, meta.label, items, activeVal);
+      }
+    });
+
+    paramsContainer.innerHTML = html;
   };
 
   const renderFolderNodes = (nodes, mode) => {
@@ -306,23 +382,6 @@
     syncViewportState('stheno');
   };
 
-  /**
-   * Надежный дефокус: клик строго по самой темной области (фон --surface-4)
-   * снимает фокус с файла и закрывает документ
-   */
-  document.addEventListener('click', (e) => {
-    // Игнорируем клики внутри карточек, меню, кнопок и инпутов
-    const isInsideCard = e.target.closest('.hatched-card') ||
-                         e.target.closest('.ws-md-editor-card') ||
-                         e.target.closest('.context-menu') ||
-                         e.target.closest('.modal-overlay') ||
-                         e.target.closest('.ws-prompt-dock');
-
-    if (!isInsideCard) {
-      defocusCurrentMode();
-    }
-  });
-
   // Контекстное меню и дропдауны
   window.toggleModeSelector = (e) => {
     e.stopPropagation();
@@ -385,15 +444,59 @@
     alert('Copied');
   };
 
-  // Глобальный клик закрытия меню
+  /**
+   * ЕДИНЫЙ КООРДИНАТОР КЛИКА (DISMISS-FIRST + ЗАЩИТА ФОКУСА API):
+   * Браузер переносит фокус с инпута на mousedown (до наступления click).
+   * Запоминаем состояние фокуса на фазе перехвата mousedown.
+   */
+  let hadApiKeyFocusBeforeClick = false;
+
+  document.addEventListener('mousedown', (e) => {
+    const apiKeyInput = document.getElementById('ws-apikey-input');
+    hadApiKeyFocusBeforeClick = Boolean(apiKeyInput && document.activeElement === apiKeyInput);
+  }, true);
+
   document.addEventListener('click', (e) => {
     const ctx = document.getElementById('ws-context-menu');
+    const isCtxOpen = ctx && ctx.style.display === 'flex';
+    const openDropdowns = document.querySelectorAll('.ws-dropdown-wrapper.is-open');
+    const modeWrap = document.getElementById('mode-selector-wrap');
+    const isModeOpen = modeWrap && modeWrap.classList.contains('is-open');
+
+    const clickedOutsideApiKey = !e.target.closest('#ws-apikey-input');
+    const shouldAbsorbApiKeyDismiss = hadApiKeyFocusBeforeClick && clickedOutsideApiKey;
+    hadApiKeyFocusBeforeClick = false; // сбрасываем флаг для следующего клика
+
+    const hadAnyMenuOpen = isCtxOpen || openDropdowns.length > 0 || isModeOpen;
+
+    // 1. Закрываем все открытые оверлеи
     if (ctx) ctx.style.display = 'none';
     if (!e.target.closest('.ws-dropdown-wrapper')) {
-      document.querySelectorAll('.ws-dropdown-wrapper').forEach(w => w.classList.remove('is-open'));
+      openDropdowns.forEach(w => w.classList.remove('is-open'));
     }
-    if (!e.target.closest('.ws-mode-selector-wrap')) {
-      document.getElementById('mode-selector-wrap')?.classList.remove('is-open');
+    if (!e.target.closest('.ws-mode-selector-wrap') && modeWrap) {
+      modeWrap.classList.remove('is-open');
+    }
+
+    // 2. Если мы только что сняли фокус с инпута API — поглощаем клик целиком, файл не закрываем!
+    if (shouldAbsorbApiKeyDismiss) {
+      return;
+    }
+
+    // 3. Если было открыто хоть одно меню — клик только погасил его, файл не трогаем
+    if (hadAnyMenuOpen) {
+      return;
+    }
+
+    // 4. Обычный дефокус: только вторым осознанным кликом по пустой области фона
+    const isInsideCard = e.target.closest('.hatched-card') ||
+                         e.target.closest('.ws-md-editor-card') ||
+                         e.target.closest('.context-menu') ||
+                         e.target.closest('.modal-overlay') ||
+                         e.target.closest('.ws-prompt-dock');
+
+    if (!isInsideCard) {
+      defocusCurrentMode();
     }
   });
 

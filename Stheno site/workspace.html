@@ -30,7 +30,7 @@
           <div class="ws-mode-view ws-mode-view-lore" id="tree-view-lore">
             <div class="ws-lore-toolbar">
               <button type="button" class="ws-lore-tool-btn" title="Створити новий файл лору" aria-label="Створити новий файл лору">
-                <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                <svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"/></svg>
               </button>
               <button type="button" class="ws-lore-tool-btn" title="Створити нову папку" aria-label="Створити нову папку">
                 <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
@@ -111,7 +111,7 @@
           <div class="ws-mode-view ws-mode-view-lore" style="align-items: center; justify-content: center;">
             <div class="ws-lore-manual-row">
               <button type="button" class="ws-lore-pencil-btn" title="Створити власноруч" aria-label="Створити власноруч">
-                <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                <svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"/></svg>
               </button>
               <span class="ws-lore-manual-text">Створити власноруч</span>
             </div>
@@ -134,7 +134,7 @@
 
       <!-- Постоянная нижняя плашка ввода -->
       <div class="ws-prompt-dock">
-        <div class="ws-prompt-bar hatched-card" id="ws-prompt-bar">
+        <div class="ws-prompt-bar" id="ws-prompt-bar">
           <div class="ws-prompt-top-row">
             <div class="ws-mode-selector-wrap" id="mode-selector-wrap">
               <button
@@ -177,69 +177,30 @@
     <!-- ПРАВАЯ КОЛОНКА: Параметры AI и генерации -->
     <aside class="ws-col-right" aria-label="Workspace tools">
       <section class="ws-model-card hatched-card" aria-label="AI Model settings">
-        <div class="ws-model-preview-box" role="button" tabindex="0" title="Select AI Model">
-          <span>Model</span>
-        </div>
+        <!-- Контейнер компактного селектора модели: рендерится из конфига -->
+        <div id="model-selector-container"></div>
 
-        <button type="button" class="ws-action-pill-btn" title="Configure API Key">
-          API_KEY
-        </button>
-
-        <div class="ws-field-group">
-          <label class="ws-field-label" for="select-lang-btn">Language</label>
-          <div class="ws-dropdown-wrapper" id="dropdown-lang">
-            <button type="button" id="select-lang-btn" class="ws-select-pill-btn" onclick="window.toggleDropdown('dropdown-lang')" aria-expanded="false">
-              <span class="ws-select-value">English</span>
-              <svg class="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
-            <div class="ws-dropdown-menu" role="listbox"></div>
-          </div>
+        <!-- Поле ввода API ключа с открытым текстом и защитой от автозаполнения -->
+        <div class="field-group" style="background: transparent;">
+          <input
+            type="text"
+            id="ws-apikey-input"
+            name="stheno_custom_api_key_field"
+            class="stheno-input ws-apikey-input"
+            placeholder="API key"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            data-lpignore="true"
+            data-1p-ignore
+          >
         </div>
       </section>
 
       <section class="ws-params-card hatched-card" aria-label="Generation parameters">
-        <div class="ws-params-group">
-          <div class="ws-field-group">
-            <label class="ws-field-label" for="select-style-btn">Style</label>
-            <div class="ws-dropdown-wrapper" id="dropdown-style">
-              <button type="button" id="select-style-btn" class="ws-select-pill-btn" onclick="window.toggleDropdown('dropdown-style')" aria-expanded="false">
-                <span class="ws-select-value">default</span>
-                <svg class="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
-              <div class="ws-dropdown-menu" role="listbox"></div>
-            </div>
-          </div>
-
-          <div class="ws-field-group">
-            <label class="ws-field-label" for="select-tone-btn">Tone</label>
-            <div class="ws-dropdown-wrapper" id="dropdown-tone">
-              <button type="button" id="select-tone-btn" class="ws-select-pill-btn" onclick="window.toggleDropdown('dropdown-tone')" aria-expanded="false">
-                <span class="ws-select-value">default</span>
-                <svg class="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
-              <div class="ws-dropdown-menu" role="listbox"></div>
-            </div>
-          </div>
-
-          <div class="ws-field-group">
-            <label class="ws-field-label" for="select-view-btn">View</label>
-            <div class="ws-dropdown-wrapper" id="dropdown-view">
-              <button type="button" id="select-view-btn" class="ws-select-pill-btn" onclick="window.toggleDropdown('dropdown-view')" aria-expanded="false">
-                <span class="ws-select-value">default</span>
-                <svg class="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
-              <div class="ws-dropdown-menu" role="listbox"></div>
-            </div>
-          </div>
-        </div>
+        <!-- Контейнер динамических параметров: полностью генерируется из input_schema -->
+        <div class="ws-params-group" id="ws-dynamic-params"></div>
 
         <div class="ws-params-footer">
           <button type="button" class="ws-agenda-btn" title="Open Agenda">AGENDA</button>
@@ -260,16 +221,19 @@
   <!-- УНИВЕРСАЛЬНОЕ КОНТЕКСТНОЕ МЕНЮ -->
   <div id="ws-context-menu" class="context-menu" role="menu">
     <button type="button" class="context-item" onclick="window.handleRenameItem()">
-      <span>T</span> <span>rename</span>
+      <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m15 5 3 3"/></svg>
+      <span>rename</span>
     </button>
     <button type="button" class="context-item" id="ctx-canonize-btn" onclick="window.handleCanonizeItem()">
       <span>★</span> <span>canonize</span>
     </button>
     <button type="button" class="context-item" onclick="window.handleCopyItem()">
-      <span>❐</span> <span>copy</span>
+      <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h11"/></svg>
+      <span>copy</span>
     </button>
     <button type="button" class="context-item danger" onclick="window.triggerDeleteModal()">
-      <span>🗑</span> <span>delete</span>
+      <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
+      <span>delete</span>
     </button>
   </div>
 
@@ -279,7 +243,10 @@
       <h2 class="modal-title">Are you sure?</h2>
       <div class="actions-row">
         <button type="button" class="stheno-btn stheno-btn-secondary" onclick="window.closeDeleteModal()">Back</button>
-        <button type="button" class="stheno-btn stheno-btn-primary" onclick="window.confirmDeleteItem()">🗑 delete</button>
+        <button type="button" class="stheno-btn stheno-btn-primary btn-with-icon" onclick="window.confirmDeleteItem()">
+          <svg viewBox="0 0 24 24" class="btn-icon" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
+          <span>delete</span>
+        </button>
       </div>
     </div>
   </div>

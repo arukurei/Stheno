@@ -349,6 +349,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.55rem;
   height: 48px;
   font-size: 1rem;
   font-weight: 700;
@@ -361,6 +362,28 @@ body {
   border: 1.5px solid var(--btn-dark-border); /* Чіткий чорний контур з ескізу */
   transform: none !important;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ctx-icon {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.btn-icon {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
 }
 
 /* Блокування паразитного ховеру до першого усвідомленого руху миші */

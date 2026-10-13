@@ -89,39 +89,43 @@ body {
 
 .ws-lore-toolbar {
   display: flex;
+  align-items: center;
+  justify-content: flex-start;
   gap: 0.6rem;
   width: 100%;
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.35rem;
 }
 
 .ws-lore-tool-btn {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background-color: var(--btn-secondary-bg);
-  border: 1.5px solid var(--btn-dark-border);
-  color: var(--text-primary);
+  background-color: transparent;
+  border: 1.5px solid transparent;
+  color: var(--text-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   outline: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   box-sizing: border-box;
   padding: 0;
 }
 .ws-lore-tool-btn:hover {
   background-color: var(--btn-secondary-hover);
-  border-color: var(--heading-5);
+  border-color: transparent;
+  color: var(--text-primary);
 }
 .ws-lore-tool-btn svg {
-  width: 18px;
-  height: 18px;
-  stroke: var(--text-primary);
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
   fill: none;
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
+  transition: stroke 0.15s ease;
 }
 
 .ws-stheno-new-btn {
@@ -243,15 +247,16 @@ body {
   background-color: var(--btn-secondary-bg);
   border: 1.5px solid var(--btn-dark-border);
   border-radius: 12px;
-  color: var(--text-primary);
+  color: var(--text-muted);
   font-weight: 700;
   font-size: 0.95rem;
   box-sizing: border-box;
   user-select: none;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .ws-folder-pill:hover {
   background-color: var(--btn-secondary-hover);
+  color: var(--text-primary);
 }
 
 .ws-folder-toggle-btn {
@@ -323,10 +328,10 @@ body {
   gap: 0.65rem;
   height: 38px;
   padding: 0 0.85rem;
-  background-color: var(--btn-secondary-bg);
-  border: 1.5px solid var(--btn-dark-border);
+  background-color: transparent;
+  border: 1.5px solid transparent;
   border-radius: 11px;
-  color: var(--text-primary);
+  color: var(--text-muted);
   font-size: 0.92rem;
   font-weight: 600;
   cursor: pointer;
@@ -336,17 +341,46 @@ body {
 }
 .ws-file-pill:hover {
   background-color: var(--btn-secondary-hover);
+  color: var(--text-primary);
 }
+
+/* Полноширинная плашка файла в дереве:
+   Компенсирует ступенчатые отступы веток, растягивая подсветку на 100% ширины колонки */
+.ws-tree-branch {
+  overflow: visible;
+}
+
+/* 1-й уровень вложенности (файлы сразу внутри корневой папки, напр. в Lore) */
+.ws-tree-branch > .ws-file-pill {
+  margin-left: -1.5rem;
+  padding-left: 2.35rem;
+  width: calc(100% + 1.5rem);
+}
+
+/* 2-й уровень вложенности (файлы внутри подпапок, напр. Chapters -> Chapter 1 -> Draft_1) */
+.ws-tree-branch .ws-tree-branch > .ws-file-pill {
+  margin-left: -3rem;
+  padding-left: 3.85rem;
+  width: calc(100% + 3rem);
+}
+
+/* 3-й уровень вложенности (глубокие вложенные папки) */
+.ws-tree-branch .ws-tree-branch .ws-tree-branch > .ws-file-pill {
+  margin-left: -4.5rem;
+  padding-left: 5.35rem;
+  width: calc(100% + 4.5rem);
+}
+
 .ws-file-pill.is-canon-active {
-  background-color: var(--heading-3);
-  border-color: var(--btn-dark-border);
-  color: var(--surface-4);
+  background-color: var(--callout-orange-bg);
+  border-color: var(--heading-3);
+  color: var(--heading-3);
   font-weight: 700;
 }
 .ws-file-pill.is-lore-active {
-  background-color: var(--heading-5);
-  border-color: var(--btn-dark-border);
-  color: var(--surface-4);
+  background-color: var(--callout-blue-bg);
+  border-color: var(--heading-5);
+  color: var(--heading-5);
   font-weight: 700;
 }
 
@@ -547,6 +581,7 @@ body {
   justify-content: flex-start;
   border: 2px solid var(--bar-accent-bg) !important;
   background-color: var(--bar-accent-bg);
+  background-image: none !important;
   box-sizing: border-box;
   transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
   position: relative;
@@ -598,7 +633,8 @@ body {
   display: none;
   position: absolute;
   bottom: calc(100% + 8px);
-  left: 0;
+  left: 50%;
+  transform: translateX(-50%);
   min-width: 150px;
   background-color: var(--surface-3);
   border: 1.5px solid var(--surface-border);
@@ -628,8 +664,8 @@ body {
   outline: none;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  text-align: left;
+  justify-content: center;
+  text-align: center;
   user-select: none;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   box-sizing: border-box;
@@ -701,47 +737,28 @@ body {
   gap: 0.75rem;
 }
 
-.ws-model-preview-box {
-  width: 100%;
-  height: 140px;
-  background-color: var(--btn-secondary-bg);
-  border: 1.5px solid var(--btn-dark-border);
-  border-radius: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  cursor: pointer;
-  user-select: none;
-  transition: background-color 0.15s ease;
-}
-.ws-model-preview-box:hover {
-  background-color: var(--btn-secondary-hover);
+.ws-apikey-input {
+  height: 38px !important;
+  font-size: 0.92rem !important;
+  border-radius: 12px !important;
+  border-color: var(--btn-dark-border) !important;
+  background-color: var(--btn-secondary-bg) !important;
+  text-align: center;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.ws-action-pill-btn {
-  width: 100%;
-  height: 38px;
-  background-color: var(--btn-secondary-bg);
-  border: 1.5px solid var(--btn-dark-border);
-  border-radius: 12px;
-  color: var(--text-primary);
-  font-size: 0.95rem;
-  font-weight: 700;
-  font-family: inherit;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  outline: none;
-  user-select: none;
-  box-sizing: border-box;
-  transition: background-color 0.15s ease;
+.ws-apikey-input::placeholder {
+  color: var(--text-muted);
+  font-size: 0.88rem;
 }
-.ws-action-pill-btn:hover {
-  background-color: var(--btn-secondary-hover);
+
+.ws-apikey-input:hover:not(:focus) {
+  background-color: var(--btn-secondary-hover) !important;
+}
+
+.ws-apikey-input:focus {
+  border-color: var(--heading-1) !important;
+  background-color: #31353c !important;
 }
 
 .ws-field-group {
@@ -755,7 +772,7 @@ body {
 .ws-field-label {
   font-size: 0.86rem;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--input-placeholder);
   user-select: none;
   padding-left: 0.85rem;
   padding-bottom: 0.1rem;
@@ -794,6 +811,11 @@ body {
 }
 .ws-select-value {
   font-weight: 600;
+  color: var(--text-muted);
+  transition: color 0.15s ease;
+}
+
+.ws-select-pill-btn:hover .ws-select-value {
   color: var(--text-primary);
 }
 

@@ -11,12 +11,66 @@ window.STHENO_CONFIG = {
     totalMB: 1024 // 1024 MB = 1 GB
   },
 
-  // 2. ДОСТУПНЫЕ ПАРАМЕТРЫ ДЛЯ СЕЛЕКТОРОВ ПРАВОЙ ПАНЕЛИ
-  generationOptions: {
-    languages: ["English", "Українська", "Deutsch", "Français", "Español", "Polski"],
-    styles: ["default", "academic", "creative", "journalistic", "minimal", "poetic"],
-    tones: ["default", "neutral", "dramatic", "satirical", "dark", "lighthearted"],
-    views: ["default", "first-person", "third-person", "omniscient", "second-person"]
+  // РЕЖИМЫ И ПРАВИЛА БЛОКИРОВКИ (Из YAML-манифеста modes)
+  // lock_type: "file"   -> ввод ждет открытый файл
+  // lock_type: "folder" / "chat" -> ввод активен всегда, создаёт сущность в папке/чате
+  modes: {
+    chapters: {
+      yamlKey: "new",
+      settings: {
+        new_if_empty: true,
+        target_folder: "chapters",
+        lock_type: "file"
+      }
+    },
+    lore: {
+      yamlKey: "lore",
+      settings: {
+        new_if_empty: true,
+        target_folder: "lore",
+        lock_type: "folder"
+      }
+    },
+    stheno: {
+      yamlKey: "stheno",
+      settings: {
+        new_if_empty: true,
+        target_folder: "stheno",
+        lock_type: "chat"
+      }
+    }
+  },
+
+  // 2. РЕЕСТР ОПЦИЙ И СЛОВАРЕЙ (Синхронизировано с YAML-конфигом)
+  models: [
+    "gemini-1.5-flash",
+    "gemini-1.5-pro",
+    "gemini-2.0-flash-exp"
+  ],
+
+  languages: {
+    ru: "ru.md",
+    en: "en.md"
+  },
+
+  styles: {
+    default: "default.md",
+    academic: "academic.md",
+    creative: "creative.md"
+  },
+
+  tones: ["default", "neutral", "dramatic", "satirical", "dark"],
+  views: ["default", "first-person", "third-person", "omniscient"],
+
+  // СХЕМА АКТИВНЫХ ВХОДНЫХ ПАРАМЕТРОВ (input_schema из YAML)
+  // Управляющий список: если поле есть здесь — селектор появится в UI.
+  // Если убрать поле отсюда — селектор исчезнет из интерфейса автоматически.
+  input_schema: {
+    model: "gemini-1.5-flash",
+    lang: "en",
+    style: "default",
+    tone: "default",
+    view: "default"
   },
 
   // 3. ФАЙЛОВЫЕ ДЕРЕВЬЯ И СЕССИИ (При старте все файлы без активного фокуса)
