@@ -54,6 +54,12 @@ body {
   box-sizing: border-box;
 }
 
+/* Чистый фон без штриховки для боковых колонок */
+.ws-col-left .hatched-card,
+.ws-col-right .hatched-card {
+  background-image: none !important;
+}
+
 /* --------------------------------------------------------------------------
    АРХИТЕКТУРА РЕЖИМОВ (data-mode на родителе)
    -------------------------------------------------------------------------- */
@@ -245,7 +251,7 @@ body {
   height: 44px;
   padding: 0 0.55rem 0 0.85rem;
   background-color: var(--btn-secondary-bg);
-  border: 1.5px solid var(--btn-dark-border);
+  border: 0px solid var(--btn-dark-border);
   border-radius: 12px;
   color: var(--text-muted);
   font-weight: 700;
@@ -325,6 +331,7 @@ body {
 .ws-file-pill {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.65rem;
   height: 38px;
   padding: 0 0.85rem;
@@ -338,6 +345,14 @@ body {
   user-select: none;
   box-sizing: border-box;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ws-file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ws-file-pill:hover {
   background-color: var(--btn-secondary-hover);
@@ -387,7 +402,14 @@ body {
 .ws-canon-star {
   font-size: 1.05rem;
   line-height: 1;
-  color: inherit;
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--heading-3); /* Постоянно жёлтая для глав */
+}
+
+/* В ветке Lore звёздочка всегда горит фирменным синим */
+#tree-view-lore .ws-canon-star {
+  color: var(--heading-5);
 }
 
 /* --------------------------------------------------------------------------
@@ -737,7 +759,8 @@ body {
   gap: 0.75rem;
 }
 
-.ws-apikey-input {
+.ws-apikey-input,
+.ws-agenda-input {
   height: 38px !important;
   font-size: 0.92rem !important;
   border-radius: 12px !important;
@@ -747,16 +770,19 @@ body {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.ws-apikey-input::placeholder {
+.ws-apikey-input::placeholder,
+.ws-agenda-input::placeholder {
   color: var(--text-muted);
   font-size: 0.88rem;
 }
 
-.ws-apikey-input:hover:not(:focus) {
+.ws-apikey-input:hover:not(:focus),
+.ws-agenda-input:hover:not(:focus) {
   background-color: var(--btn-secondary-hover) !important;
 }
 
-.ws-apikey-input:focus {
+.ws-apikey-input:focus,
+.ws-agenda-input:focus {
   border-color: var(--heading-1) !important;
   background-color: #31353c !important;
 }
@@ -772,7 +798,7 @@ body {
 .ws-field-label {
   font-size: 0.86rem;
   font-weight: 600;
-  color: var(--input-placeholder);
+  color: var(--text-muted);
   user-select: none;
   padding-left: 0.85rem;
   padding-bottom: 0.1rem;

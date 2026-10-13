@@ -266,8 +266,8 @@
           <div class="ws-file-pill" id="file-${node.id}"
                oncontextmenu="window.openContextMenu(event, '${node.id}', 'file')"
                onclick="window.selectFileNode('${node.id}', '${mode}')">
-            ${node.isCanon ? '<span class="ws-canon-star">★</span>' : ''}
-            <span>${node.name}</span>
+            <span class="ws-file-name">${node.name}</span>
+            ${node.isCanon ? '<span class="ws-canon-star" aria-label="canon">★</span>' : ''}
           </div>
         `;
       }
