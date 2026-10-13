@@ -445,15 +445,15 @@
   };
 
   /**
-   * ЕДИНЫЙ КООРДИНАТОР КЛИКА (DISMISS-FIRST + ЗАЩИТА ФОКУСА API):
+   * ЕДИНЫЙ КООРДИНАТОР КЛИКА (DISMISS-FIRST + УНИВЕРСАЛЬНАЯ ЗАЩИТА ФОКУСА ИНПУТОВ):
    * Браузер переносит фокус с инпута на mousedown (до наступления click).
-   * Запоминаем состояние фокуса на фазе перехвата mousedown.
+   * Запоминаем состояние фокуса на фазе перехвата mousedown для любого input / textarea.
    */
-  let hadApiKeyFocusBeforeClick = false;
+  let hadInputFocusBeforeClick = false;
 
-  document.addEventListener('mousedown', (e) => {
-    const apiKeyInput = document.getElementById('ws-apikey-input');
-    hadApiKeyFocusBeforeClick = Boolean(apiKeyInput && document.activeElement === apiKeyInput);
+  document.addEventListener('mousedown', () => {
+    const active = document.activeElement;
+    hadInputFocusBeforeClick = Boolean(active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'));
   }, true);
 
   document.addEventListener('click', (e) => {
@@ -463,9 +463,9 @@
     const modeWrap = document.getElementById('mode-selector-wrap');
     const isModeOpen = modeWrap && modeWrap.classList.contains('is-open');
 
-    const clickedOutsideApiKey = !e.target.closest('#ws-apikey-input');
-    const shouldAbsorbApiKeyDismiss = hadApiKeyFocusBeforeClick && clickedOutsideApiKey;
-    hadApiKeyFocusBeforeClick = false; // сбрасываем флаг для следующего клика
+    const clickedOutsideAnyInput = !e.target.closest('input, textarea');
+    const shouldAbsorbInputDismiss = hadInputFocusBeforeClick && clickedOutsideAnyInput;
+    hadInputFocusBeforeClick = false; // сбрасываем флаг для следующего клика
 
     const hadAnyMenuOpen = isCtxOpen || openDropdowns.length > 0 || isModeOpen;
 
@@ -478,8 +478,8 @@
       modeWrap.classList.remove('is-open');
     }
 
-    // 2. Если мы только что сняли фокус с инпута API — поглощаем клик целиком, файл не закрываем!
-    if (shouldAbsorbApiKeyDismiss) {
+    // 2. Если мы только что сняли фокус с любого поля ввода — поглощаем клик целиком, файл не закрываем!
+    if (shouldAbsorbInputDismiss) {
       return;
     }
 
