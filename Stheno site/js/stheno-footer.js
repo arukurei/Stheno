@@ -315,7 +315,15 @@ class SthenoFooter extends HTMLElement {
         item.setAttribute('aria-selected', 'true');
 
         const langName = item.querySelector('span:first-child').textContent;
+        const langValue = item.getAttribute('data-value') || 'en';
         label.textContent = langName;
+
+        // Связываем селектор футера с глобальным движком локализации
+        if (typeof window.setAppLanguage === 'function') {
+          // Маппинг украинского из футера в ключ ua словаря
+          const langCode = langValue.startsWith('укр') || langValue === 'українська' ? 'ua' : langValue;
+          window.setAppLanguage(langCode);
+        }
 
         trigger.blur(); // Знімаємо фокус з кнопки
         close();

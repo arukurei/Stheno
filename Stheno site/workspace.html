@@ -29,13 +29,13 @@
 
           <div class="ws-mode-view ws-mode-view-lore" id="tree-view-lore">
             <div class="ws-lore-toolbar">
-              <button type="button" class="ws-lore-tool-btn" title="Створити новий файл лору" aria-label="Створити новий файл лору">
+              <button type="button" class="ws-lore-tool-btn" title="Create new lore file" aria-label="Create new lore file" data-i18n-title="lore.new_file" data-i18n-aria="lore.new_file">
                 <svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"/></svg>
               </button>
-              <button type="button" class="ws-lore-tool-btn" title="Створити нову папку" aria-label="Створити нову папку">
+              <button type="button" class="ws-lore-tool-btn" title="Create new folder" aria-label="Create new folder" data-i18n-title="lore.new_folder" data-i18n-aria="lore.new_folder">
                 <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
               </button>
-              <button type="button" class="ws-lore-tool-btn" title="Згорнути / розгорнути" aria-label="Згорнути / розгорнути">
+              <button type="button" class="ws-lore-tool-btn" title="Collapse / expand" aria-label="Collapse / expand" data-i18n-title="lore.toggle_all" data-i18n-aria="lore.toggle_all">
                 <svg viewBox="0 0 24 24"><polyline points="7 15 12 20 17 15"/><polyline points="7 9 12 4 17 9"/></svg>
               </button>
             </div>
@@ -48,19 +48,20 @@
               class="ws-stheno-new-btn is-active"
               id="stheno-new-btn"
               onclick="window.activateNewChat()"
-              title="Почати новий чат"
+              title="Start new chat"
+              data-i18n-title="stheno.new_chat"
             >
               New
             </button>
-            <span class="ws-history-section-title">History</span>
-            <div class="ws-chat-history-list" id="stheno-chat-list" aria-label="Історія чатів"></div>
+            <span class="ws-history-section-title" data-i18n="stheno.history_title">History</span>
+            <div class="ws-chat-history-list" id="stheno-chat-list" aria-label="Chat history" data-i18n-aria="stheno.history_aria"></div>
           </div>
         </div>
       </div>
 
       <!-- Нижняя плашка действий -->
       <footer class="ws-bottom-bar hatched-card">
-        <a href="vaults.html" class="ws-circle-btn btn-ws-logout" title="Вийти з vault">
+        <a href="vaults.html" class="ws-circle-btn btn-ws-logout" title="Exit vault" data-i18n-title="nav.exit_vault">
           <svg viewBox="0 0 100 100" width="24" height="24" stroke="currentColor" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round">
             <rect x="20" y="24" width="28" height="52" rx="4"/>
             <line x1="24" y1="42" x2="38" y2="28" stroke-width="7"/>
@@ -72,11 +73,11 @@
           </svg>
         </a>
 
-        <a href="settings.html" class="ws-circle-btn btn-ws-settings" title="Налаштування профілю">
+        <a href="settings.html" class="ws-circle-btn btn-ws-settings" title="Settings" data-i18n-title="nav.settings">
           <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
         </a>
 
-        <button type="button" class="ws-circle-btn btn-ws-export" title="Export">
+        <button type="button" class="ws-circle-btn btn-ws-export" title="Export" data-i18n-title="nav.export">
           <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3v13"/>
             <polyline points="7 11 12 16 17 11"/>
@@ -93,12 +94,14 @@
         <div class="ws-empty-state-view">
           <div class="ws-mode-view ws-mode-view-chapters" style="align-items: center; justify-content: center;">
             <div class="ws-empty-state-card hatched-card">
-              <span class="ws-empty-state-title">Створіть Новий Файл</span>
+              <span class="ws-empty-state-title" data-i18n="empty.chapters_title">Create New File</span>
               <button
                 type="button"
                 class="ws-empty-add-btn"
-                title="Створити новий файл"
-                aria-label="Створити новий файл"
+                title="Create new file"
+                aria-label="Create new file"
+                data-i18n-title="empty.chapters_btn"
+                data-i18n-aria="empty.chapters_btn"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -110,10 +113,17 @@
 
           <div class="ws-mode-view ws-mode-view-lore" style="align-items: center; justify-content: center;">
             <div class="ws-lore-manual-row">
-              <button type="button" class="ws-lore-pencil-btn" title="Створити власноруч" aria-label="Створити власноруч">
+              <button
+                type="button"
+                class="ws-lore-pencil-btn"
+                title="Create manually"
+                aria-label="Create manually"
+                data-i18n-title="empty.lore_btn"
+                data-i18n-aria="empty.lore_btn"
+              >
                 <svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"/></svg>
               </button>
-              <span class="ws-lore-manual-text">Створити власноруч</span>
+              <span class="ws-lore-manual-text" data-i18n="empty.lore_text">Create Manually</span>
             </div>
           </div>
 
@@ -144,7 +154,8 @@
                 onclick="window.toggleModeSelector(event)"
                 aria-haspopup="listbox"
                 aria-expanded="false"
-                title="Change Prompt Mode"
+                title="Change mode"
+                data-i18n-title="prompt.change_mode"
               >
                 <span id="mode-pill-label">new</span>
               </button>
@@ -167,7 +178,8 @@
             <textarea
               class="ws-prompt-textarea"
               id="ws-prompt-textarea"
-              placeholder="input..."
+              placeholder="Start typing a prompt..."
+              data-i18n-placeholder="prompt.placeholder"
             ></textarea>
           </div>
         </div>

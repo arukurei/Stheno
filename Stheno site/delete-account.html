@@ -45,22 +45,23 @@
     <main class="action-panel" role="alertdialog" aria-labelledby="delete-title" style="margin-bottom: 0;">
       <h1 class="form-title" id="delete-title">Delete Account</h1>
 
-      <p class="modal-subtitle">
-        print "delete" directly to delete your account
+      <p class="modal-subtitle" data-i18n="account.delete_hint">
+        Type "delete" to confirm account deletion
       </p>
 
       <form class="auth-form" action="/api/account/delete" method="POST">
         <div class="field-group">
-          <!-- Інпут з вимогою ввести "delete" -->
           <input
             type="text"
             name="confirm_delete"
             class="stheno-input stheno-input-danger"
-            placeholder='print "delete"'
+            placeholder='Type "delete"'
             required
             autocomplete="off"
             pattern="delete"
             title='You must type "delete" to proceed'
+            data-i18n-placeholder="account.delete_placeholder"
+            data-i18n-title="account.delete_title"
           >
         </div>
 
