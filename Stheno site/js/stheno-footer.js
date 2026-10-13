@@ -1,4 +1,23 @@
 class SthenoFooter extends HTMLElement {
+  /**
+   * Генерация пунктов языков из глобального STHENO_CONFIG с fallback
+   */
+  renderLanguageOptions() {
+    const list = window.STHENO_CONFIG?.generationOptions?.languages || [
+      'English', 'Українська', 'Deutsch', 'Français', 'Español', 'Polski'
+    ];
+
+    return list.map((lang, index) => {
+      const isSelected = index === 0; // По умолчанию выбран первый язык (English)
+      return `
+        <button type="button" class="lang-item ${isSelected ? 'selected' : ''}" data-value="${lang.toLowerCase()}" role="option" aria-selected="${isSelected}">
+          <span>${lang}</span>
+          <span class="lang-checkmark">✓</span>
+        </button>
+      `;
+    }).join('');
+  }
+
   connectedCallback() {
     this.innerHTML = `
       <style>
@@ -233,35 +252,9 @@ class SthenoFooter extends HTMLElement {
             </div>
           </button>
 
+          <!-- Выпадающий список языков: рендерится автоматически из STHENO_CONFIG -->
           <div class="lang-dropdown-menu" role="listbox">
-            <button type="button" class="lang-item selected" data-value="en" role="option" aria-selected="true">
-              <span>English</span>
-              <span class="lang-checkmark">✓</span>
-            </button>
-            <button type="button" class="lang-item" data-value="uk" role="option" aria-selected="false">
-              <span>Українська</span>
-              <span class="lang-checkmark">✓</span>
-            </button>
-            <button type="button" class="lang-item" data-value="ru" role="option" aria-selected="false">
-              <span>Русский</span>
-              <span class="lang-checkmark">✓</span>
-            </button>
-            <button type="button" class="lang-item" data-value="de" role="option" aria-selected="false">
-              <span>Deutsch</span>
-              <span class="lang-checkmark">✓</span>
-            </button>
-            <button type="button" class="lang-item" data-value="fr" role="option" aria-selected="false">
-              <span>Français</span>
-              <span class="lang-checkmark">✓</span>
-            </button>
-            <button type="button" class="lang-item" data-value="es" role="option" aria-selected="false">
-              <span>Español</span>
-              <span class="lang-checkmark">✓</span>
-            </button>
-            <button type="button" class="lang-item" data-value="pl" role="option" aria-selected="false">
-              <span>Polski</span>
-              <span class="lang-checkmark">✓</span>
-            </button>
+            ${this.renderLanguageOptions()}
           </div>
         </div>
       </div>

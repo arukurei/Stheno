@@ -95,8 +95,69 @@
       `).join('');
     }
 
+    // Рендерим статус диска и выпадающие списки из STHENO_CONFIG
+    renderDiskWidget();
+    renderDropdownOptions();
+
     // При старте синхронизируем дефолтный режим
     syncViewportState('chapters');
+  };
+
+  /**
+   * Универсальный расчет и рендеринг плашки диска из конфига
+   */
+  const renderDiskWidget = () => {
+    const config = window.STHENO_CONFIG?.diskQuota;
+    if (!config) return;
+
+    const used = config.usedMB;
+    const total = config.totalMB;
+    const percent = Math.min(100, Math.round((used / total) * 100));
+
+    // Форматирование общего объема: если >= 1024 MB — выводим в GB
+    const totalDisplayValue = total >= 1024 ? (total / 1024).toFixed(0) : total;
+    const totalUnit = total >= 1024 ? 'GB' : 'MB';
+
+    const diskWidget = document.getElementById('workspace-disk-status');
+    if (diskWidget) {
+      diskWidget.innerHTML = `
+        <span class="disk-label">DISK :</span>
+        <span class="disk-value" id="disk-used">${used}</span><span class="disk-unit">MB</span>
+        <span class="disk-sep">/</span>
+        <span class="disk-value" id="disk-total">${totalDisplayValue}</span><span class="disk-unit">${totalUnit}</span>
+        <span class="disk-badge" id="disk-percent">(${percent}%)</span>
+      `;
+    }
+  };
+
+  /**
+   * Автоматический рендеринг списков опций селекторов правой панели из конфига
+   */
+  const renderDropdownOptions = () => {
+    const opts = window.STHENO_CONFIG?.generationOptions;
+    if (!opts) return;
+
+    const populateMenu = (wrapperId, items, defaultVal) => {
+      const wrapper = document.getElementById(wrapperId);
+      if (!wrapper) return;
+      const menu = wrapper.querySelector('.ws-dropdown-menu');
+      const valSpan = wrapper.querySelector('.ws-select-value');
+      if (!menu) return;
+
+      if (valSpan && defaultVal) valSpan.textContent = defaultVal;
+
+      menu.innerHTML = items.map(item => `
+        <button type="button" class="ws-dropdown-item ${item === defaultVal ? 'is-selected' : ''}"
+                onclick="window.selectOption('${wrapperId}', '${item}')">
+          ${item}
+        </button>
+      `).join('');
+    };
+
+    populateMenu('dropdown-lang', opts.languages, 'English');
+    populateMenu('dropdown-style', opts.styles, 'default');
+    populateMenu('dropdown-tone', opts.tones, 'default');
+    populateMenu('dropdown-view', opts.views, 'default');
   };
 
   const renderFolderNodes = (nodes, mode) => {
