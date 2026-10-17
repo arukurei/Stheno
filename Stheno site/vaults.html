@@ -6,469 +6,39 @@
   <title>Stheno — Vault Selection</title>
 
   <link rel="stylesheet" href="css/stheno-core.css">
+  <link rel="stylesheet" href="css/stheno-vaults.css">
 
-  <style>
-    /* ==========================================================================
-       ЛЕЙАУТ ПО СКЕТЧУ З ПРОПОРЦІЯМИ ДЕСКТОПНОГО ДОДАТКА
-       ========================================================================== */
-    :root {
-      --col-w: min(69vh, 42vw);          /* ширина колонок */
-      --gap-v: 2.5vh;                    /* вертикальний зазор між рядами */
-      --row-h: clamp(48px, 7.2vh, 64px); /* висота плашки списку Vault */
-    }
-
-    body {
-      padding: 0;
-      margin: 0;
-      height: 100dvh;
-      background-color: var(--surface-4);
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .vault-app-layout {
-      width: 100%;
-      height: 100%;
-      display: grid;
-      grid-template-columns: var(--col-w) 1fr;
-      padding: 3.4vh 2.5vw 3.4vh;
-      box-sizing: border-box;
-      gap: 4vw;
-    }
-
-    /* --------------------------------------------------------------------------
-       ЛЕВА КОЛОНКА: список хранилищ + нормалізована плашка профілю
-       -------------------------------------------------------------------------- */
-    .vault-left-col {
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-      height: 100%;
-      min-height: 0;
-    }
-
-    .hatched-card {
-      border: 2px solid var(--surface-border);
-      background-color: var(--surface-3);
-      background-image: repeating-linear-gradient(
-        -45deg,
-        rgba(255, 255, 255, 0.025),
-        rgba(255, 255, 255, 0.025) 3px,
-        transparent 3px,
-        transparent 9px
-      );
-      box-sizing: border-box;
-    }
-
-    .vault-list-card {
-      flex: 1 1 auto;
-      min-height: 0;
-      border-radius: 24px;
-      padding: 2vh 4%;
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-      overflow-y: auto;
-    }
-
-    .vault-pill {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-shrink: 0;
-      width: 100%;
-      height: var(--row-h);
-      padding: 0 1.1rem 0 1.75rem;
-      background-color: var(--btn-secondary-bg);
-      border: 1.5px solid var(--btn-dark-border);
-      border-radius: 14px;
-      color: var(--text-primary);
-      font-weight: 700;
-      font-size: 1.05rem;
-      cursor: pointer;
-      user-select: none;
-      box-sizing: border-box;
-      transition: background-color 0.15s ease;
-    }
-    .vault-pill:hover { background-color: var(--btn-secondary-hover); }
-
-    .vault-pill-title {
-      flex-grow: 1;
-      text-align: center;
-      padding-left: 1.5rem;
-    }
-
-    .vault-dots-btn {
-      background: transparent;
-      border: none;
-      color: var(--text-muted);
-      font-size: 1.4rem;
-      font-weight: 700;
-      cursor: pointer;
-      padding: 0.2rem;
-      line-height: 1;
-      width: 1.5rem;
-    }
-    .vault-dots-btn:hover { color: var(--text-primary); }
-
-    /* Плашка профілю: дві кнопки ліворуч разом, статус диска праворуч */
-    .vault-profile-card {
-      flex: 0 0 80px;
-      height: 80px;
-      border-radius: 20px;
-      padding: 0 1.5rem;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      box-sizing: border-box;
-    }
-
-    .profile-left-actions {
-      display: flex;
-      align-items: center;
-      gap: 1.25rem;
-    }
-
-    .vault-disk-status {
-      flex-grow: 0;
-      margin: 0 auto;
-      display: inline-flex;
-      align-items: baseline;
-      justify-content: center;
-      gap: 0.28rem;
-      user-select: none;
-      font-family: inherit;
-      padding: 0.6rem 1.35rem;
-      border-radius: 14px;
-      background-color: transparent;
-      border: 1.5px solid transparent;
-      cursor: pointer;
-      outline: none;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
-      box-sizing: border-box;
-    }
-    .vault-disk-status:hover {
-      background-color: var(--btn-secondary-hover);
-      border-color: var(--surface-border);
-    }
-
-    /* 1. Статичний текст "Disk (/):" — приглушений серый */
-    .disk-label {
-      font-size: 0.97rem;
-      font-weight: 600;
-      color: var(--text-muted);
-      margin-right: 0.15rem;
-    }
-
-    /* 2. Живі числа (0.33 та 5) — контрастні білі, чіткі */
-    .disk-value {
-      font-size: 1.07rem;
-      font-weight: 700;
-      color: var(--text-primary);
-    }
-
-    /* 3. Одиниці виміру (MB) та слеш (/) — акуратні дрібніші мітки */
-    .disk-unit {
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: var(--text-muted);
-    }
-    .disk-sep {
-      font-size: 0.97rem;
-      color: var(--input-focus);
-      margin: 0 0.1rem;
-    }
-
-    /* 4. Відсоток (7%) — акуратний бейдж із системним синім акцентом */
-    .disk-badge {
-      font-size: 0.97rem;
-      font-weight: 700;
-      color: var(--heading-5); /* #4d95f7 — чистий акцент у тон синьої кнопки */
-      margin-left: 0.2rem;
-    }
-
-    .profile-circle-btn {
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      text-decoration: none;
-      background-color: var(--surface-2);
-      border: 2px solid var(--surface-4);
-      transform: none !important;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
-      flex-shrink: 0;
-      outline: none;
-    }
-
-    /* Кнопка [Вийти]: коралловий Callout-стиль без збільшення */
-    .btn-circle-logout {
-      background-color: var(--callout-red-bg) !important;
-      border-color: var(--surface-4) !important;
-    }
-    .btn-circle-logout:hover {
-      background-color: color-mix(in srgb, var(--callout-red-accent) 12%, var(--callout-red-bg)) !important;
-    }
-    .btn-circle-logout svg {
-      stroke: var(--callout-red-accent) !important;
-      fill: none !important;
-      width: 26px !important;
-      height: 26px !important;
-    }
-
-    /* Синя кнопка [Налаштування] — фірмова пара Callout Blue з палітри */
-    .btn-circle-settings {
-      background-color: var(--callout-blue-bg) !important;
-      border-color: var(--surface-4) !important;
-    }
-    .btn-circle-settings:hover {
-      background-color: color-mix(in srgb, var(--callout-blue-accent) 12%, var(--callout-blue-bg)) !important;
-    }
-    .btn-circle-settings svg {
-      fill: var(--callout-blue-accent) !important;
-      width: 20px;
-      height: 20px;
-    }
-
-    /* --------------------------------------------------------------------------
-       ПРАВА ЧАСТИНА: КАРТКА ПІДНЯТА ВИЩЕ, ФОН БЕЗ СМУЖОК
-       -------------------------------------------------------------------------- */
-    .vault-right-col {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 3.5vh;
-      height: 100%;
-      min-height: 0;
-      padding-bottom: 0;
-      margin-top: 3.5vh;
-      box-sizing: border-box;
-    }
-
-    .vault-logo-box {
-      flex-grow: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 100%;
-    }
-
-    .vault-actions-card {
-      width: var(--col-w);
-      border: 1.5px solid var(--surface-border);
-      border-radius: 22px;
-      padding: 1.75rem 1.85rem;
-      background-color: var(--surface-3);
-      background-image: none !important;
-      box-shadow: none !important;
-      display: flex;
-      flex-direction: column;
-      gap: 1.15rem;
-      box-sizing: border-box;
-    }
-
-    .obsidian-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1.25rem;
-      padding: 0.25rem 0;
-    }
-
-    .obsidian-text-group {
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-      flex-grow: 1;
-    }
-
-    .obsidian-title {
-      font-size: 1rem;
-      font-weight: 700;
-      color: var(--text-primary);
-      line-height: 1.2;
-    }
-
-    .obsidian-desc {
-      font-size: 0.82rem;
-      color: var(--text-muted);
-      line-height: 1.35;
-    }
-
-    .obsidian-btn {
-      height: 38px;
-      min-width: 110px;
-      padding: 0 1.25rem;
-      font-size: 0.92rem;
-      font-weight: 700;
-      font-family: inherit;
-      border-radius: 10px;
-      cursor: pointer;
-      outline: none;
-      user-select: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      border: 1.5px solid var(--btn-dark-border);
-      transition: background-color 0.15s ease;
-      flex-shrink: 0;
-    }
-
-    .btn-create-pink {
-      background-color: var(--heading-1);
-      color: var(--btn-action-text);
-    }
-    .btn-create-pink:hover { background-color: var(--btn-action-hover); }
-
-    .btn-open-grey {
-      background-color: var(--btn-secondary-bg);
-      color: var(--text-primary);
-    }
-    .btn-open-grey:hover { background-color: var(--btn-secondary-hover); }
-
-    .obsidian-divider {
-      width: 100%;
-      height: 1px;
-      background-color: rgba(255, 255, 255, 0.06);
-      border: none;
-      margin: 0.1rem 0;
-    }
-
-    .vault-actions-card stheno-footer .panel-footer-row {
-      margin-top: 0.2rem;
-      padding: 0;
-    }
-
-    /* --------------------------------------------------------------------------
-       КОНТЕКСТНЕ МЕНЮ ТА МОДАЛКА
-       -------------------------------------------------------------------------- */
-    .context-menu {
-      display: none;
-      position: absolute;
-      background-color: var(--surface-3);
-      border: 1.5px solid var(--surface-border);
-      border-radius: 12px;
-      padding: 0.4rem;
-      width: 140px;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.6);
-      z-index: 100;
-      flex-direction: column;
-      gap: 0.35rem;
-    }
-
-    .context-item {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      width: 100%;
-      height: 34px;
-      padding: 0 0.65rem;
-      background-color: var(--btn-secondary-bg);
-      border: 1px solid var(--btn-dark-border);
-      border-radius: 8px;
-      color: var(--text-primary);
-      font-size: 0.85rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .context-item:hover { background-color: var(--btn-secondary-hover); }
-    .context-item.danger:hover { background-color: var(--heading-1); color: var(--btn-action-text); }
-
-    .modal-overlay {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background-color: rgba(0, 0, 0, 0.65);
-      z-index: 200;
-      align-items: center;
-      justify-content: center;
-      backdrop-filter: blur(2px);
-    }
-
-    .modal-box {
-      width: 100%;
-      max-width: 360px;
-      border: 2px solid var(--surface-border);
-      border-radius: 18px;
-      padding: 1.5rem;
-      background-color: var(--surface-3);
-      display: flex;
-      flex-direction: column;
-      gap: 1.25rem;
-      box-shadow: 0 12px 36px rgba(0,0,0,0.7);
-    }
-    .modal-title { text-align: center; font-size: 1.2rem; font-weight: 700; }
-
-    /* Таблица статистики (Лабораторная №2) */
-    .storage-modal-box {
-      max-width: 520px;
-    }
-    .storage-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.88rem;
-      text-align: left;
-    }
-    .storage-table th {
-      color: var(--text-muted);
-      font-weight: 700;
-      padding: 0.65rem 0.75rem;
-      border-bottom: 1.5px solid var(--surface-border);
-    }
-    .storage-table td {
-      color: var(--text-primary);
-      padding: 0.65rem 0.75rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    }
-    .storage-table tbody tr:hover {
-      background-color: var(--surface-2);
-    }
-
-    @media (max-width: 960px) {
-      :root { --col-w: 100%; }
-      body { overflow-y: auto; height: auto; min-height: 100dvh; }
-      .vault-app-layout { grid-template-columns: 1fr; height: auto; gap: 3rem; padding: 2rem 1rem; }
-      .vault-left-col { height: 500px; }
-      .vault-right-col { height: auto; padding-bottom: 0; gap: 2.5rem; }
-      .vault-logo-img { max-height: 200px; }
-    }
-  </style>
-
-  <!-- Единый источник конфигурации и квоты диска -->
-  <script src="js/stheno-tree-data.js"></script>
+  <script src="js/stheno-i18n.js" defer></script>
+  <script src="js/stheno-tree-data.js" defer></script>
   <script src="js/stheno-footer.js" defer></script>
   <script src="js/stheno-parallax.js" defer></script>
+  <script src="js/stheno-vaults.js" defer></script>
 </head>
-<body>
 
+<body>
   <div class="vault-app-layout">
 
-    <!-- ЛІВА КОЛОНКА: список хранилищ + нормалізований профіль -->
+    <!-- LEFT -->
     <aside class="vault-left-col">
-      <div class="vault-list-card hatched-card">
-        <div class="vault-pill" onclick="location.href='workspace.html'">
-          <span class="vault-pill-title">Vault_1</span>
-          <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Vault_1')">⋮</button>
-        </div>
+      <!-- Маркированный список волтів (тег <ul>) -->
+      <ul class="vault-list-card hatched-card">
+        <li class="vault-item">
+          <a href="workspace.html" class="vault-link">Vault_1</a>
+          <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Vault_1')" aria-label="Vault options">⋮</button>
+        </li>
 
-        <div class="vault-pill" onclick="location.href='workspace.html'">
-          <span class="vault-pill-title">"Aeritheya"</span>
-          <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Aeritheya')">⋮</button>
-        </div>
+        <li class="vault-item">
+          <a href="workspace.html" class="vault-link">"Aeritheya"</a>
+          <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Aeritheya')" aria-label="Vault options">⋮</button>
+        </li>
 
-        <div class="vault-pill" onclick="location.href='workspace.html'">
-          <span class="vault-pill-title">Test Project</span>
-          <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Test Project')">⋮</button>
-        </div>
-      </div>
+        <li class="vault-item">
+          <a href="workspace.html" class="vault-link">Test Project</a>
+          <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Test Project')" aria-label="Vault options">⋮</button>
+        </li>
+      </ul>
 
-      <!-- Нормалізована плашка профілю -->
+      <!-- Profile -->
       <footer class="vault-profile-card hatched-card">
         <div class="profile-left-actions">
           <a href="index.html" class="profile-circle-btn btn-circle-logout" title="Log out" data-i18n-title="nav.logout">
@@ -491,7 +61,7 @@
           </a>
         </div>
 
-        <!-- Структурированный индикатор диска (клик открывает таблицу статистики) -->
+        <!-- Disk -->
         <div class="vault-disk-status" id="vault-disk-status" onclick="openStorageModal()" title="View storage breakdown" data-i18n-title="storage.disk_tooltip" role="button" tabindex="0">
           <span class="disk-label">DISK :</span>
           <span class="disk-value" id="disk-used">330</span><span class="disk-unit">MB</span>
@@ -502,82 +72,74 @@
       </footer>
     </aside>
 
-    <!-- ПРАВА ЧАСТИНА: логотип та картка створення в стилі Obsidian -->
+    <!-- RIGHT -->
     <main class="vault-right-col">
-      <!-- Тільки чистий логотип змії -->
-      <div class="brand-section vault-logo-box" style="margin-bottom: 0;">
-        <img src="logo.jpg" alt="Stheno" class="brand-logo-img vault-logo-img">
-      </div>
+      <!-- Logo -->
+      <div class="brand-section vault-logo-box" style="margin-bottom: 0;"> <img src="logo.jpg" alt="Stheno" class="brand-logo-img vault-logo-img"> </div>
 
-      <!-- Картка створення в стилі Obsidian (чистий фон) -->
+      <!-- Card -->
       <div class="vault-actions-card">
-        <!-- Рядок 1: Create new vault -->
+        <!-- create -->
         <div class="obsidian-row">
           <div class="obsidian-text-group">
-            <span class="obsidian-title">Create new vault</span>
-            <span class="obsidian-desc">Create a new Stheno vault inside a local folder.</span>
+            <span class="obsidian-title" data-i18n="vaults.create_title">Create new vault</span>
+            <span class="obsidian-desc" data-i18n="vaults.create_desc">Create a new Stheno vault inside a local folder.</span>
           </div>
-          <button type="button" class="obsidian-btn btn-create-pink" onclick="location.href='workspace.html'">Create</button>
+          <button type="button" class="obsidian-btn btn-create-pink" onclick="location.href='workspace.html'" data-i18n="vaults.create_btn">Create</button>
         </div>
 
         <hr class="obsidian-divider">
 
-        <!-- Рядок 2: Open folder as vault -->
+        <!-- open -->
         <div class="obsidian-row">
           <div class="obsidian-text-group">
-            <span class="obsidian-title">Open folder as vault</span>
-            <span class="obsidian-desc">Choose an existing folder containing Markdown files.</span>
+            <span class="obsidian-title" data-i18n="vaults.open_title">Open folder as vault</span>
+            <span class="obsidian-desc" data-i18n="vaults.open_desc">Choose an existing folder containing Markdown files.</span>
           </div>
-          <button type="button" class="obsidian-btn btn-open-grey">Open</button>
+          <button type="button" class="obsidian-btn btn-open-grey" data-i18n="vaults.open_btn">Open</button>
         </div>
 
         <hr class="obsidian-divider">
 
-        <!-- Рядок 3: Селектор мови та знак ? -->
         <stheno-footer></stheno-footer>
       </div>
     </main>
-
   </div>
 
-  <!-- КОНТЕКСТНЕ МЕНЮ ТА МОДАЛКА -->
-  <div id="vault-context-menu" class="context-menu">
+  <!-- CONTEXT MENU -->
+  <div id="vault-context-menu" class="context-menu" role="menu">
     <button type="button" class="context-item">
       <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m15 5 3 3"/></svg>
-      <span>rename</span>
+      <span data-i18n="ctx.rename">rename</span>
     </button>
     <button type="button" class="context-item">
-      <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true">
-        <path d="M12 3v13"/>
-        <polyline points="7 11 12 16 17 11"/>
-        <line x1="5" y1="20" x2="19" y2="20"/>
-      </svg>
-      <span>export</span>
+      <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M12 3v13"/><polyline points="7 11 12 16 17 11"/><line x1="5" y1="20" x2="19" y2="20"/></svg>
+      <span data-i18n="nav.export">export</span>
     </button>
     <button type="button" class="context-item danger" onclick="triggerDeleteModal()">
       <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
-      <span>delete</span>
+      <span data-i18n="ctx.delete">delete</span>
     </button>
   </div>
 
-  <div id="delete-modal-overlay" class="modal-overlay">
+  <!-- DELETE -->
+  <div id="delete-modal-overlay" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-box">
-      <h2 class="modal-title">Are you sure?</h2>
+      <h2 class="modal-title" data-i18n="modal.sure">Are you sure?</h2>
       <div class="actions-row">
-        <button type="button" class="stheno-btn stheno-btn-secondary" onclick="closeDeleteModal()">Back</button>
+        <button type="button" class="stheno-btn stheno-btn-secondary" onclick="closeDeleteModal()" data-i18n="common.back">Back</button>
         <button type="button" class="stheno-btn stheno-btn-primary btn-with-icon" onclick="confirmDelete()">
           <svg viewBox="0 0 24 24" class="btn-icon" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
-          <span>delete</span>
+          <span data-i18n="common.delete">delete</span>
         </button>
       </div>
     </div>
   </div>
 
-  <!-- МОДАЛЬНОЕ ОКНО ДЕТАЛИЗАЦИИ ДИСКА (Требование Лабы №2: таблица <table>) -->
-  <div id="storage-modal-overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="storage-modal-title">
+  <!-- DISK TABLE -->
+  <div id="storage-modal-overlay" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-box storage-modal-box">
-      <h2 class="modal-title" id="storage-modal-title" data-i18n="storage.title">Storage Breakdown</h2>
-
+      <h2 class="modal-title" data-i18n="storage.title">Storage Breakdown</h2>
       <table class="storage-table">
         <thead>
           <tr>
@@ -588,70 +150,15 @@
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td>Vault_1</td>
-            <td>14</td>
-            <td>120 MB</td>
-            <td>Oct 12, 2026</td>
-          </tr>
-          <tr>
-            <td>"Aeritheya"</td>
-            <td>28</td>
-            <td>185 MB</td>
-            <td>Oct 13, 2026</td>
-          </tr>
-          <tr>
-            <td>Test Project</td>
-            <td>4</td>
-            <td>25 MB</td>
-            <td>Sep 28, 2026</td>
-          </tr>
+          <tr><td>Vault_1</td><td>14</td><td>120 MB</td><td>Oct 12, 2026</td></tr>
+          <tr><td>"Aeritheya"</td><td>28</td><td>185 MB</td><td>Oct 13, 2026</td></tr>
+          <tr><td>Test Project</td><td>4</td><td>25 MB</td><td>Sep 28, 2026</td></tr>
         </tbody>
       </table>
-
       <div class="actions-row" style="grid-template-columns: 1fr;">
-        <button type="button" class="stheno-btn stheno-btn-secondary" onclick="closeStorageModal()" data-i18n="storage.close">Close</button>
+        <button type="button" class="stheno-btn stheno-btn-secondary" onclick="closeStorageModal()" data-i18n="common.close">Close</button>
       </div>
     </div>
   </div>
-
-  <script>
-    const contextMenu = document.getElementById('vault-context-menu');
-    const deleteModal = document.getElementById('delete-modal-overlay');
-
-    function openContextMenu(e, vaultName) {
-      e.stopPropagation();
-      contextMenu.style.display = 'flex';
-      contextMenu.style.left = e.pageX + 15 + 'px';
-      contextMenu.style.top = e.pageY - 10 + 'px';
-    }
-
-    document.addEventListener('click', () => { contextMenu.style.display = 'none'; });
-    function triggerDeleteModal() { contextMenu.style.display = 'none'; deleteModal.style.display = 'flex'; }
-    function closeDeleteModal() { deleteModal.style.display = 'none'; }
-    function confirmDelete() { alert('Vault deleted'); closeDeleteModal(); }
-
-    const storageModal = document.getElementById('storage-modal-overlay');
-    function openStorageModal() { if (storageModal) storageModal.style.display = 'flex'; }
-    function closeStorageModal() { if (storageModal) storageModal.style.display = 'none'; }
-
-    // Автоматическая синхронизация статуса диска из STHENO_CONFIG
-    document.addEventListener('DOMContentLoaded', () => {
-      const cfg = window.STHENO_CONFIG?.diskQuota;
-      if (!cfg) return;
-
-      const usedEl = document.getElementById('disk-used');
-      const totalEl = document.getElementById('disk-total');
-      const percentEl = document.getElementById('disk-percent');
-
-      const percent = Math.min(100, Math.round((cfg.usedMB / cfg.totalMB) * 100));
-      const totalVal = cfg.totalMB >= 1024 ? (cfg.totalMB / 1024).toFixed(0) : cfg.totalMB;
-
-      if (usedEl) usedEl.textContent = cfg.usedMB;
-      if (totalEl) totalEl.textContent = totalVal;
-      if (percentEl) percentEl.textContent = `(${percent}%)`;
-    });
-  </script>
-
 </body>
 </html>

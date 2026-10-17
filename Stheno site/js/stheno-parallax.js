@@ -1,9 +1,11 @@
-/** STHENO LOGO PARALLAX */
+// ==========================================
+// STHENO LOGO PARALLAX
+// ==========================================
 (() => {
   const logo = document.querySelector('.brand-logo-img');
   if (!logo) return;
 
-  const MAX_SHIFT = 9; // Амплітуда зміщення (у пікселях)
+  const MAX_SHIFT = 9; // Maximum shift amplitude in pixels
   let mouseX = 0, mouseY = 0;
   let isMoving = false;
 
@@ -15,6 +17,7 @@
     isMoving = false;
   };
 
+  /** Track mouse movement and throttle updates using requestAnimationFrame */
   window.addEventListener('mousemove', (e) => {
     mouseX = e.clientX;
     mouseY = e.clientY;
@@ -22,11 +25,12 @@
     if (!isMoving) { isMoving = true; requestAnimationFrame(update); }
   }, { passive: true });
 
-  // Плавне повернення до центру
+  /** Плавне повернення до центру */
   document.addEventListener('mouseleave', () => {
     logo.style.transition = 'transform 0.4s ease-out';
     logo.style.transform = 'translate3d(0, 0, 0)';
   });
 
+  /** Remove transition on mouse enter for instant tracking response */
   document.addEventListener('mouseenter', () => { logo.style.transition = 'none'; });
 })();

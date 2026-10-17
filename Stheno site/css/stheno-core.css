@@ -196,6 +196,19 @@ body {
 /* ==========================================================================
    4. ШТРИХОВАНА ПАНЕЛЬ КАРТКИ
    ========================================================================== */
+.hatched-card {
+  border: 2px solid var(--surface-border);
+  background-color: var(--surface-3);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.025),
+    rgba(255, 255, 255, 0.025) 3px,
+    transparent 3px,
+    transparent 9px
+  );
+  box-sizing: border-box;
+}
+
 .action-panel {
   width: 100%;
   border: 2px solid var(--surface-border);

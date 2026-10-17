@@ -1,5 +1,8 @@
-/** STHENO FOOTER COMPONENT */
+// ==========================================
+// STHENO FOOTER COMPONENT
+// ==========================================
 class SthenoFooter extends HTMLElement {
+  /** Renders the component HTML and initializes event listeners */
   connectedCallback() {
     const langs = window.getAvailableLanguages?.() || [];
     const savedCode = localStorage.getItem('stheno_lang') || 'en';
@@ -29,6 +32,7 @@ class SthenoFooter extends HTMLElement {
     this.initEvents();
   }
 
+  /** Binds all interactive events for the footer and language dropdown */
   initEvents() {
     const trigger = this.querySelector('.lang-trigger-btn');
     const menu = this.querySelector('.lang-dropdown-menu');
@@ -36,6 +40,7 @@ class SthenoFooter extends HTMLElement {
     const label = this.querySelector('.lang-label-text');
     const items = this.querySelectorAll('.lang-item');
 
+    /** Toggles the dropdown menu open or closed state */
     const setOpen = (isOpen) => {
       [trigger, menu, backdrop].forEach(el => el.classList.toggle('active', isOpen));
       trigger.setAttribute('aria-expanded', String(isOpen));
@@ -45,9 +50,7 @@ class SthenoFooter extends HTMLElement {
       e.stopPropagation();
       setOpen(!menu.classList.contains('active'));
     });
-
     backdrop.addEventListener('click', () => setOpen(false));
-
     items.forEach(item => {
       item.addEventListener('click', () => {
         const code = item.getAttribute('data-code');
@@ -57,6 +60,7 @@ class SthenoFooter extends HTMLElement {
       });
     });
 
+    /** Updates UI when got language changes signal */
     document.addEventListener('stheno:lang-changed', (e) => {
       if (!e.detail) return;
       label.textContent = e.detail.name;
@@ -65,4 +69,4 @@ class SthenoFooter extends HTMLElement {
   }
 }
 
-customElements.define('stheno-footer', SthenoFooter);
+customElements.define('stheno-footer', SthenoFooter); // Custom tag registration

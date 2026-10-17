@@ -1,4 +1,6 @@
-/** STHENO I18N ENGINE — ЄДИНА ТОЧКА ВХОДА ЛОКАЛІЗАЦІЇ */
+// ==========================================
+// STHENO I18N ENGINE — ЄДИНА ТОЧКА ВХОДА ЛОКАЛІЗАЦІЇ
+// ==========================================
 (() => {
   const STHENO_LANGUAGES = {
     en: {
@@ -204,13 +206,14 @@
     }
   };
 
+  /** Returns an array of all active languages available in the app */
   window.getAvailableLanguages = () => {
     return Object.entries(STHENO_LANGUAGES)
       .filter(([_, lang]) => lang.enabled)
       .map(([code, lang]) => ({ code, name: lang.name }));
   };
 
-  /** Застосовує мову до всіх елементів з атрибутами data-i18n */
+  /** Applies the specified language to all elements with data-i18n attributes and saves it to localStorage */
   window.setAppLanguage = (langCode) => {
     const activeEntry = STHENO_LANGUAGES[langCode] || STHENO_LANGUAGES.en;
     const currentCode = STHENO_LANGUAGES[langCode] && STHENO_LANGUAGES[langCode].enabled ? langCode : 'en';
@@ -218,35 +221,35 @@
 
     try { localStorage.setItem('stheno_lang', currentCode); } catch (_) {}
 
-    // 1. Текстовий зміст
+    // 1. Text content
     document.querySelectorAll('[data-i18n]').forEach(el => {
       const key = el.getAttribute('data-i18n');
       if (dict[key]) el.textContent = dict[key];
     });
 
-    // 2. Плейсхолдери
+    // 2. Placeholders
     document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
       const key = el.getAttribute('data-i18n-placeholder');
       if (dict[key]) el.setAttribute('placeholder', dict[key]);
     });
 
-    // 3. Доступність ARIA
+    // 3. ARIA Acces
     document.querySelectorAll('[data-i18n-aria]').forEach(el => {
       const key = el.getAttribute('data-i18n-aria');
       if (dict[key]) el.setAttribute('aria-label', dict[key]);
     });
 
-    // 4. Підказки title
+    // 4. Title tooltip
     document.querySelectorAll('[data-i18n-title]').forEach(el => {
       const key = el.getAttribute('data-i18n-title');
       if (dict[key]) el.setAttribute('title', dict[key]);
     });
 
-    // Сповіщення підписок (нпр. футер) о зміні мови
+    /** Dispatches an event to notify subscribers (e. footer) about the language change */
     document.dispatchEvent(new CustomEvent('stheno:lang-changed', { detail: { code: currentCode, name: activeEntry.name }}));
   };
 
-  /** Автозапуск при завантаженні документа */
+  /** Initializes and applies the saved or default language when the DOM is fully loaded */
   document.addEventListener('DOMContentLoaded', () => {
     const saved = localStorage.getItem('stheno_lang') || 'en';
     window.setAppLanguage(saved);
