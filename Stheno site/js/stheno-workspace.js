@@ -12,22 +12,34 @@
     stheno:   { activeChatId: 'new' }
   };
 
-  const WORKSPACE_MODES = {
-    chapters: {
-      label: 'new',
-      accentColor: 'var(--heading-3)',
-      accentBg: 'var(--callout-orange-bg)'
-    },
-    lore: {
-      label: 'lore',
-      accentColor: 'var(--heading-5)',
-      accentBg: 'var(--callout-blue-bg)'
-    },
-    stheno: {
-      label: 'stheno',
-      accentColor: 'var(--heading-1)',
-      accentBg: 'var(--callout-red-bg)'
-    }
+  let currentActiveModeKey = 'new';
+  let currentActiveTargetFolder = 'chapters'; // Текущая открытая папка дерева (chapters, lore, stheno)
+
+  /**
+   * Динамическое получение визуальных свойств режима из YAML-манифеста.
+   * Если режим не найден — используется нейтральный fallback.
+   */
+  const getModeVisuals = (modeKey) => {
+    const cfg = window.STHENO_CONFIG || {};
+    const modes = cfg.modes || {};
+    const fallback = cfg.default_ui || {
+      accent_color: 'var(--accent-1)',
+      accent_bg: 'var(--accent-1-soft)'
+    };
+
+    const entry = modes[modeKey] || {};
+    const ui = entry.ui || {};
+    // Целевая папка берется из настроек пайплайна (target_folder)
+    const targetFolder = entry.settings?.target_folder || (modeKey === 'stheno' ? 'stheno' : 'chapters');
+
+    return {
+      key: modeKey,
+      label: ui.label || modeKey,
+      targetFolder: targetFolder,
+      accentColor: ui.accent_color || fallback.accent_color,
+      accentBg: ui.accent_bg || fallback.accent_bg,
+      availableIn: Array.isArray(ui.available_in) ? ui.available_in : null
+    };
   };
 
   /**
@@ -183,14 +195,15 @@
     const cfg = window.STHENO_CONFIG;
     if (!cfg || !cfg.input_schema) return;
 
-    // 1. Компактный селектор модели в верхней карточке
+    // 1. Компактный селектор модели: рендерится всегда, даже если в схеме модель пустая ""
     const modelContainer = document.getElementById('model-selector-container');
-    if (modelContainer && cfg.models && cfg.input_schema.model) {
+    if (modelContainer && cfg.models) {
+      const activeModel = cfg.input_schema?.model || '—';
       modelContainer.innerHTML = buildDropdownHtml(
         'dropdown-model',
         'Model',
         cfg.models,
-        cfg.input_schema.model
+        activeModel
       );
     }
 
@@ -201,7 +214,7 @@
     let html = '';
     const schema = cfg.input_schema;
 
-    // Маппинг ключей схемы к справочникам и отображаемым названиям
+    // Маппинг ключей схемы: извлекаем ключи из словарей (languages, styles, tones) или берем готовые списки (views)
     const schemaMap = {
       lang: {
         label: 'Language',
@@ -217,21 +230,32 @@
       },
       tone: {
         label: 'Tone',
-        getItems: () => cfg.tones
+        getItems: () => typeof cfg.tones === 'object' && !Array.isArray(cfg.tones)
+          ? Object.keys(cfg.tones)
+          : (cfg.tones || [])
       },
       view: {
         label: 'View',
-        getItems: () => cfg.views
+        getItems: () => typeof cfg.views === 'object' && !Array.isArray(cfg.views)
+          ? Object.keys(cfg.views)
+          : (cfg.views || [])
       }
     };
 
-    // Проходим строго по полям, объявленным в input_schema
+    // Проходим по полям схемы: строим селекторы только для тех, у кого есть зарегистрированный справочник в schemaMap
     Object.keys(schema).forEach(key => {
-      if (key === 'model') return; // Модель уже отрендерена в своей секции
+      if (key === 'model') return; // Модель вынесена в верхнюю карточку
       const meta = schemaMap[key];
-      if (meta && meta.getItems()) {
+      if (meta && typeof meta.getItems === 'function') {
         const items = meta.getItems();
-        const activeVal = schema[key];
+        if (!items || !items.length) return;
+
+        // Если в Python-схеме значение 'auto' или пустое — берем первый доступный вариант
+        let activeVal = schema[key];
+        if (!activeVal || activeVal === 'auto' || !items.includes(activeVal)) {
+          activeVal = items[0];
+        }
+
         html += buildDropdownHtml(`dropdown-${key}`, meta.label, items, activeVal);
       }
     });
@@ -304,26 +328,62 @@
     syncViewportState(mode);
   };
 
+  /**
+   * Динамический рендеринг меню режимов с привязкой к активному дереву файлов (Target Folder).
+   */
+  const renderModeMenu = () => {
+    const menu = document.getElementById('mode-menu-up');
+    const modes = window.STHENO_CONFIG?.modes;
+    if (!menu || !modes) return;
+
+    const currentFolder = currentActiveTargetFolder;
+    const currentKey = currentActiveModeKey;
+
+    menu.innerHTML = Object.entries(modes).map(([key, _]) => {
+      const visuals = getModeVisuals(key);
+
+      // Контекстная фильтрация: режим виден, если его available_in содержит текущую открытую папку дерева
+      if (visuals.availableIn) {
+        const isAllowed = visuals.availableIn.includes(currentFolder);
+        if (!isAllowed) return '';
+      }
+
+      const isActive = currentKey === key;
+      const activeStyle = isActive
+        ? `style="background-color: ${visuals.accentBg} !important; color: ${visuals.accentColor} !important; border-color: ${visuals.accentColor} !important;"`
+        : '';
+
+      return `
+        <button type="button"
+                class="ws-mode-menu-item ${isActive ? 'is-active' : ''}"
+                data-mode-key="${key}"
+                ${activeStyle}
+                onclick="window.setPromptMode('${key}')">
+          ${visuals.label}
+        </button>
+      `;
+    }).filter(Boolean).join('');
+  };
+
   window.setPromptMode = (modeKey) => {
-    const mode = WORKSPACE_MODES[modeKey];
-    if (!mode) return;
+    currentActiveModeKey = modeKey;
+    const visuals = getModeVisuals(modeKey);
+    const targetFolder = visuals.targetFolder; // chapters, lore или stheno
+    currentActiveTargetFolder = targetFolder;
 
     const layout = document.getElementById('workspace-layout');
     const bar = document.getElementById('ws-prompt-bar');
     const label = document.getElementById('mode-pill-label');
     const wrap = document.getElementById('mode-selector-wrap');
 
-    if (layout) layout.setAttribute('data-mode', modeKey);
-    if (label) label.textContent = mode.label;
+    // Переключаем видимость дерева в левой колонке под целевую папку режима
+    if (layout) layout.setAttribute('data-mode', targetFolder);
+    if (label) label.textContent = visuals.label;
 
     if (bar) {
-      bar.style.setProperty('--bar-accent', mode.accentColor);
-      bar.style.setProperty('--bar-accent-bg', mode.accentBg);
+      bar.style.setProperty('--bar-accent', visuals.accentColor);
+      bar.style.setProperty('--bar-accent-bg', visuals.accentBg);
     }
-
-    document.querySelectorAll('.ws-mode-menu-item').forEach(item => {
-      item.classList.toggle('is-active', item.getAttribute('data-mode-item') === modeKey);
-    });
 
     if (wrap) {
       wrap.classList.remove('is-open');
@@ -331,17 +391,20 @@
       if (btn) btn.setAttribute('aria-expanded', 'false');
     }
 
-    // Восстанавливаем подсветку сохраненного фокуса в дереве
-    if (modeKey === 'chapters' || modeKey === 'lore') {
-      const savedFileId = MODE_STATE_STORE[modeKey].activeFileId;
+    // Перерисовываем меню, чтобы скрыть или открыть зависимые режимы (available_in)
+    renderModeMenu();
+
+    // Восстанавливаем подсветку сохраненного фокуса в дереве выбранной папки
+    if (targetFolder === 'chapters' || targetFolder === 'lore') {
+      const savedFileId = MODE_STATE_STORE[targetFolder]?.activeFileId;
       document.querySelectorAll('.ws-file-pill').forEach(el => {
         el.classList.remove('is-canon-active', 'is-lore-active');
       });
       if (savedFileId) {
         const target = document.getElementById(`file-${savedFileId}`);
-        if (target) target.classList.add(modeKey === 'chapters' ? 'is-canon-active' : 'is-lore-active');
+        if (target) target.classList.add(targetFolder === 'chapters' ? 'is-canon-active' : 'is-lore-active');
       }
-    } else if (modeKey === 'stheno') {
+    } else if (targetFolder === 'stheno') {
       const activeChat = MODE_STATE_STORE.stheno.activeChatId;
       const newBtn = document.getElementById('stheno-new-btn');
       document.querySelectorAll('.ws-chat-item-btn').forEach(btn => btn.classList.remove('is-active'));
@@ -354,8 +417,8 @@
       }
     }
 
-    // Восстанавливаем сохраненное состояние центра
-    syncViewportState(modeKey);
+    // Синхронизируем состояние вьюпорта по целевой папке
+    syncViewportState(targetFolder);
   };
 
   window.activateNewChat = () => {
@@ -495,5 +558,13 @@
     // Файл закрывается только осознанным кликом по карте логотипа в левой колонке.
   });
 
-  document.addEventListener('DOMContentLoaded', renderAllTrees);
+  const initializeWorkspace = async () => {
+    if (typeof window.loadAppConfig === 'function') {
+      await window.loadAppConfig();
+    }
+    renderModeMenu();
+    renderAllTrees();
+  };
+
+  document.addEventListener('DOMContentLoaded', initializeWorkspace);
 })();

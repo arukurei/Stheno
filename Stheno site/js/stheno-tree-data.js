@@ -4,77 +4,16 @@
  * Управляет дисковой квотой, опциями генерации и файловым деревом.
  * В Лабе №4 этот объект будет наполняться ответом с сервера через fetch('/api/config').
  */
-window.STHENO_CONFIG = {
-  // 1. КВОТА ДИСКА АККАУНТА (Меняй цифры здесь — интерфейс обновится сам)
-  diskQuota: {
-    usedMB: 330,
-    totalMB: 1024 // 1024 MB = 1 GB
-  },
+window.STHENO_CONFIG = window.STHENO_CONFIG || {};
 
-  // РЕЖИМЫ И ПРАВИЛА БЛОКИРОВКИ (Из YAML-манифеста modes)
-  // lock_type: "file"   -> ввод ждет открытый файл
-  // lock_type: "folder" / "chat" -> ввод активен всегда, создаёт сущность в папке/чате
-  modes: {
-    chapters: {
-      yamlKey: "new",
-      settings: {
-        new_if_empty: true,
-        target_folder: "chapters",
-        lock_type: "file"
-      }
-    },
-    lore: {
-      yamlKey: "lore",
-      settings: {
-        new_if_empty: true,
-        target_folder: "lore",
-        lock_type: "folder"
-      }
-    },
-    stheno: {
-      yamlKey: "stheno",
-      settings: {
-        new_if_empty: true,
-        target_folder: "stheno",
-        lock_type: "chat"
-      }
-    }
-  },
+// Динамическое состояние аккаунта и квота (в будущем приходит из БД / профиля пользователя)
+window.STHENO_CONFIG.diskQuota = {
+  usedMB: 330,
+  totalMB: 1024 // 1024 MB = 1 GB
+};
 
-  // 2. РЕЕСТР ОПЦИЙ И СЛОВАРЕЙ (Синхронизировано с YAML-конфигом)
-  models: [
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
-    "gemini-2.0-flash-exp"
-  ],
-
-  languages: {
-    ru: "ru.md",
-    en: "en.md"
-  },
-
-  styles: {
-    default: "default.md",
-    academic: "academic.md",
-    creative: "creative.md"
-  },
-
-  tones: ["default", "neutral", "dramatic", "satirical", "dark"],
-  views: ["default", "first-person", "third-person", "omniscient"],
-
-  // СХЕМА АКТИВНЫХ ВХОДНЫХ ПАРАМЕТРОВ (input_schema из YAML)
-  // Управляющий список: если поле есть здесь — селектор появится в UI.
-  // Если убрать поле отсюда — селектор исчезнет из интерфейса автоматически.
-  input_schema: {
-    model: "gemini-1.5-flash",
-    lang: "en",
-    style: "default",
-    tone: "default",
-    view: "default"
-  },
-
-  // 3. ФАЙЛОВЫЕ ДЕРЕВЬЯ И СЕССИИ (При старте все файлы без активного фокуса)
-  treeData: {
+// 3. ФАЙЛОВЫЕ ДЕРЕВЬЯ И СЕССИИ (При старте все файлы без активного фокуса)
+window.STHENO_CONFIG.treeData = {
     chapters: [
       {
         id: "chapters-root",
@@ -122,7 +61,6 @@ window.STHENO_CONFIG = {
       { id: "chat-1", type: "chat", title: "03.10.2026", isActive: false },
       { id: "chat-2", type: "chat", title: '"Remember this"', isActive: false }
     ]
-  }
 };
 
 // Для обратной совместимости, пока старый код ссылается на STHENO_TREE_DATA

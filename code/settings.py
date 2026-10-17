@@ -2,7 +2,7 @@ from pathlib import Path
 
 DEFAULT_VAULT_PATH = r"/home/alkrei/Документы/Обсидиан/Stheno"
 DEFAULT_TEMPERATURE = 1.0
-FALLBACK_MODEL = "gemini-2.5-flash"
+FALLBACK_MODEL = ""
 
 TTL_STATUS_BLOCK = 10.0 # Время жизни служебных системных плашек (/setup, /key, /save) в секундах
 
