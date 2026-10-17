@@ -4,68 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Stheno — Delete Account</title>
+
   <link rel="stylesheet" href="css/stheno-core.css">
-  <link rel="stylesheet" href="css/stheno-bg.css">
+
+  <script src="js/stheno-i18n.js" defer></script>
   <script src="js/stheno-shimmer.js" defer></script>
-
-  <style>
-    /* Розширюємо модальне вікно до 490px, щоб текст підказки вільно поміщався в 2 рядки без ламання слів */
-    .danger-modal {
-      max-width: 490px;
-    }
-
-    /* Нумерованный список предупреждений (Лабораторная №2) */
-    .danger-rules-list {
-      margin: 2.0rem 0 2.0rem 1.4rem;
-      padding: 0;
-      color: var(--text-muted);
-      font-size: 0.88rem;
-      line-height: 1.5;
-    }
-    .danger-rules-list li {
-      margin-bottom: 0.35rem;
-    }
-    .danger-rules-list li::marker {
-      color: var(--heading-1);
-      font-weight: 700;
-    }
-
-    .modal-subtitle {
-      text-align: center;
-      color: var(--text-muted);
-      font-size: 0.95rem;
-      line-height: 1.45;
-      margin-top: -0.4rem;
-      margin-bottom: 1.4rem; /* Збільшено відстань від підказки до поля введення */
-      width: 100%;
-      white-space: nowrap;   /* Текст не ламається випадково, поміщається на всю ширину */
-    }
-
-    /* Інпут небезпечного введення */
-    .stheno-input-danger {
-      border-color: var(--heading-1) !important;
-      background-color: var(--callout-red-bg) !important;
-      color: var(--text-primary) !important;
-    }
-
-    .stheno-input-danger:focus {
-      background-color: color-mix(in srgb, var(--heading-1) 25%, var(--callout-red-bg)) !important;
-      box-shadow: 0 0 0 1px var(--heading-1) !important;
-    }
-  </style>
 </head>
+
 <body>
-
   <div class="auth-wrapper danger-modal">
-    <!-- Картка підтвердження видалення (Скетч 2) -->
-    <main class="action-panel" role="alertdialog" aria-labelledby="delete-title" style="margin-bottom: 0;">
-      <h1 class="form-title" id="delete-title">Delete Account</h1>
+    <main class="action-panel" role="alertdialog" aria-labelledby="delete-title">
+      <h1 class="form-title" id="delete-title" data-i18n="account.delete_title">Delete Account</h1>
 
-      <p class="modal-subtitle" data-i18n="account.delete_hint">
-        Type "delete" to confirm account deletion
-      </p>
+      <p class="modal-subtitle" data-i18n="account.delete_hint"> Type "delete" to confirm account deletion </p>
 
-      <!-- Нумерованный список правил (Лабораторная №2: тег <ol>) -->
+      <!-- RULES (<ol>) -->
       <ol class="danger-rules-list">
         <li data-i18n="account.rule_1">All chapters, lore files, and chat history will be permanently wiped.</li>
         <li data-i18n="account.rule_2">Access to all local vaults and custom configurations will be revoked.</li>
@@ -73,31 +26,28 @@
       </ol>
 
       <form class="auth-form" action="/api/account/delete" method="POST">
-        <div class="field-group">
-          <input
-            type="text"
-            name="confirm_delete"
-            class="stheno-input stheno-input-danger"
-            placeholder='Type "delete"'
-            required
-            autocomplete="off"
-            pattern="delete"
-            title='You must type "delete" to proceed'
-            data-i18n-placeholder="account.delete_placeholder"
-            data-i18n-title="account.delete_title"
-          >
-        </div>
+        <input
+          type="text"
+          name="confirm_delete"
+          class="stheno-input stheno-input-danger"
+          placeholder='Type "delete"'
+          required
+          autocomplete="off"
+          pattern="delete"
+          data-i18n-placeholder="account.delete_placeholder"
+          data-i18n-title="account.delete_title"
+          data-i18n-aria="account.delete_title"
+          aria-label="Confirm deletion"
+        >
 
-        <!-- Полосочка-розділювач як у формах авторизації зі скетчу -->
         <hr class="form-divider">
 
         <div class="actions-row">
-          <a href="settings.html" class="stheno-btn stheno-btn-secondary">Back</a>
-          <button type="submit" class="stheno-btn stheno-btn-secondary">Confirm</button>
+          <a href="settings.html" class="stheno-btn stheno-btn-secondary" data-i18n="common.back">Back</a>
+          <button type="submit" class="stheno-btn stheno-btn-primary" data-i18n="account.confirm">Confirm</button>
         </div>
       </form>
     </main>
   </div>
-
 </body>
 </html>

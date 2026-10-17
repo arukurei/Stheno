@@ -4,42 +4,49 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Stheno — Settings</title>
+
   <link rel="stylesheet" href="css/stheno-core.css">
-  <link rel="stylesheet" href="css/stheno-bg.css">
-  <!-- Единый конфигуратор данных и опций -->
-  <script src="js/stheno-tree-data.js"></script>
+
+  <script src="js/stheno-i18n.js" defer></script>
+  <script src="js/stheno-tree-data.js" defer></script>
   <script src="js/stheno-footer.js" defer></script>
   <script src="js/stheno-shimmer.js" defer></script>
 </head>
+
 <body>
-
   <div class="auth-wrapper">
-    <!-- Картка налаштувань (Скетч 1) -->
     <main class="action-panel" role="main" aria-label="Settings Panel">
-      <h1 class="form-title">Settings</h1>
+      <h1 class="form-title" data-i18n="settings.title">Settings</h1>
 
-      <form class="auth-form" action="/api/settings" method="POST" onsubmit="event.preventDefault();">
-        <!-- 3 кнопки зміни параметрів облікового запису -->
-        <a href="#change-password" class="stheno-btn stheno-btn-secondary">change password</a>
-        <a href="#change-email" class="stheno-btn stheno-btn-secondary">change email</a>
-        <a href="#change-username" class="stheno-btn stheno-btn-secondary">change username</a>
+      <form class="auth-form" action="/api/settings" method="POST">
+        <a href="#change-password" class="stheno-btn stheno-btn-secondary" data-i18n="settings.change_password">change password</a>
+        <a href="#change-email" class="stheno-btn stheno-btn-secondary" data-i18n="settings.change_email">change email</a>
+        <a href="#change-username" class="stheno-btn stheno-btn-secondary" data-i18n="settings.change_username">change username</a>
 
-        <!-- Акцентна небезпечна кнопка переходу до видалення -->
-        <a href="delete-account.html" class="stheno-btn stheno-btn-primary" style="margin-top: 0.35rem;">Delete Account</a>
+        <a href="delete-account.html" class="stheno-btn stheno-btn-primary" data-i18n="settings.delete_account">Delete Account</a>
 
         <hr class="form-divider">
 
-        <!-- Нижня дія: Назад та Зберегти -->
         <div class="actions-row">
-          <a href="vaults.html" class="stheno-btn stheno-btn-secondary">Back</a>
-          <button type="submit" class="stheno-btn stheno-btn-secondary">Save</button>
+          <a href="vaults.html" id="back-link" class="stheno-btn stheno-btn-secondary" data-i18n="common.back">Back</a>
+          <button type="submit" class="stheno-btn stheno-btn-secondary" data-i18n="common.save">Save</button>
         </div>
       </form>
     </main>
 
-    <!-- Нижній селектор мови та кнопка допомоги -->
     <stheno-footer></stheno-footer>
   </div>
 
+  <script>
+    // Динамічний роутинг кнопки Back через читання GET-параметрів
+    document.addEventListener('DOMContentLoaded', () => {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get('from');
+      const backLink = document.getElementById('back-link');
+
+      // Захист (Validation): дозволяємо повертатись тільки на перевірені сторінки
+      if (fromUrl === 'workspace.html' || fromUrl === 'vaults.html') { backLink.href = fromUrl; }
+    });
+  </script>
 </body>
 </html>

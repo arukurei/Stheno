@@ -1,3 +1,4 @@
+/** !!! СДЕЛАТЬ С ВОРКСПЕЙСОМ !!! */
 /* ==========================================================================
    1. ПІДКЛЮЧЕННЯ ШРИФТУ LIBRON ТА ЗМІННІ
    ========================================================================== */
@@ -608,4 +609,49 @@ stheno-footer {
 }
 .dropdown-backdrop.active {
   display: block;
+}
+
+/* ==========================================================================
+   9. СТИЛИ ЭКРАНА УДАЛЕНИЯ АККАУНТА (DANGER ZONE)
+   ========================================================================== */
+.danger-modal {
+  max-width: 490px;
+}
+
+.modal-subtitle {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  line-height: 1.45;
+  margin-top: -0.4rem;
+  margin-bottom: 1.4rem;
+  width: 100%;
+  white-space: nowrap;
+}
+
+/* Нумерованный список предупреждений (Лабораторная №2: тег <ol>) */
+.danger-rules-list {
+  margin: 2rem 0 2rem 1.4rem;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+.danger-rules-list li {
+  margin-bottom: 0.35rem;
+}
+.danger-rules-list li::marker {
+  color: var(--heading-1);
+  font-weight: 700;
+}
+
+/* Опасный инпут с подсветкой */
+.stheno-input-danger {
+  border-color: var(--heading-1) !important;
+  background-color: var(--callout-red-bg) !important;
+  color: var(--text-primary) !important;
+}
+.stheno-input-danger:focus {
+  background-color: color-mix(in srgb, var(--heading-1) 25%, var(--callout-red-bg)) !important;
+  box-shadow: 0 0 0 1px var(--heading-1) !important;
 }
