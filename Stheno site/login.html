@@ -7,6 +7,7 @@
 
   <link rel="stylesheet" href="css/stheno-core.css">
 
+  <script src="js/stheno-i18n.js" defer></script>
   <script src="js/stheno-tree-data.js" defer></script>
   <script src="js/stheno-footer.js" defer></script>
   <script src="js/stheno-parallax.js" defer></script>
@@ -20,19 +21,31 @@
   <!-- CONTAINER -->
   <div class="auth-wrapper">
     <main class="action-panel" role="main" aria-label="Login Panel">
-      <h1 class="form-title">Login</h1>
+       <h1 class="form-title" data-i18n="login.title">Login</h1>
 
       <form class="auth-form" action="/api/login" method="POST"> <!-- POST ховає пароль в тілі HTTP-запитів -->
         <!-- Input -->
-        <input type="text" name="identity" class="stheno-input" placeholder="email/username" autocomplete="username" aria-label="Email or username" required>
-        <input type="password" name="password" class="stheno-input" placeholder="password" autocomplete="current-password" aria-label="Password" required>
+        <input type="text" name="identity" class="stheno-input"
+               placeholder="email/username"
+               autocomplete="username"
+               aria-label="Email or username"
+               data-i18n-placeholder="login.identity_ph"
+               data-i18n-aria="login.identity_aria"
+               required>
+        <input type="password" name="password" class="stheno-input"
+               placeholder="password"
+               autocomplete="current-password"
+               aria-label="Password"
+               data-i18n-placeholder="login.password_ph"
+               data-i18n-aria="login.password_aria"
+               required>
 
         <hr class="form-divider">
 
         <!-- Actions -->
         <div class="actions-row">
-          <a href="index.html" class="stheno-btn stheno-btn-secondary">Back</a>
-          <button type="submit" class="stheno-btn stheno-btn-primary">Login</button>
+          <a href="index.html" class="stheno-btn stheno-btn-secondary" data-i18n="nav.back">Back</a>
+          <button type="submit" class="stheno-btn stheno-btn-primary" data-i18n="login.submit">Login</button>
         </div>
       </form>
     </main>

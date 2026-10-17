@@ -1,0 +1,254 @@
+/** STHENO I18N ENGINE — ЄДИНА ТОЧКА ВХОДА ЛОКАЛІЗАЦІЇ */
+(() => {
+  const STHENO_LANGUAGES = {
+    en: {
+      name: 'English',
+      enabled: true,
+      dict: {
+        // ---------------------------------------------------------------------
+        // 1. COMMON & NAV
+        // ---------------------------------------------------------------------
+        'nav.back': 'Back',
+        'common.save': 'Save',
+        'common.close': 'Close',
+        'common.delete': 'Delete',
+        'common.help': 'Help',
+        'nav.main_menu': 'Main Menu',
+        'nav.login': 'Login',
+        'nav.register': 'Register',
+        'nav.settings': 'Settings',
+        'nav.logout': 'Log out',
+        'nav.exit_vault': 'Exit vault',
+        'nav.export': 'Export',
+
+        // ---------------------------------------------------------------------
+        // 2. LOGIN & REGISTER
+        // ---------------------------------------------------------------------
+        'login.title': 'Login',
+        'login.submit': 'Login',
+        'login.identity_ph': 'email/username',
+        'login.identity_aria': 'Email or username',
+        'login.password_ph': 'password',
+        'login.password_aria': 'Password',
+
+        'register.title': 'Registration',
+        'register.submit': 'Register',
+        'register.username_ph': 'username',
+        'register.email_ph': 'email',
+        'register.password_ph': 'password',
+        'register.password_repeat_ph': 'repeat password',
+
+        // ---------------------------------------------------------------------
+        // 3. SETTINGS & DELETE
+        // ---------------------------------------------------------------------
+        'settings.title': 'Settings',
+        'settings.change_password': 'change password',
+        'settings.change_email': 'change email',
+        'settings.change_username': 'change username',
+        'settings.delete_account': 'Delete Account',
+
+        'account.delete_title': 'Delete Account',
+        'account.delete_hint': 'Type "delete" to confirm account deletion',
+        'account.delete_placeholder': 'Type "delete"',
+        'account.confirm': 'Confirm',
+        'account.rule_1': 'All chapters, lore files, and chat history will be permanently wiped.',
+        'account.rule_2': 'Access to all local vaults and custom configurations will be revoked.',
+        'account.rule_3': 'This action is irreversible and cannot be recovered.',
+
+        // ---------------------------------------------------------------------
+        // 4. VAULTS & STORAGE
+        // ---------------------------------------------------------------------
+        'vaults.create_title': 'Create new vault',
+        'vaults.create_desc': 'Create a new Stheno vault inside a local folder.',
+        'vaults.create_btn': 'Create',
+        'vaults.open_title': 'Open folder as vault',
+        'vaults.open_desc': 'Choose an existing folder containing Markdown files.',
+        'vaults.open_btn': 'Open',
+
+        'storage.disk_tooltip': 'View storage breakdown',
+        'storage.title': 'Storage Breakdown',
+        'storage.th_vault': 'Vault',
+        'storage.th_files': 'Files',
+        'storage.th_size': 'Size',
+        'storage.th_modified': 'Modified',
+
+        // ---------------------------------------------------------------------
+        // 5. WORKSPACE & TOOLS
+        // ---------------------------------------------------------------------
+        'lore.new_file': 'Create new lore file',
+        'lore.new_folder': 'Create new folder',
+        'lore.toggle_all': 'Collapse / expand',
+        'tree.add_chapter_file': 'Create chapter file',
+
+        'stheno.new_chat': 'New',
+        'stheno.history_title': 'History',
+        'stheno.history_aria': 'Chat history',
+
+        'empty.chapters_title': 'Create New File',
+        'empty.chapters_btn': 'Create new file',
+        'empty.lore_btn': 'Create manually',
+        'empty.lore_text': 'Create Manually',
+
+        'prompt.change_mode': 'Change mode',
+        'prompt.placeholder': 'Start typing a prompt...',
+        'params.apikey_placeholder': 'API key',
+        'params.agenda_placeholder': 'Agenda',
+
+        'ctx.rename': 'rename',
+        'ctx.canonize': 'canonize',
+        'ctx.copy': 'copy',
+        'ctx.delete': 'delete',
+        'modal.sure': 'Are you sure?'
+      }
+    },
+
+    ua: {
+      name: 'Українська',
+      enabled: true,
+      dict: {
+        // ---------------------------------------------------------------------
+        // 1. COMMON & NAV
+        // ---------------------------------------------------------------------
+        'nav.back': 'Назад',
+        'common.save': 'Зберегти',
+        'common.close': 'Закрити',
+        'common.delete': 'Видалити',
+        'common.help': 'Допомога',
+        'nav.main_menu': 'Головне меню',
+        'nav.login': 'Вхід',
+        'nav.register': 'Реєстрація',
+        'nav.settings': 'Налаштування',
+        'nav.logout': 'Вийти з профілю',
+        'nav.exit_vault': 'Вийти з vault',
+        'nav.export': 'Експорт',
+
+        // ---------------------------------------------------------------------
+        // 2. LOGIN & REGISTER
+        // ---------------------------------------------------------------------
+        'login.title': 'Вхід',
+        'login.submit': 'Увійти',
+        'login.identity_ph': 'email/username',
+        'login.identity_aria': 'Email або username',
+        'login.password_ph': 'пароль',
+        'login.password_aria': 'Пароль',
+
+        'register.title': 'Реєстрація',
+        'register.submit': 'Зареєструватися',
+        'register.username_ph': 'username',
+        'register.email_ph': 'email',
+        'register.password_ph': 'пароль',
+        'register.password_repeat_ph': 'повторіть пароль',
+
+        // ---------------------------------------------------------------------
+        // 3. SETTINGS & DELETE
+        // ---------------------------------------------------------------------
+        'settings.title': 'Налаштування',
+        'settings.change_password': 'змінити пароль',
+        'settings.change_email': 'змінити email',
+        'settings.change_username': 'змінити username',
+        'settings.delete_account': 'Видалити Акаунт',
+
+        'account.delete_title': 'Видалити Акаунт',
+        'account.delete_hint': 'Введіть "delete" для підтвердження видалення',
+        'account.delete_placeholder': 'Введіть "delete"',
+        'account.confirm': 'Підтвердити',
+        'account.rule_1': 'Усі глави, файли лору та історія чатів будуть видалені назавжди.',
+        'account.rule_2': 'Доступ до локальних сховищ та налаштувань буде анульовано.',
+        'account.rule_3': 'Ця дія незворотна і не може бути скасована.',
+
+        // ---------------------------------------------------------------------
+        // 4. VAULTS & STORAGE
+        // ---------------------------------------------------------------------
+        'vaults.create_title': 'Створити нове сховище',
+        'vaults.create_desc': 'Створити новий Stheno vault у локальній папці.',
+        'vaults.create_btn': 'Створити',
+        'vaults.open_title': 'Відкрити папку як vault',
+        'vaults.open_desc': 'Обрати існуючу папку з Markdown-файлами.',
+        'vaults.open_btn': 'Відкрити',
+
+        'storage.disk_tooltip': 'Переглянути статистику диска',
+        'storage.title': 'Статистика сховищ',
+        'storage.th_vault': 'Сховище',
+        'storage.th_files': 'Файлів',
+        'storage.th_size': 'Розмір',
+        'storage.th_modified': 'Змінено',
+
+        // ---------------------------------------------------------------------
+        // 5. WORKSPACE & TOOLS
+        // ---------------------------------------------------------------------
+        'lore.new_file': 'Створити новий файл лору',
+        'lore.new_folder': 'Створити нову папку',
+        'lore.toggle_all': 'Згорнути / розгорнути',
+        'tree.add_chapter_file': 'Створити файл глави',
+
+        'stheno.new_chat': 'Новий',
+        'stheno.history_title': 'Історія',
+        'stheno.history_aria': 'Історія чатів',
+
+        'empty.chapters_title': 'Створіть Новий Файл',
+        'empty.chapters_btn': 'Створити новий файл',
+        'empty.lore_btn': 'Створити власноруч',
+        'empty.lore_text': 'Створити Власноруч',
+
+        'prompt.change_mode': 'Змінити режим',
+        'prompt.placeholder': 'Почніть вводити промпт...',
+        'params.apikey_placeholder': 'API ключ',
+        'params.agenda_placeholder': 'Agenda',
+
+        'ctx.rename': 'перейменувати',
+        'ctx.canonize': 'до канону',
+        'ctx.copy': 'копіювати',
+        'ctx.delete': 'видалити',
+        'modal.sure': 'Ви впевнені?'
+      }
+    }
+  };
+
+  window.getAvailableLanguages = () => {
+    return Object.entries(STHENO_LANGUAGES)
+      .filter(([_, lang]) => lang.enabled)
+      .map(([code, lang]) => ({ code, name: lang.name }));
+  };
+
+  /** Застосовує мову до всіх елементів з атрибутами data-i18n */
+  window.setAppLanguage = (langCode) => {
+    const activeEntry = STHENO_LANGUAGES[langCode] || STHENO_LANGUAGES.en;
+    const currentCode = STHENO_LANGUAGES[langCode] && STHENO_LANGUAGES[langCode].enabled ? langCode : 'en';
+    const dict = activeEntry.dict;
+
+    try { localStorage.setItem('stheno_lang', currentCode); } catch (_) {}
+
+    // 1. Текстовий зміст
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const key = el.getAttribute('data-i18n');
+      if (dict[key]) el.textContent = dict[key];
+    });
+
+    // 2. Плейсхолдери
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+      const key = el.getAttribute('data-i18n-placeholder');
+      if (dict[key]) el.setAttribute('placeholder', dict[key]);
+    });
+
+    // 3. Доступність ARIA
+    document.querySelectorAll('[data-i18n-aria]').forEach(el => {
+      const key = el.getAttribute('data-i18n-aria');
+      if (dict[key]) el.setAttribute('aria-label', dict[key]);
+    });
+
+    // 4. Підказки title
+    document.querySelectorAll('[data-i18n-title]').forEach(el => {
+      const key = el.getAttribute('data-i18n-title');
+      if (dict[key]) el.setAttribute('title', dict[key]);
+    });
+
+    // Сповіщення підписок (нпр. футер) о зміні мови
+    document.dispatchEvent(new CustomEvent('stheno:lang-changed', { detail: { code: currentCode, name: activeEntry.name }}));
+  };
+
+  /** Автозапуск при завантаженні документа */
+  document.addEventListener('DOMContentLoaded', () => {
+    const saved = localStorage.getItem('stheno_lang') || 'en';
+    window.setAppLanguage(saved);
+  });
+})();

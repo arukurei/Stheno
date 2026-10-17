@@ -1,336 +1,66 @@
+/** STHENO FOOTER COMPONENT */
 class SthenoFooter extends HTMLElement {
-  /**
-   * Генерация пунктов языков из глобального STHENO_CONFIG с fallback
-   */
-  renderLanguageOptions() {
-    const list = window.STHENO_CONFIG?.generationOptions?.languages || [
-      'English', 'Українська', 'Deutsch', 'Français', 'Español', 'Polski'
-    ];
-
-    return list.map((lang, index) => {
-      const isSelected = index === 0; // По умолчанию выбран первый язык (English)
-      return `
-        <button type="button" class="lang-item ${isSelected ? 'selected' : ''}" data-value="${lang.toLowerCase()}" role="option" aria-selected="${isSelected}">
-          <span>${lang}</span>
-          <span class="lang-checkmark">✓</span>
-        </button>
-      `;
-    }).join('');
-  }
-
   connectedCallback() {
+    const langs = window.getAvailableLanguages?.() || [];
+    const savedCode = localStorage.getItem('stheno_lang') || 'en';
+    const current = langs.find(l => l.code === savedCode) || langs[0];
+
+    const optionsHtml = langs.map(l => `
+      <button type="button" class="lang-item ${l.code === current?.code ? 'selected' : ''}" data-code="${l.code}" role="option" aria-selected="${l.code === current?.code}">
+        <span>${l.name}</span>
+        <span class="lang-checkmark">✓</span>
+      </button>
+    `).join('');
+
     this.innerHTML = `
-      <style>
-        stheno-footer {
-          display: block;
-          width: 100%;
-        }
-
-        /* Точний контейнер з вашого еталонного файлу */
-        .panel-footer-row {
-          display: flex;
-          align-items: center;
-          gap: 1.7rem;
-          width: 100%;
-          position: relative;
-          margin-top: 1.25rem;
-          box-sizing: border-box;
-        }
-
-        /* Кругла кнопка (?) — строго Рівень 5 (#303236), 100% ідентична кнопкам Login/Register */
-        .help-btn {
-          width: 39px;
-          height: 36px;
-          flex-shrink: 0;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          font-weight: 700;
-          font-size: 1.3rem;
-          border-radius: 50%;
-          background-color: #303236;
-          border: 1.5px solid #17191c;
-          color: var(--text-primary);
-          cursor: pointer;
-          outline: none;
-          user-select: none;
-          transform: none !important;
-          transition: background-color 0.15s ease, color 0.15s ease;
-          margin-left: 13px;
-          box-sizing: border-box;
-        }
-
-        /* Блокування паразитного ховеру для футера */
-        body.no-hover .help-btn:hover {
-          background-color: #303236 !important;
-        }
-        body.no-hover .lang-trigger-btn:not(.active):hover {
-          background-color: #2b2e34 !important;
-        }
-
-        .help-btn:hover {
-          background-color: #3a3e46;
-          color: #ffffff;
-          transform: none !important;
-        }
-
-        /* Контейнер селектора */
-        .custom-select-container {
-          position: relative;
-          flex-grow: 1;
-          margin-right: 13px;
-        }
-
-        /* Селектор мови: 1. Звичайний стан — #2b2e34 */
-        .lang-trigger-btn {
-          width: 100%;
-          height: 45px;
-          background-color: #2b2e34;
-          border: 1.5px solid #17191c;
-          border-radius: 12px;
-          padding: 0 1rem;
-          font-size: 0.95rem;
-          font-weight: 700;
-          font-family: inherit;
-          color: var(--text-primary);
-          cursor: pointer;
-          outline: none;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          user-select: none;
-          transform: none !important;
-          transition: background-color 0.15s ease;
-          box-sizing: border-box;
-        }
-
-        /* 2. Hover — #353941 */
-        .lang-trigger-btn:hover {
-          background-color: #353941;
-          color: #ffffff;
-        }
-
-        /* 3. Відкрите меню — фіксується РІВНО в кольорі hover (#353941) з чорним контуром */
-        .lang-trigger-btn.active {
-          background-color: #353941 !important;
-          border-color: #17191c !important;
-          color: #ffffff !important;
-        }
-
-        .lang-label-text {
-          flex-grow: 1;
-          text-align: center;
-          padding-left: 14px;
-        }
-
-        .lang-arrows {
-          display: flex;
-          flex-direction: column;
-          gap: 0px;
-          color: var(--text-muted);
-          pointer-events: none;
-        }
-
-        .lang-arrows svg {
-          width: 18px;
-          height: 18px;
-          fill: currentColor;
-        }
-
-        .lang-arrows svg:last-child {
-          margin-top: -6px;
-        }
-
-        .dropdown-backdrop {
-          display: none;
-          position: fixed;
-          inset: 0;
-          z-index: 80;
-          background: transparent;
-        }
-
-        .dropdown-backdrop.active {
-          display: block;
-        }
-
-        /* Спливаюче вікно строго ВГОРУ */
-        .lang-dropdown-menu {
-          display: none;
-          position: absolute;
-          bottom: calc(100% + 8px);
-          left: 0;
-          width: 100%;
-          background-color: #1e2023;
-          border: 1.5px solid var(--surface-border);
-          border-radius: 14px;
-          padding: 6px;
-          box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255,255,255,0.04);
-          z-index: 90;
-          max-height: 196px;
-          overflow-y: auto;
-          box-sizing: border-box;
-        }
-
-        .lang-dropdown-menu.active {
-          display: block;
-        }
-
-        .lang-dropdown-menu::-webkit-scrollbar {
-          width: 5px;
-        }
-        .lang-dropdown-menu::-webkit-scrollbar-track {
-          background: transparent;
-        }
-        .lang-dropdown-menu::-webkit-scrollbar-thumb {
-          background: var(--surface-border);
-          border-radius: 4px;
-        }
-
-        .lang-item {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          width: 100%;
-          padding: 0.55rem 0.85rem;
-          border-radius: 8px;
-          border: none;
-          background: transparent;
-          color: var(--text-muted);
-          font-size: 0.95rem;
-          font-weight: 600;
-          font-family: inherit;
-          cursor: pointer;
-          text-align: left;
-          outline: none;
-          user-select: none;
-          transition: background-color 0.1s ease, color 0.1s ease;
-          box-sizing: border-box;
-        }
-
-        .lang-item:hover {
-          background-color: #2b2e34;
-          color: var(--text-primary);
-        }
-
-        .lang-item.selected {
-          background-color: #32353b;
-          color: var(--text-primary);
-        }
-
-        .lang-checkmark {
-          font-size: 1rem;
-          line-height: 1;
-          opacity: 0;
-        }
-
-        .lang-item.selected .lang-checkmark {
-          opacity: 1;
-        }
-
-        @media (max-width: 480px) {
-          .help-btn {
-            margin-left: 0;
-          }
-          .custom-select-container {
-            margin-right: 0;
-          }
-          .panel-footer-row {
-            gap: 0.75rem;
-          }
-        }
-      </style>
-
       <div class="panel-footer-row">
-        <button type="button" class="help-btn" title="Help" aria-label="Help">?</button>
-
-        <div class="custom-select-container">
+        <button type="button" class="footer-help-btn" data-i18n-title="common.help" data-i18n-aria="common.help">?</button>
+        <div class="footer-select-container">
           <button type="button" class="lang-trigger-btn" aria-haspopup="listbox" aria-expanded="false">
-            <span class="lang-label-text">English</span>
-            <div class="lang-arrows" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z"/></svg>
-              <svg viewBox="0 0 24 24"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
-            </div>
+            <span class="lang-label-text">${current?.name || ''}</span>
+            <svg class="lang-chevron" viewBox="0 0 24 24" aria-hidden="true"> <polyline points="6 9 12 15 18 9"></polyline> </svg>
           </button>
-
-          <!-- Выпадающий список языков: рендерится автоматически из STHENO_CONFIG -->
-          <div class="lang-dropdown-menu" role="listbox">
-            ${this.renderLanguageOptions()}
-          </div>
+          <div class="lang-dropdown-menu" role="listbox"> ${optionsHtml} </div>
         </div>
       </div>
       <div class="dropdown-backdrop"></div>
     `;
 
-    this.initLogic();
+    this.initEvents();
   }
 
-  initLogic() {
+  initEvents() {
     const trigger = this.querySelector('.lang-trigger-btn');
     const menu = this.querySelector('.lang-dropdown-menu');
     const backdrop = this.querySelector('.dropdown-backdrop');
     const label = this.querySelector('.lang-label-text');
     const items = this.querySelectorAll('.lang-item');
 
-    const open = () => {
-      trigger.classList.add('active');
-      menu.classList.add('active');
-      backdrop.classList.add('active');
-      trigger.setAttribute('aria-expanded', 'true');
-    };
-
-    const close = () => {
-      trigger.classList.remove('active');
-      menu.classList.remove('active');
-      backdrop.classList.remove('active');
-      trigger.setAttribute('aria-expanded', 'false');
+    const setOpen = (isOpen) => {
+      [trigger, menu, backdrop].forEach(el => el.classList.toggle('active', isOpen));
+      trigger.setAttribute('aria-expanded', String(isOpen));
     };
 
     trigger.addEventListener('click', (e) => {
       e.stopPropagation();
-      menu.classList.contains('active') ? close() : open();
+      setOpen(!menu.classList.contains('active'));
     });
 
-    backdrop.addEventListener('click', close);
-
-    // Функція тимчасового блокування ховеру до першого фізичного руху миші
-    const lockHoverUntilMove = () => {
-      document.body.classList.add('no-hover');
-      const onMove = () => {
-        document.body.classList.remove('no-hover');
-        window.removeEventListener('mousemove', onMove);
-      };
-      window.addEventListener('mousemove', onMove, { passive: true });
-    };
-
-    // Блокуємо ховер одразу при завантаженні будь-якої сторінки
-    lockHoverUntilMove();
+    backdrop.addEventListener('click', () => setOpen(false));
 
     items.forEach(item => {
       item.addEventListener('click', () => {
-        items.forEach(i => {
-          i.classList.remove('selected');
-          i.setAttribute('aria-selected', 'false');
-        });
-        item.classList.add('selected');
-        item.setAttribute('aria-selected', 'true');
-
-        const langName = item.querySelector('span:first-child').textContent;
-        const langValue = item.getAttribute('data-value') || 'en';
-        label.textContent = langName;
-
-        // Связываем селектор футера с глобальным движком локализации
-        if (typeof window.setAppLanguage === 'function') {
-          // Маппинг украинского из футера в ключ ua словаря
-          const langCode = langValue.startsWith('укр') || langValue === 'українська' ? 'ua' : langValue;
-          window.setAppLanguage(langCode);
-        }
-
-        trigger.blur(); // Знімаємо фокус з кнопки
-        close();
-
-        // Блокуємо ховер після вибору мови до першого руху миші
-        lockHoverUntilMove();
+        const code = item.getAttribute('data-code');
+        label.textContent = item.querySelector('span').textContent;
+        setOpen(false);
+        window.setAppLanguage?.(code);
       });
+    });
+
+    document.addEventListener('stheno:lang-changed', (e) => {
+      if (!e.detail) return;
+      label.textContent = e.detail.name;
+      items.forEach(i => i.classList.toggle('selected', i.getAttribute('data-code') === e.detail.code));
     });
   }
 }

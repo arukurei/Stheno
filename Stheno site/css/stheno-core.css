@@ -433,3 +433,166 @@ body.no-hover .stheno-btn-primary:hover {
     font-size: 0.95rem;
   }
 }
+
+/* ==========================================================================
+   8. СТИЛИ КОМПОНЕНТА ФУТЕРА (STHENO-FOOTER)
+   ========================================================================== */
+stheno-footer {
+  display: block;
+  width: 100%;
+}
+
+.panel-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+  width: 100%;
+  position: relative;
+  margin-top: 1.25rem;
+  padding: 0 14px;
+  box-sizing: border-box;
+}
+
+.footer-help-btn {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 1.2rem;
+  border-radius: 50%;
+  background-color: var(--btn-secondary-bg);
+  border: 1.5px solid var(--btn-dark-border);
+  color: var(--text-primary);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.footer-help-btn:hover {
+  background-color: var(--btn-secondary-hover);
+  color: #fff;
+}
+
+.footer-select-container {
+  position: relative;
+  flex-grow: 1;
+}
+
+.lang-trigger-btn {
+  width: 100%;
+  height: 42px;
+  background-color: var(--input-bg);
+  border: 1.5px solid var(--btn-dark-border);
+  border-radius: 12px;
+  padding: 0 1rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  font-family: inherit;
+  color: var(--text-primary);
+  cursor: pointer;
+  outline: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.lang-trigger-btn:hover,
+.lang-trigger-btn.active {
+  background-color: var(--btn-secondary-hover);
+  color: #fff;
+}
+
+.lang-label-text {
+  flex-grow: 1;
+  text-align: center;
+}
+
+.lang-chevron {
+  width: 15px;
+  height: 15px;
+  stroke: var(--text-muted);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  transition: transform 0.2s ease, stroke 0.15s ease;
+}
+.lang-trigger-btn:hover .lang-chevron,
+.lang-trigger-btn.active .lang-chevron {
+  stroke: #fff;
+}
+.lang-trigger-btn.active .lang-chevron {
+  transform: rotate(180deg);
+}
+
+.lang-dropdown-menu {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 100%;
+  background-color: var(--surface-3);
+  border: 1.5px solid var(--surface-border);
+  border-radius: 14px;
+  padding: 5px;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.55);
+  z-index: 100;
+  max-height: 190px;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+.lang-dropdown-menu.active {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lang-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.5rem 0.85rem;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+.lang-item:hover {
+  background-color: var(--btn-secondary-bg);
+  color: var(--text-primary);
+}
+.lang-item.selected {
+  background-color: var(--btn-secondary-hover);
+  color: #fff;
+  font-weight: 700;
+}
+.lang-checkmark {
+  font-size: 0.95rem;
+  line-height: 1;
+  opacity: 0;
+}
+.lang-item.selected .lang-checkmark {
+  opacity: 1;
+}
+
+.dropdown-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+.dropdown-backdrop.active {
+  display: block;
+}

@@ -7,6 +7,7 @@
 
   <link rel="stylesheet" href="css/stheno-core.css">
 
+  <script src="js/stheno-i18n.js" defer></script>
   <script src="js/stheno-tree-data.js" defer></script>
   <script src="js/stheno-footer.js" defer></script>
   <script src="js/stheno-parallax.js" defer></script>
@@ -20,21 +21,45 @@
   <!-- CONTAINER -->
   <div class="auth-wrapper">
     <main class="action-panel" role="main" aria-label="Registration Panel">
-      <h1 class="form-title">Registration</h1>
+      <h1 class="form-title" data-i18n="register.title">Registration</h1>
 
       <form class="auth-form" action="/api/register" method="POST">
         <!-- Input -->
-        <input type="text" name="username" class="stheno-input" placeholder="username" autocomplete="username" aria-label="Username" required>
-        <input type="email" name="email" class="stheno-input" placeholder="email" autocomplete="email" aria-label="Email" required>
-        <input type="password" name="password" class="stheno-input" placeholder="password" autocomplete="new-password" aria-label="Password" required>
-        <input type="password" name="password_repeat" class="stheno-input" placeholder="repeat password" autocomplete="new-password" aria-label="Repeat password" required>
+        <input type="text" name="username" class="stheno-input"
+               placeholder="username"
+               autocomplete="username"
+               aria-label="Username"
+               data-i18n-placeholder="register.username_ph"
+               data-i18n-aria="register.username_ph"
+               required>
+        <input type="email" name="email" class="stheno-input"
+               placeholder="email"
+               autocomplete="email"
+               aria-label="Email"
+               data-i18n-placeholder="register.email_ph"
+               data-i18n-aria="register.email_ph"
+               required>
+        <input type="password" name="password" class="stheno-input"
+               placeholder="password"
+               autocomplete="new-password"
+               aria-label="Password"
+               data-i18n-placeholder="register.password_ph"
+               data-i18n-aria="register.password_ph"
+               required>
+        <input type="password" name="password_repeat" class="stheno-input"
+               placeholder="repeat password"
+               autocomplete="new-password"
+               aria-label="Repeat password"
+               data-i18n-placeholder="register.password_repeat_ph"
+               data-i18n-aria="register.password_repeat_ph"
+               required>
 
         <hr class="form-divider">
 
         <!-- Actions -->
         <div class="actions-row">
-          <a href="index.html" class="stheno-btn stheno-btn-secondary">Back</a>
-          <button type="submit" class="stheno-btn stheno-btn-primary">Register</button>
+          <a href="index.html" class="stheno-btn stheno-btn-secondary" data-i18n="nav.back">Back</a>
+          <button type="submit" class="stheno-btn stheno-btn-primary" data-i18n="register.submit">Register</button>
         </div>
       </form>
     </main>

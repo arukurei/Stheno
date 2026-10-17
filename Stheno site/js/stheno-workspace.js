@@ -1,6 +1,4 @@
-/**
- * STHENO WORKSPACE ENGINE — ДЕЦЕНТРАЛИЗОВАННЫЙ МЕНЕДЖЕР ФОКУСА И РЕЖИМОВ
- */
+
 (() => {
   let activeContextTarget = null;
 
