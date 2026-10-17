@@ -164,18 +164,11 @@ body {
   width: 100%;
 }
 
-.brand-logo-container {
-  width: 100%;
-  max-width: 250px; /* Збільшено з 120px до 250px */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .brand-logo-img {
-  max-width: 100%;
+  width: 100%;
+  max-width: 250px;
   height: auto;
-  max-height: 230px; /* Збільшено зі 110px до 230px */
+  max-height: 230px;
   object-fit: contain;
   display: block;
   pointer-events: none;
@@ -183,17 +176,21 @@ body {
   transition: transform 0.15s cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
-.image-fallback {
-  display: none;
-  padding: 0.75rem 1.25rem;
-  border: 1px dashed var(--surface-border);
-  border-radius: 8px;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  font-weight: 700;
-  background-color: var(--surface-3);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+/* Модификаторы лендинга */
+.brand-landing .brand-logo-img {
+  max-width: 360px;
+  max-height: 380px;
+}
+
+.landing-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1.33rem;
+  margin-bottom: 0 !important;
+}
+
+.landing-menu stheno-footer .panel-footer-row {
+  margin-top: 0.4rem;
 }
 
 /* ==========================================================================
