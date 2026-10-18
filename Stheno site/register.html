@@ -66,5 +66,37 @@
 
     <stheno-footer></stheno-footer>
   </div>
+
+  <script src="js/stheno-toast.js"></script>
+  <script>
+    /**
+     * CLIENT-SIDE REGISTRATION VALIDATION (Lab #3)
+     * Validates input matching strictly on submit, clears on user typing
+     */
+    document.addEventListener('DOMContentLoaded', () => {
+      const form = document.querySelector('.auth-form');
+      const pwd1 = document.querySelector('input[name="password"]');
+      const pwd2 = document.querySelector('input[name="password_repeat"]');
+
+      const resetError = () => {
+        pwd1.classList.remove('stheno-input-danger');
+        pwd2.classList.remove('stheno-input-danger');
+      };
+
+      // Clear error highlight when user resumes typing
+      pwd1.addEventListener('input', resetError);
+      pwd2.addEventListener('input', resetError);
+
+      // Validate strictly on submit
+      form.addEventListener('submit', (e) => {
+        if (pwd1.value !== pwd2.value) {
+          e.preventDefault(); // Запобігаємо надсиланню невалідних даних
+          pwd1.classList.add('stheno-input-danger');
+          pwd2.classList.add('stheno-input-danger');
+          window.showToast('error', 'toast.error', 'val.pwd_mismatch');
+        }
+      });
+    });
+  </script>
 </body>
 </html>

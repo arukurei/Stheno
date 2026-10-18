@@ -645,13 +645,84 @@ stheno-footer {
   font-weight: 700;
 }
 
-/* Опасный инпут с подсветкой */
+/* Инпут с индикацией ошибки (только заливка фона колаутом) */
 .stheno-input-danger {
-  border-color: var(--heading-1) !important;
   background-color: var(--callout-red-bg) !important;
   color: var(--text-primary) !important;
 }
 .stheno-input-danger:focus {
-  background-color: color-mix(in srgb, var(--heading-1) 25%, var(--callout-red-bg)) !important;
-  box-shadow: 0 0 0 1px var(--heading-1) !important;
+  background-color: color-mix(in srgb, var(--heading-1) 20%, var(--callout-red-bg)) !important;
+}
+
+/* ==========================================================================
+   10. УНИВЕРСАЛЬНЫЕ УВЕДОМЛЕНИЯ (TOAST CALLOUTS)
+   ========================================================================== */
+#toast-container {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: none; /* Пропускает клики сквозь контейнер */
+}
+
+.stheno-toast {
+  width: 320px;
+  border-radius: 14px;
+  padding: 14px 18px;
+  background-color: var(--toast-bg);
+  border: 1.5px solid var(--toast-accent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  color: var(--text-primary);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  /* Анимация появления */
+  animation: toastSlideIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.stheno-toast.hiding {
+  /* Анимация затухания */
+  animation: toastFadeOut 0.3s ease-in forwards;
+}
+
+.toast-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--toast-accent);
+  letter-spacing: 0.02em;
+}
+
+.toast-message {
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--text-primary);
+  opacity: 0.9;
+}
+
+/* Цветовые схемы на базе палитры Callout */
+.stheno-toast.error   { --toast-bg: var(--callout-red-bg);    --toast-accent: var(--heading-1); }
+.stheno-toast.success { --toast-bg: var(--callout-green-bg);  --toast-accent: var(--heading-4); }
+.stheno-toast.warning { --toast-bg: var(--callout-orange-bg); --toast-accent: var(--heading-2); }
+.stheno-toast.info    { --toast-bg: var(--callout-blue-bg);   --toast-accent: var(--heading-5); }
+
+@keyframes toastSlideIn {
+  from { opacity: 0; transform: translateX(100px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes toastFadeOut {
+  from { opacity: 1; transform: translateX(0); }
+  to   { opacity: 0; transform: translateX(20px); }
+}
+
+@media (max-width: 480px) {
+  #toast-container {
+    top: 16px; left: 16px; right: 16px;
+  }
+  .stheno-toast { width: 100%; }
 }

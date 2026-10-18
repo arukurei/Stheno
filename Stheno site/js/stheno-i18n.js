@@ -1,5 +1,5 @@
 // ==========================================
-// STHENO I18N ENGINE — ЄДИНА ТОЧКА ВХОДА ЛОКАЛІЗАЦІЇ
+// STHENO I18N ENGINE : ЄДИНА ТОЧКА ВХОДА ЛОКАЛІЗАЦІЇ
 // ==========================================
 (() => {
   const STHENO_LANGUAGES = {
@@ -100,7 +100,16 @@
         'ctx.canonize': 'canonize',
         'ctx.copy': 'copy',
         'ctx.delete': 'delete',
-        'modal.sure': 'Are you sure?'
+        'modal.sure': 'Are you sure?',
+
+        // ---------------------------------------------------------------------
+        // 6. TOASTS & VALIDATION
+        // ---------------------------------------------------------------------
+        'toast.error': 'Error',
+        'toast.success': 'Success',
+        'toast.warning': 'Warning',
+        'toast.info': 'Information',
+        'val.pwd_mismatch': 'Passwords do not match. Please check and try again.'
       }
     },
 
@@ -201,7 +210,16 @@
         'ctx.canonize': 'до канону',
         'ctx.copy': 'копіювати',
         'ctx.delete': 'видалити',
-        'modal.sure': 'Ви впевнені?'
+        'modal.sure': 'Ви впевнені?',
+
+        // ---------------------------------------------------------------------
+        // 6. TOASTS & VALIDATION
+        // ---------------------------------------------------------------------
+        'toast.error': 'Помилка',
+        'toast.success': 'Успіх',
+        'toast.warning': 'Увага',
+        'toast.info': 'Інформація',
+        'val.pwd_mismatch': 'Паролі не збігаються. Будь ласка, перевірте ввід.'
       }
     }
   };
@@ -211,6 +229,13 @@
     return Object.entries(STHENO_LANGUAGES)
       .filter(([_, lang]) => lang.enabled)
       .map(([code, lang]) => ({ code, name: lang.name }));
+  };
+
+  /** A utility for obtaining translations on the fly within JS scripts */
+  window.t = (key) => { // тости створюються у пам'яті тому атрибути юзати не вийде
+    const langCode = localStorage.getItem('stheno_lang') || 'en';
+    const activeEntry = STHENO_LANGUAGES[langCode] || STHENO_LANGUAGES.en;
+    return activeEntry.dict[key] || key;
   };
 
   /** Applies the specified language to all elements with data-i18n attributes and saves it to localStorage */
