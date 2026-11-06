@@ -5,48 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Stheno — Workspace</title>
 
-  <!-- Базовая дизайн-система -->
   <link rel="stylesheet" href="css/stheno-core.css">
-  <!-- Модульные стили Workspace -->
   <link rel="stylesheet" href="css/stheno-workspace.css">
 
-  <!-- Мок-состояние хранилища (диск, файловое дерево, переводы) -->
+  <script src="js/stheno-i18n.js" defer></script>
+  <script src="js/stheno-toast.js" defer></script>
   <script src="js/stheno-tree-data.js" defer></script>
-  <!-- Загрузчик и анализатор YAML-манифеста prompts.yaml -->
   <script src="js/stheno-config-loader.js" defer></script>
-  <!-- Модульный движок воркспейса (логика фокуса и состояний) -->
   <script src="js/stheno-workspace.js" defer></script>
 </head>
 
 <body>
-
   <div class="workspace-layout" id="workspace-layout" data-mode="chapters">
-    <!-- ЛЕВАЯ КОЛОНКА: Навигация, файлы, профиль -->
+    <!-- LEFT -->
     <aside class="ws-col-left" aria-label="Explorer navigation">
+      <!-- Main -->
       <div class="ws-file-panel hatched-card">
-        <!-- Шапка с картой ссылок (выполнение требования Лабы №2: <map> и <area>) -->
         <div class="ws-logo-header">
-          <img
-            src="workspace_logo.jpg"
-            alt="Workspace Logo"
-            usemap="#ws-logo-map"
-            class="ws-tree-logo"
-            onerror="this.style.display='none'; document.getElementById('ws-logo-fallback').style.display='flex';"
-          >
-          <div id="ws-logo-fallback" class="ws-logo-fallback-btn" onclick="window.defocusCurrentMode()" title="Close document / Deselect file">
-            STHENO
-          </div>
+          <img src="workspace_logo.jpg" alt="Workspace Logo" usemap="#ws-logo-map" class="ws-tree-logo">
           <map name="ws-logo-map" id="ws-logo-map">
             <area shape="default" href="javascript:void(0)" onclick="window.defocusCurrentMode()" alt="Deselect active file" title="Close document / Deselect file">
           </map>
         </div>
-
         <hr class="ws-divider">
 
-        <!-- Дерево файлов: рендерится автоматически из stheno-tree-data.js -->
+        <!-- stheno-tree-data.js -->
         <div class="ws-tree-container" id="ws-tree-container">
+          <!-- new -->
           <div class="ws-mode-view ws-mode-view-chapters" id="tree-view-chapters"></div>
-
+          <!-- lore -->
           <div class="ws-mode-view ws-mode-view-lore" id="tree-view-lore">
             <div class="ws-lore-toolbar">
               <button type="button" class="ws-lore-tool-btn" title="Create new lore file" aria-label="Create new lore file" data-i18n-title="lore.new_file" data-i18n-aria="lore.new_file">
@@ -59,27 +46,18 @@
                 <svg viewBox="0 0 24 24"><polyline points="7 15 12 20 17 15"/><polyline points="7 9 12 4 17 9"/></svg>
               </button>
             </div>
-            <div id="tree-lore-content" style="display: flex; flex-direction: column; gap: 0.35rem;"></div>
+            <div id="tree-lore-content"></div>
           </div>
-
+          <!-- stheno -->
           <div class="ws-mode-view ws-mode-view-stheno" id="tree-view-stheno">
-            <button
-              type="button"
-              class="ws-stheno-new-btn is-active"
-              id="stheno-new-btn"
-              onclick="window.activateNewChat()"
-              title="Start new chat"
-              data-i18n-title="stheno.new_chat"
-            >
-              New
-            </button>
+            <button type="button" class="ws-stheno-new-btn is-active" id="stheno-new-btn" onclick="window.activateNewChat()" title="Start new chat" data-i18n-title="stheno.new_chat" data-i18n="stheno.new_chat">New</button>
             <span class="ws-history-section-title" data-i18n="stheno.history_title">History</span>
             <ul class="ws-chat-history-list" id="stheno-chat-list" aria-label="Chat history" data-i18n-aria="stheno.history_aria"></ul>
           </div>
         </div>
       </div>
 
-      <!-- Нижняя плашка действий -->
+      <!-- Footer -->
       <footer class="ws-bottom-bar hatched-card">
         <a href="vaults.html" class="ws-circle-btn btn-ws-logout" title="Exit vault" data-i18n-title="nav.exit_vault">
           <svg viewBox="0 0 100 100" width="24" height="24" stroke="currentColor" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round">
@@ -92,11 +70,9 @@
             <path d="M 76 64 L 84 64"/>
           </svg>
         </a>
-
         <a href="settings.html?from=workspace.html" class="ws-circle-btn btn-ws-settings" title="Settings" data-i18n-title="nav.settings">
           <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
         </a>
-
         <button type="button" class="ws-circle-btn btn-ws-export" title="Export" data-i18n-title="nav.export">
           <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3v13"/>
@@ -107,22 +83,17 @@
       </footer>
     </aside>
 
-    <!-- ЦЕНТРАЛЬНАЯ КОЛОНКА: Редактор + Плашка ввода -->
+    <!-- CENTER -->
     <main class="ws-col-center" aria-label="Document editor">
+      <!-- Main -->
       <div class="ws-editor-viewport" id="ws-editor-viewport">
-        <!-- 1. Пустые состояния (когда файл НЕ выбран) -->
+        <!-- No File -->
         <div class="ws-empty-state-view">
+          <!-- new -->
           <div class="ws-mode-view ws-mode-view-chapters" style="align-items: center; justify-content: center;">
             <div class="ws-empty-state-card hatched-card">
               <span class="ws-empty-state-title" data-i18n="empty.chapters_title">Create New File</span>
-              <button
-                type="button"
-                class="ws-empty-add-btn"
-                title="Create new file"
-                aria-label="Create new file"
-                data-i18n-title="empty.chapters_btn"
-                data-i18n-aria="empty.chapters_btn"
-              >
+              <button type="button" class="ws-empty-add-btn" title="Create new file" aria-label="Create new file" data-i18n-title="empty.chapters_btn" data-i18n-aria="empty.chapters_btn">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <line x1="12" y1="5" x2="12" y2="19"></line>
                   <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -130,126 +101,94 @@
               </button>
             </div>
           </div>
-
+          <!-- lore -->
           <div class="ws-mode-view ws-mode-view-lore" style="align-items: center; justify-content: center;">
             <div class="ws-lore-manual-row">
-              <button
-                type="button"
-                class="ws-lore-pencil-btn"
-                title="Create manually"
-                aria-label="Create manually"
-                data-i18n-title="empty.lore_btn"
-                data-i18n-aria="empty.lore_btn"
-              >
+              <button type="button" class="ws-lore-pencil-btn" title="Create manually" aria-label="Create manually" data-i18n-title="empty.lore_btn" data-i18n-aria="empty.lore_btn">
                 <svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"/></svg>
               </button>
               <span class="ws-lore-manual-text" data-i18n="empty.lore_text">Create Manually</span>
             </div>
           </div>
-
+          <!-- stheno -->
           <div class="ws-mode-view ws-mode-view-stheno"></div>
         </div>
 
-        <!-- 2. Активный документ (чистое полотно 740px) -->
+        <!-- Active -->
         <div class="ws-active-document-view" id="ws-active-document-view">
           <div class="ws-md-editor-card">
-            <textarea
-              class="ws-md-textarea"
-              id="ws-main-editor"
-              placeholder=""
-            ></textarea>
+            <textarea class="ws-md-textarea" id="ws-main-editor" placeholder=""></textarea>
           </div>
         </div>
       </div>
 
-      <!-- Постоянная нижняя плашка ввода -->
+      <!-- Input -->
       <div class="ws-prompt-dock">
         <div class="ws-prompt-bar" id="ws-prompt-bar">
           <div class="ws-prompt-top-row">
             <div class="ws-mode-selector-wrap" id="mode-selector-wrap">
-              <button
-                type="button"
-                class="ws-mode-pill-btn"
-                id="mode-pill-btn"
-                onclick="window.toggleModeSelector(event)"
-                aria-haspopup="listbox"
-                aria-expanded="false"
-                title="Change mode"
-                data-i18n-title="prompt.change_mode"
-              >
+              <button type="button" class="ws-mode-pill-btn" id="mode-pill-btn" onclick="window.toggleModeSelector(event)" aria-haspopup="listbox" aria-expanded="false" title="Change mode" data-i18n-title="prompt.change_mode">
                 <span id="mode-pill-label">new</span>
               </button>
-
-              <div class="ws-mode-menu-up" role="listbox" id="mode-menu-up">
-                <button type="button" class="ws-mode-menu-item is-active" data-mode-item="chapters" onclick="window.setPromptMode('chapters')">
-                  new
-                </button>
-                <button type="button" class="ws-mode-menu-item" data-mode-item="lore" onclick="window.setPromptMode('lore')">
-                  lore
-                </button>
-                <button type="button" class="ws-mode-menu-item" data-mode-item="stheno" onclick="window.setPromptMode('stheno')">
-                  stheno
-                </button>
-              </div>
+              <div class="ws-mode-menu-up" role="listbox" id="mode-menu-up"></div>
             </div>
           </div>
 
           <div class="ws-prompt-input-box">
-            <textarea
-              class="ws-prompt-textarea"
-              id="ws-prompt-textarea"
-              placeholder="Start typing a prompt..."
-              data-i18n-placeholder="prompt.placeholder"
-            ></textarea>
+            <textarea class="ws-prompt-textarea" id="ws-prompt-textarea" placeholder="Start typing a prompt..." data-i18n-placeholder="prompt.placeholder"></textarea>
           </div>
         </div>
       </div>
     </main>
 
-    <!-- ПРАВАЯ КОЛОНКА: Параметры AI и генерации -->
+    <!-- RIGHT -->
     <aside class="ws-col-right" aria-label="Workspace tools">
+      <!-- AI Model -->
       <section class="ws-model-card hatched-card" aria-label="AI Model settings">
-        <!-- Контейнер компактного селектора модели: рендерится из конфига -->
+        <!-- Dynamic model dropdown slot -->
         <div id="model-selector-container"></div>
 
-        <!-- Поле ввода API ключа с открытым текстом и защитой от автозаполнения -->
-        <div class="field-group" style="background: transparent;">
+        <input
+          type="text"
+          id="ws-apikey-input"
+          name="stheno_custom_api_key_field"
+          class="stheno-input ws-apikey-input"
+          placeholder="API key"
+          aria-label="API key"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+          data-lpignore="true"
+          data-1p-ignore
+          data-i18n-placeholder="params.apikey_placeholder"
+          data-i18n-aria="params.apikey_placeholder"
+        >
+      </section>
+
+      <!-- Generation parameters -->
+      <section class="ws-params-card hatched-card" aria-label="Generation parameters">
+        <!-- Dynamic parameters generated from prompts.yaml -->
+        <div class="ws-params-group" id="ws-dynamic-params"></div>
+
+        <div class="ws-params-footer">
           <input
             type="text"
-            id="ws-apikey-input"
-            name="stheno_custom_api_key_field"
-            class="stheno-input ws-apikey-input"
-            placeholder="API key"
+            id="ws-agenda-input"
+            name="stheno_agenda_input"
+            class="stheno-input ws-agenda-input"
+            placeholder="Agenda"
+            aria-label="Agenda"
             autocomplete="off"
             autocorrect="off"
             autocapitalize="off"
             spellcheck="false"
-            data-lpignore="true"
-            data-1p-ignore
+            data-i18n-placeholder="params.agenda_placeholder"
+            data-i18n-aria="params.agenda_placeholder"
           >
-        </div>
-      </section>
-
-      <section class="ws-params-card hatched-card" aria-label="Generation parameters">
-        <!-- Контейнер динамических параметров: полностью генерируется из input_schema -->
-        <div class="ws-params-group" id="ws-dynamic-params"></div>
-
-        <div class="ws-params-footer">
-          <div class="field-group" style="background: transparent;">
-            <input
-              type="text"
-              id="ws-agenda-input"
-              name="stheno_agenda_input"
-              class="stheno-input ws-agenda-input"
-              placeholder="Agenda"
-              autocomplete="off"
-              autocorrect="off"
-              autocapitalize="off"
-              spellcheck="false"
-            >
-          </div>
           <hr class="ws-divider">
 
+          <!-- Disk quota status -->
           <div class="vault-disk-status" id="workspace-disk-status">
             <span class="disk-label">DISK :</span>
             <span class="disk-value" id="disk-used">330</span><span class="disk-unit">MB</span>
@@ -262,38 +201,37 @@
     </aside>
   </div>
 
-  <!-- УНИВЕРСАЛЬНОЕ КОНТЕКСТНОЕ МЕНЮ -->
+  <!-- CONTEXT MENU -->
   <div id="ws-context-menu" class="context-menu" role="menu">
     <button type="button" class="context-item" onclick="window.handleRenameItem()">
       <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m15 5 3 3"/></svg>
-      <span>rename</span>
+      <span data-i18n="ctx.rename">rename</span>
     </button>
     <button type="button" class="context-item" id="ctx-canonize-btn" onclick="window.handleCanonizeItem()">
-      <span>★</span> <span>canonize</span>
+      <span>★</span> <span data-i18n="ctx.canonize">canonize</span>
     </button>
     <button type="button" class="context-item" onclick="window.handleCopyItem()">
       <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h11"/></svg>
-      <span>copy</span>
+      <span data-i18n="ctx.copy">copy</span>
     </button>
     <button type="button" class="context-item danger" onclick="window.triggerDeleteModal()">
       <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
-      <span>delete</span>
+      <span data-i18n="ctx.delete">delete</span>
     </button>
   </div>
 
-  <!-- МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ УДАЛЕНИЯ -->
+  <!-- MODAL : DELETE -->
   <div id="ws-delete-modal" class="modal-overlay" role="dialog" aria-modal="true">
     <div class="modal-box">
-      <h2 class="modal-title">Are you sure?</h2>
+      <h2 class="modal-title" data-i18n="modal.sure">Are you sure?</h2>
       <div class="actions-row">
-        <button type="button" class="stheno-btn stheno-btn-secondary" onclick="window.closeDeleteModal()">Back</button>
+        <button type="button" class="stheno-btn stheno-btn-secondary" onclick="window.closeDeleteModal()" data-i18n="common.back">Back</button>
         <button type="button" class="stheno-btn stheno-btn-primary btn-with-icon" onclick="window.confirmDeleteItem()">
           <svg viewBox="0 0 24 24" class="btn-icon" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
-          <span>delete</span>
+          <span data-i18n="common.delete">delete</span>
         </button>
       </div>
     </div>
   </div>
-
 </body>
 </html>
