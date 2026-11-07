@@ -118,22 +118,22 @@ modes:
       - pinned
     output: "chat"
 
-  audit:
-    file: audit.md
-    settings:
-      new_if_empty: true
-      target_folder: "logs"
-      lock_type: "singleton"
-      user_text_optional: true
-    ui:
-      label: "audit"
-      view_target: "chapters"
-      accent_color: "var(--heading-4)"
-      accent_bg: "var(--callout-green-bg)"
-    context:
-      - chapters
-      - lore
-    output: "audit"
+  #audit:
+  #  file: audit.md
+  #  settings:
+  #    new_if_empty: true
+  #    target_folder: "logs"
+  #    lock_type: "singleton"
+  #    user_text_optional: true
+  #  ui:
+  #    label: "audit"
+  #    view_target: "chapters"
+  #    accent_color: "var(--heading-4)"
+  #    accent_bg: "var(--callout-green-bg)"
+  #  context:
+  #    - chapters
+  #    - lore
+  #  output: "audit"
 
   lore:
     file: lore.md
@@ -163,8 +163,8 @@ languages:
   ru: ru.md
 
 models:
-  - gemini-flash
-  - gemini-pro
+  - gemini-flash-latest
+  - gemini-pro-latest
 
 tones:
   default: default.md

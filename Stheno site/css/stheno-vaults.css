@@ -243,27 +243,31 @@ body {
   border: 1.5px solid var(--surface-border);
   border-radius: 12px;
   padding: 0.4rem;
-  width: 140px;
+  width: max-content;
+  min-width: 160px;
   box-shadow: 0 8px 24px rgba(0,0,0,0.6);
   z-index: 100;
   flex-direction: column;
   gap: 0.35rem;
+  box-sizing: border-box;
 }
 
 .context-item {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.65rem;
   width: 100%;
   height: 34px;
-  padding: 0 0.65rem;
+  padding: 0 0.85rem 0 0.65rem;
   background-color: var(--btn-secondary-bg);
   border: 1px solid var(--btn-dark-border);
   border-radius: 8px;
   color: var(--text-primary);
   font-size: 0.85rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
+  box-sizing: border-box;
 }
 .context-item:hover { background-color: var(--btn-secondary-hover); }
 .context-item.danger:hover { background-color: var(--heading-1); color: #fff; }

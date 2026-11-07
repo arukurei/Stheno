@@ -100,6 +100,11 @@
         'ctx.canonize': 'canonize',
         'ctx.copy': 'copy',
         'ctx.delete': 'delete',
+        'ctx.edit': 'Edit',
+        'ctx.regenerate': 'Regenerate',
+        'chat.thinking': 'Thinking',
+        'chat.send': 'send',
+        'common.cancel': 'Cancel',
         'modal.sure': 'Are you sure?',
 
         // ---------------------------------------------------------------------
@@ -109,7 +114,9 @@
         'toast.success': 'Success',
         'toast.warning': 'Warning',
         'toast.info': 'Information',
-        'val.pwd_mismatch': 'Passwords do not match. Please check and try again.'
+        'val.pwd_mismatch': 'Passwords do not match. Please check and try again.',
+        'val.api_key_missing': 'API key is missing. Please enter your Gemini API key in the right panel.',
+        'val.api_key_invalid': 'Invalid API key. Please check your Gemini API key in the right panel.'
       }
     },
 
@@ -210,6 +217,11 @@
         'ctx.canonize': 'до канону',
         'ctx.copy': 'копіювати',
         'ctx.delete': 'видалити',
+        'ctx.edit': 'Редагувати',
+        'ctx.regenerate': 'Перегенерувати',
+        'chat.thinking': 'Думає',
+        'chat.send': 'надіслати',
+        'common.cancel': 'Скасувати',
         'modal.sure': 'Ви впевнені?',
 
         // ---------------------------------------------------------------------
@@ -219,7 +231,9 @@
         'toast.success': 'Успіх',
         'toast.warning': 'Увага',
         'toast.info': 'Інформація',
-        'val.pwd_mismatch': 'Паролі не збігаються. Будь ласка, перевірте ввід.'
+        'val.pwd_mismatch': 'Паролі не збігаються. Будь ласка, перевірте ввід.',
+        'val.api_key_missing': 'API ключ відсутній. Будь ласка, вкажіть Gemini API ключ на правій панелі.',
+        'val.api_key_invalid': 'Недійсний API ключ. Будь ласка, перевірте ваш Gemini API ключ.'
       }
     }
   };

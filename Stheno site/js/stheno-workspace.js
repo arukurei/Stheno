@@ -53,6 +53,8 @@
       $$('.ws-file-pill').forEach(el => el.classList.remove('is-canon-active', 'is-lore-active'));
       syncViewportState(mode);
     }
+    // Сигнал React-компоненту перейти в порожній стан (Empty State)
+    window.dispatchEvent(new CustomEvent('stheno:defocus'));
   };
 
   /** Mount file tree nodes and chat history lists */
@@ -196,6 +198,10 @@
     $$('.ws-file-pill').forEach(el => el.classList.remove('is-canon-active', 'is-lore-active'));
     if (fileId) $(`file-${fileId}`)?.classList.add(mode === 'chapters' ? 'is-canon-active' : 'is-lore-active');
     syncViewportState(mode);
+
+    // Сповіщення React-компонента про вибір файлу
+    const fileName = $(`file-${fileId}`)?.querySelector('.ws-file-name')?.textContent || 'Document';
+    window.dispatchEvent(new CustomEvent('stheno:file-selected', { detail: { fileId, mode, fileName } }));
   };
 
   /** Switch active Stheno chat session */
@@ -204,6 +210,9 @@
     $('stheno-new-btn')?.classList.toggle('is-active', chatId === 'new');
     $$('.ws-chat-item-btn').forEach(btn => btn.classList.toggle('is-active', btn.id === `chat-${chatId}`));
     syncViewportState('stheno');
+
+    // Сповіщення React-компонента про активацію сесії чату
+    window.dispatchEvent(new CustomEvent('stheno:file-selected', { detail: { fileId: chatId, mode: 'stheno' } }));
   };
   window.activateNewChat = () => window.activateChat('new');
   window.activateChatSession = (id) => window.activateChat(id);
@@ -236,6 +245,9 @@
 
     $('mode-selector-wrap')?.classList.remove('is-open');
     renderModeMenu();
+
+    // Синхронізація вибраного режиму з React
+    window.dispatchEvent(new CustomEvent('stheno:mode-changed', { detail: { mode: v.targetFolder, modeKey } }));
 
     // Restore active focus
     if (v.targetFolder === 'stheno') { window.activateChat(MODE_STATE_STORE.stheno.activeChatId);}
@@ -323,5 +335,17 @@
     if (typeof window.loadAppConfig === 'function') await window.loadAppConfig();
     renderModeMenu();
     renderAllTrees();
+
+    // Ініціалізація інпуту API-ключа та зв'язок з Gemini BYOK Engine
+    const apiKeyInput = document.getElementById('ws-apikey-input');
+    if (apiKeyInput && window.SthenoGemini) {
+      const savedKey = window.SthenoGemini.getApiKey();
+      if (savedKey) apiKeyInput.value = savedKey;
+
+      apiKeyInput.addEventListener('input', (e) => {
+        apiKeyInput.classList.remove('stheno-input-danger');
+        window.SthenoGemini.setApiKey(e.target.value);
+      });
+    }
   });
 })();
