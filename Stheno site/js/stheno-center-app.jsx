@@ -239,16 +239,46 @@ function SthenoCenterApp() {
                 <span>{currentUi.label || modeKey}</span>
               </button>
               <div className="ws-mode-menu-up" role="listbox">
-                {Object.entries(modesCfg).map(([k, cfg]) => {
-                  // Фільтрація: ховаємо режими, які не підтримуються поточною папкою/розділом
-                  const availableIn = cfg.ui?.available_in;
-                  if (Array.isArray(availableIn) && !availableIn.includes(folderMode)) return null;
+                {['new', 'lore', 'stheno'].map((rootKey) => {
+                  const rootCfg = modesCfg[rootKey];
+                  if (!rootCfg) return null;
+
+                  const isParentOfCurrent = (rootKey === 'new' && folderMode === 'chapters') || (rootKey === 'lore' && folderMode === 'lore') || (rootKey === 'stheno' && folderMode === 'stheno');
+                  const isExactlyActive = modeKey === rootKey;
 
                   return (
-                    <button key={k} type="button" className={`ws-mode-menu-item ${modeKey === k ? 'is-active' : ''}`}
-                      onClick={() => { setMenuOpen(false); window.setPromptMode?.(k); }}>
-                      {cfg.ui?.label || k}
-                    </button>
+                    <React.Fragment key={rootKey}>
+                      {/* Головний батьківський режим */}
+                      <button
+                        type="button"
+                        className={`ws-mode-menu-item ${isExactlyActive ? 'is-active' : ''}`}
+                        onClick={() => { setMenuOpen(false); window.setPromptMode?.(rootKey); }}
+                      >
+                        {rootCfg.ui?.label || rootKey}
+                      </button>
+
+                      {/* Дочірня гілка з направляючою лінією під активним батьком */}
+                      {isParentOfCurrent && rootKey !== 'stheno' && (
+                        <div className="ws-mode-tree-branch">
+                          {Object.entries(modesCfg).map(([subKey, subCfg]) => {
+                            const availableIn = subCfg.ui?.available_in;
+                            if (!Array.isArray(availableIn) || !availableIn.includes(folderMode)) return null;
+                            const isSubActive = modeKey === subKey;
+
+                            return (
+                              <button
+                                key={subKey}
+                                type="button"
+                                className={`ws-mode-menu-item ${isSubActive ? 'is-active' : ''}`}
+                                onClick={() => { setMenuOpen(false); window.setPromptMode?.(subKey); }}
+                              >
+                                {subCfg.ui?.label || subKey}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </div>

@@ -203,7 +203,7 @@ body {
 }
 .ws-stheno-new-btn.is-active {
   background-color: var(--callout-red-bg);
-  border-color: var(--heading-1);
+  border-color: transparent;
   color: var(--heading-1);
 }
 
@@ -260,7 +260,7 @@ body {
 }
 .ws-chat-item-btn.is-active {
   background-color: var(--callout-red-bg);
-  border-color: var(--heading-1);
+  border-color: transparent !important;
   color: var(--heading-1);
   font-weight: 700;
 }
@@ -441,13 +441,13 @@ body {
 
 .ws-file-pill.is-canon-active {
   background-color: var(--callout-orange-bg);
-  border-color: var(--heading-3);
+  border-color: transparent;
   color: var(--heading-3);
   font-weight: 700;
 }
 .ws-file-pill.is-lore-active {
   background-color: var(--callout-blue-bg);
-  border-color: var(--heading-5);
+  border-color: transparent;
   color: var(--heading-5);
   font-weight: 700;
 }
@@ -704,6 +704,7 @@ body {
   color: var(--surface-4);
 }
 
+/* Деревоподібне вертикальне меню режимів */
 .ws-mode-menu-up {
   display: none;
   position: absolute;
@@ -716,14 +717,37 @@ body {
   border: 1.5px solid var(--surface-border);
   border-radius: 14px;
   padding: 6px;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.65);
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   z-index: 120;
   box-sizing: border-box;
 }
+.ws-mode-selector-wrap.is-open .ws-mode-menu-up {
+  display: flex;
+}
+
+/* Дочірня гілка підрежимів із вертикальною направляючою лінією (стиль як у лівому дереві) */
+.ws-mode-tree-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-left: 0.95rem;
+  padding-left: 0.65rem;
+  border-left: 1.5px solid var(--surface-border);
+  margin-top: 2px;
+  margin-bottom: 3px;
+}
+
+/* Підсвічування активного режиму */
 .ws-mode-menu-item {
   white-space: nowrap;
+}
+.ws-mode-menu-item.is-active {
+  background-color: var(--bar-accent-bg) !important;
+  color: var(--bar-accent) !important;
+  font-weight: 700;
+  border-radius: 8px;
 }
 .ws-dropdown-item {
   white-space: nowrap;
@@ -735,7 +759,7 @@ body {
 .ws-mode-menu-item {
   width: 100%;
   height: 34px;
-  padding: 0 1rem;
+  padding: 0 0.75rem;
   border-radius: 9px;
   border: 1.5px solid transparent;
   background: transparent;
@@ -746,8 +770,8 @@ body {
   outline: none;
   display: flex;
   align-items: center;
-  justify-content: center;
-  text-align: center;
+  justify-content: flex-start;
+  text-align: left;
   user-select: none;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   box-sizing: border-box;
@@ -1065,8 +1089,8 @@ body {
   padding: 0 1.25rem;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 1rem;
+  justify-content: center;
+  gap: 1.25rem;
 }
 
 .ws-circle-btn {
@@ -1217,20 +1241,20 @@ body {
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* Хмаринка користувача (праворуч, теплий золотистий акцент) */
+/* Хмаринка користувача (праворуч, обводка 0, кораллова гама в тон Сфено) */
 .chat-bubble-user {
   align-self: flex-end;
-  background-color: var(--callout-orange-bg);
-  border: 1.5px solid var(--heading-3);
+  background-color: color-mix(in srgb, var(--heading-1) 12%, var(--surface-3));
+  border: none !important;
   color: var(--text-primary);
   border-bottom-right-radius: 4px;
 }
 
-/* Хмаринка Сфено (ліворуч, виразний фірмовий рубіново-коралловий акцент) */
+/* Хмаринка Сфено (ліворуч, обводка 0, насичений коралловий тон) */
 .chat-bubble-stheno {
   align-self: flex-start;
-  background-color: color-mix(in srgb, var(--heading-1) 16%, var(--surface-3));
-  border: 1.5px solid var(--heading-1);
+  background-color: color-mix(in srgb, var(--heading-1) 18%, var(--surface-3));
+  border: none !important;
   color: var(--text-primary);
   border-bottom-left-radius: 4px;
 }
@@ -1344,7 +1368,7 @@ body {
   letter-spacing: 0.02em;
   margin-bottom: 0.35rem;
 }
-.chat-bubble-user .bubble-sender-name { color: var(--heading-3); text-align: right; }
+.chat-bubble-user .bubble-sender-name { color: var(--heading-1); text-align: right; }
 .chat-bubble-stheno .bubble-sender-name { color: var(--heading-1); text-align: left; }
 
 .loader-dot:nth-child(1) { animation-delay: -0.32s; }
@@ -1399,12 +1423,12 @@ body {
   color: var(--surface-4);
 }
 
-/* Неактивний стан кнопки: тьмяний контур, відсутність реакції на клік */
+/* Неактивний стан кнопки: чіткий контур, контрастний текст без розмиття */
 .ws-send-pill-btn:disabled,
 .ws-send-pill-btn.is-disabled {
-  opacity: 0.35 !important;
+  opacity: 0.65 !important;
   cursor: not-allowed !important;
-  border-color: var(--surface-border) !important;
+  border: 1.5px solid var(--text-muted) !important;
   background-color: transparent !important;
   color: var(--text-muted) !important;
   pointer-events: none;
