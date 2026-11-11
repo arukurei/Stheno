@@ -2,6 +2,19 @@ default_ui:
   accent_color: "var(--accent-1)"
   accent_bg: "var(--accent-1-soft)"
 
+sidebar_layout:
+  top:
+    - model
+    - api_key
+  params:
+    - lang
+    - style
+    - tone
+    - view
+  footer:
+    - agenda
+    - disk_quota
+
 modes:
   new:
     file: new.md
@@ -11,6 +24,7 @@ modes:
       lock_type: "file"
     ui:
       label: "new"
+      tree_view: "tree"
       accent_color: "var(--heading-3)"
       accent_bg: "var(--callout-orange-bg)"
     context:
@@ -22,18 +36,17 @@ modes:
 
   edit:
     file: edit.md
+    parent:
+      - new
+      - lore
     settings:
       new_if_empty: false
-      target_folder: "chapters"
       lock_type: "file"
       focus_type: "text"
     ui:
       label: "edit"
       accent_color: "var(--heading-4)"
       accent_bg: "var(--callout-green-bg)"
-      available_in:
-        - chapters
-        - lore
     context:
       - current
       - focus
@@ -42,18 +55,17 @@ modes:
 
   edit-deep:
     file: edit-deep.md
+    parent:
+      - new
+      - lore
     settings:
       new_if_empty: false
-      target_folder: "chapters"
       lock_type: "file"
       focus_type: "text"
     ui:
       label: "edit-deep"
       accent_color: "var(--heading-4)"
       accent_bg: "var(--callout-green-bg)"
-      available_in:
-        - chapters
-        - lore
     context:
       - current
       - focus
@@ -62,18 +74,17 @@ modes:
 
   dialog:
     file: dialog.md
+    parent:
+      - new
+      - lore
     settings:
       new_if_empty: false
-      target_folder: "chapters"
       lock_type: "file"
       focus_type: "callout"
     ui:
       label: "dialog"
       accent_color: "var(--heading-2)"
       accent_bg: "var(--callout-orange-bg)"
-      available_in:
-        - chapters
-        - lore
     context:
       - current
       - focus
@@ -82,18 +93,17 @@ modes:
 
   dialog-deep:
     file: dialog-deep.md
+    parent:
+      - new
+      - lore
     settings:
       new_if_empty: false
-      target_folder: "chapters"
       lock_type: "file"
       focus_type: "callout"
     ui:
       label: "dialog-deep"
       accent_color: "var(--heading-2)"
       accent_bg: "var(--callout-orange-bg)"
-      available_in:
-        - chapters
-        - lore
     context:
       - current
       - focus
@@ -108,7 +118,7 @@ modes:
       lock_type: "chat"
     ui:
       label: "stheno"
-      view_target: "stheno"
+      tree_view: "chat"
       accent_color: "var(--heading-1)"
       accent_bg: "var(--callout-red-bg)"
     context:
@@ -118,32 +128,15 @@ modes:
       - pinned
     output: "chat"
 
-  #audit:
-  #  file: audit.md
-  #  settings:
-  #    new_if_empty: true
-  #    target_folder: "logs"
-  #    lock_type: "singleton"
-  #    user_text_optional: true
-  #  ui:
-  #    label: "audit"
-  #    view_target: "chapters"
-  #    accent_color: "var(--heading-4)"
-  #    accent_bg: "var(--callout-green-bg)"
-  #  context:
-  #    - chapters
-  #    - lore
-  #  output: "audit"
-
   lore:
     file: lore.md
     settings:
       new_if_empty: true
       target_folder: "lore"
-      lock_type: "folder"
+      lock_type: "file"
     ui:
       label: "lore"
-      view_target: "lore"
+      tree_view: "tree"
       accent_color: "var(--heading-5)"
       accent_bg: "var(--callout-blue-bg)"
     context:
