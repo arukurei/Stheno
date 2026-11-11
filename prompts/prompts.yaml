@@ -18,9 +18,10 @@ sidebar_layout:
 modes:
   new:
     file: new.md
+    structure: "sequence"
+    target_folder: "chapters"
     settings:
       new_if_empty: true
-      target_folder: "chapters"
       lock_type: "file"
     ui:
       label: "new"
@@ -36,6 +37,7 @@ modes:
 
   edit:
     file: edit.md
+    structure: "sequence"
     parent:
       - new
       - lore
@@ -55,6 +57,7 @@ modes:
 
   edit-deep:
     file: edit-deep.md
+    structure: "sequence"
     parent:
       - new
       - lore
@@ -74,6 +77,7 @@ modes:
 
   dialog:
     file: dialog.md
+    structure: "sequence"
     parent:
       - new
       - lore
@@ -93,6 +97,7 @@ modes:
 
   dialog-deep:
     file: dialog-deep.md
+    structure: "sequence"
     parent:
       - new
       - lore
@@ -112,9 +117,10 @@ modes:
 
   stheno:
     file: stheno.md
+    structure: "chat"
+    target_folder: "stheno"
     settings:
       new_if_empty: true
-      target_folder: "stheno"
       lock_type: "chat"
     ui:
       label: "stheno"
@@ -130,9 +136,10 @@ modes:
 
   lore:
     file: lore.md
+    structure: "wiki"
+    target_folder: "lore"
     settings:
       new_if_empty: true
-      target_folder: "lore"
       lock_type: "file"
     ui:
       label: "lore"

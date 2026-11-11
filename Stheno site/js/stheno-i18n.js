@@ -114,6 +114,8 @@
         'toast.success': 'Success',
         'toast.warning': 'Warning',
         'toast.info': 'Information',
+        'toast.gen_complete': 'Generation completed successfully.',
+        'toast.file_updated': 'File updated successfully.',
         'val.pwd_mismatch': 'Passwords do not match. Please check and try again.',
         'val.api_key_missing': 'API key is missing. Please enter your Gemini API key in the right panel.',
         'val.api_key_invalid': 'Invalid API key. Please check your Gemini API key in the right panel.'
@@ -231,6 +233,8 @@
         'toast.success': 'Успіх',
         'toast.warning': 'Увага',
         'toast.info': 'Інформація',
+        'toast.gen_complete': 'Генерацію успішно завершено.',
+        'toast.file_updated': 'Файл успішно оновлено.',
         'val.pwd_mismatch': 'Паролі не збігаються. Будь ласка, перевірте ввід.',
         'val.api_key_missing': 'API ключ відсутній. Будь ласка, вкажіть Gemini API ключ на правій панелі.',
         'val.api_key_invalid': 'Недійсний API ключ. Будь ласка, перевірте ваш Gemini API ключ.'

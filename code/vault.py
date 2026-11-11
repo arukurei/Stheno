@@ -653,38 +653,47 @@ def get_chapter_canon_text(chapter_dir: Path) -> str:
     return ""
 
 
-def resolve_next_chapter_dir(ctx: VaultContext) -> Path:
-    if not ctx.chapters_dir.exists():
-        ctx.chapters_dir.mkdir(parents=True, exist_ok=True)
-        return ctx.chapters_dir / "1"
-
-    valid_dirs = [d for d in ctx.chapters_dir.iterdir() if d.is_dir() and get_chapter_canon_text(d)]
+def resolve_next_sequence_dir(base_dir: Path) -> Path:
+    """Вычисляет следующую нумерованную папку в структуре sequence (1, 2, 3...)."""
+    base_dir.mkdir(parents=True, exist_ok=True)
+    valid_dirs = [d for d in base_dir.iterdir() if d.is_dir() and get_chapter_canon_text(d)]
     next_num = _get_next_sequence_id(valid_dirs, re.compile(r"^(\d+)$"))
-    target = ctx.chapters_dir / str(next_num)
+    target = base_dir / str(next_num)
     target.mkdir(parents=True, exist_ok=True)
     return target
 
 
 def determine_draft_target_dir(
     ctx: VaultContext,
+    structure: str,
     target_folder: str,
     new_if_empty: bool,
     current_path: Path | None
 ) -> Path:
-    if target_folder == "lore":
-        return ctx.lore_dir
-    elif target_folder == "stheno":
-        return ctx.stheno_dir
-    elif target_folder == "chapters":
-        if current_path and current_path.exists(): return current_path.parent
-        if new_if_empty: return resolve_next_chapter_dir(ctx)
-        return ctx.chapters_dir
-    elif current_path and current_path.exists():
+    """Определяет путь для сохранения черновика на основе абстрактной структуры хранения."""
+    # Если передан существующий current — черновик всегда сохраняется в его директорию
+    if current_path and current_path.exists():
         return current_path.parent
-    return ctx.chapters_dir / "misc"
+
+    base_dir = (ctx.vault_path / target_folder) if target_folder else (ctx.vault_path / "misc")
+
+    if structure == "sequence":
+        return resolve_next_sequence_dir(base_dir) if new_if_empty else base_dir
+    elif structure in ("wiki", "chat"):
+        base_dir.mkdir(parents=True, exist_ok=True)
+        return base_dir
+
+    return base_dir
 
 
-def write_in_place_draft(ctx: VaultContext, target_dir: Path, text: str, mode: str) -> Path:
+def write_in_place_draft(
+    ctx: VaultContext,
+    target_dir: Path,
+    text: str,
+    mode: str,
+    structure: str = "sequence"
+) -> Path:
+    """Записывает черновик с фиксацией структуры для корректного /save в будущем."""
     target_dir.mkdir(parents=True, exist_ok=True)
     draft_num = get_next_global_draft_num(ctx)
     draft_path = target_dir / f"draft_{draft_num}.md"
@@ -692,6 +701,7 @@ def write_in_place_draft(ctx: VaultContext, target_dir: Path, text: str, mode: s
     meta = {
         "draft_id": draft_num,
         "mode": mode,
+        "structure": structure,
         "generated_at": datetime.now().isoformat(timespec="seconds")
     }
     write_with_frontmatter(draft_path, meta, text.strip())
@@ -706,20 +716,25 @@ def find_draft_by_id(ctx: VaultContext, draft_id: int) -> Path | None:
 
 
 def save_draft_to_canon(ctx: VaultContext, draft_path: Path) -> Path:
+    """Универсально принимает черновик в канон в зависимости от структуры."""
     meta, body = read_frontmatter(draft_path)
     parent = draft_path.parent
+    structure = meta.get("structure")
 
-    # 1. Если черновик внутри lore/
-    if ctx.lore_dir in parent.parents or parent == ctx.lore_dir:
+    # Эвристика обратной совместимости для старых черновиков без поля structure
+    if not structure:
+        structure = "wiki" if (ctx.lore_dir in parent.parents or parent == ctx.lore_dir) else "sequence"
+
+    # 1. Структура WIKI (плоские статьи, наименование по H1 заголовку с бэкапом)
+    if structure == "wiki":
         title_match = TITLE_H1_RE.search(body)
         if title_match:
             raw_title = title_match.group(1).strip()
             safe_title = re.sub(r'[\\/*?:"<>|]', "", raw_title)
             final_file = parent / f"{safe_title}.md"
         else:
-            final_file = parent / f"lore_entry_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+            final_file = parent / f"entry_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
 
-        # Защита от потери данных: бэкап существующей статьи
         if final_file.exists():
             backup_name = f"{final_file.stem}_bak_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
             final_file.rename(parent / backup_name)
@@ -732,7 +747,7 @@ def save_draft_to_canon(ctx: VaultContext, draft_path: Path) -> Path:
         draft_path.unlink(missing_ok=True)
         return final_file
 
-    # 2. Если черновик внутри chapters/
+    # 2. Структура SEQUENCE (версионированные v1, v2 в нумерованных подпапках)
     existing_versions = sorted(
         parent.glob("v*.md"),
         key=lambda p: int(p.stem[1:]) if p.stem[1:].isdigit() else 0

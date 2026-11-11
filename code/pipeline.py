@@ -141,6 +141,9 @@ def _run_slot_pipeline(ctx: vault.VaultContext, slot_num: int):
         return
 
     mode_settings = prompt_meta.get("settings", {})
+    structure = prompt_meta.get("structure", "sequence")
+    target_folder = prompt_meta.get("target_folder", "")
+    new_if_empty = mode_settings.get("new_if_empty", False)
 
     gemini.ensure_models_synced(settings_dict, ctx=ctx)
     user_text = body.strip()
@@ -150,9 +153,14 @@ def _run_slot_pipeline(ctx: vault.VaultContext, slot_num: int):
         TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Задача в {input_file.name} пуста")
         return
 
-    required_context = prompt_meta.get("context", [])
-
     current_path = vault.resolve_current_path(ctx, meta)
+
+    # Валидация: если режим запрещает создание без current (new_if_empty: false)
+    if not new_if_empty and (not current_path or not current_path.exists()):
+        TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Режим [{mode}] требует обязательного указания файла в current")
+        return
+
+    required_context = prompt_meta.get("context", [])
     cur_raw = vault.resolve_current_text(ctx, meta)
     cur_expanded, auto_media = vault.expand_embeds_and_gather_media(ctx, cur_raw)
 
@@ -163,10 +171,6 @@ def _run_slot_pipeline(ctx: vault.VaultContext, slot_num: int):
     focus_type = mode_settings.get("focus_type", "text")
 
     if has_focus_context:
-        if not current_path or not current_path.exists():
-            TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Режим [{mode}] требует файл в current")
-            return
-
         clean_template, focus_slots = vault.extract_focus_slots(cur_expanded, focus_type=focus_type)
         if not focus_slots:
             marker = "==фокус==" if focus_type == "text" else "> [!FOCUS]"
@@ -211,7 +215,12 @@ def _run_slot_pipeline(ctx: vault.VaultContext, slot_num: int):
 
     active_context_str = "\n\n".join(active_blocks)
 
-    # 4. Декларативное вычисление блокировки
+    output_type = prompt_meta.get("output", "draft")
+
+    # Передаем target_folder внутрь settings для вычисления лока папки
+    mode_settings["target_folder"] = target_folder
+
+    # 4. Вычисление блокировки по стандартным mode_settings
     target_key, lock_type = locks.resolve_lock_target(
         ctx=ctx,
         mode=mode,
@@ -239,7 +248,6 @@ def _run_slot_pipeline(ctx: vault.VaultContext, slot_num: int):
             except Exception as e:
                 err_str = str(e)
 
-            output_type = prompt_meta.get("output", "draft")
             output_path_str = None
 
             if not err_str:
@@ -249,7 +257,6 @@ def _run_slot_pipeline(ctx: vault.VaultContext, slot_num: int):
                     you_block = vault.to_callout("YOU", f"Вы ({ts})", user_text)
                     stheno_block = vault.to_callout("STHENO", "Сфено", ai_text)
 
-                    # Выбор цели: существующий чат из current либо новый chat_N.md
                     if current_path and current_path.exists():
                         chat_file = current_path
                         is_brand_new = False
@@ -266,19 +273,23 @@ def _run_slot_pipeline(ctx: vault.VaultContext, slot_num: int):
                     output_path_str = str(rel_path)
                     TASK_MANAGER.mark_finished(slot_num, "SUCCESS", f"✔ Ответ: {rel_path}")
 
-
                 elif output_type == "audit":
                     ctx.logs_dir.mkdir(exist_ok=True)
                     report_file = ctx.logs_dir / f"AUDIT_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
-                    report_file.write_text(f"# Отчет аудита ({datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n{ai_text}", encoding="utf-8")
+                    report_file.write_text(f"# Отчет аудита ({datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n{ai_text}",
+                                           encoding="utf-8")
 
                     rel_path = report_file.relative_to(ctx.vault_path)
                     output_path_str = str(rel_path)
                     TASK_MANAGER.mark_finished(slot_num, "SUCCESS", f"✔ Отчет сформирован: {rel_path}")
                 else:
-                    target_folder = mode_settings.get("target_folder", "chapters")
-                    new_if_empty = mode_settings.get("new_if_empty", False)
-                    target_dir = vault.determine_draft_target_dir(ctx, target_folder, new_if_empty, current_path)
+                    target_dir = vault.determine_draft_target_dir(
+                        ctx=ctx,
+                        structure=structure,
+                        target_folder=target_folder,
+                        new_if_empty=new_if_empty,
+                        current_path=current_path
+                    )
                     if has_focus_context and focus_slots:
                         final_text = vault.unpack_slots_and_patch(clean_template, ai_text, focus_slots)
                     elif new_if_empty and current_path:
@@ -286,7 +297,7 @@ def _run_slot_pipeline(ctx: vault.VaultContext, slot_num: int):
                     else:
                         final_text = ai_text.strip()
 
-                    draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, mode)
+                    draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, mode, structure=structure)
                     rel_path = draft_path.relative_to(ctx.vault_path)
                     output_path_str = str(rel_path)
                     draft_id = draft_path.stem.split("_")[-1]
