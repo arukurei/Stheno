@@ -330,7 +330,7 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
             draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, mode, structure=structure)
             output_path_str = draft_path.relative_to(ctx.vault_path).as_posix()
             draft_id = draft_path.stem.split("_")[-1]
-            cli_message = f"✔ Черновик: {output_path_str} (/save {draft_id})"
+            cli_message = f"✔ Черновик: {output_path_str} (/star {draft_id})"
 
     vault.log_generation(ctx, {
         "timestamp": datetime.now().isoformat(timespec="seconds"),

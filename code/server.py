@@ -217,11 +217,16 @@ def copy_item(req: ItemActionRequest):
         idx += 1
 
     shutil.copy2(target, dest)
-    return {
-        "new_id": dest.relative_to(ctx.vault_path).as_posix(),
-        "treeData": vault.build_vault_tree(ctx),
-        "diskQuota": _build_quota_payload(ctx)
-        }
+    # Дубликат не должен наследовать статус канона, чтобы не создавать два канона в одной папке
+    if dest.suffix.lower() == ".md":
+        meta, body = vault.read_frontmatter(dest)
+        if "_yaml_error" not in meta and meta.get("canon") is True:
+            meta["canon"] = False
+            vault.write_with_frontmatter(dest, meta, body)
+
+    return {"new_id": dest.relative_to(ctx.vault_path).as_posix(),
+            "treeData": vault.build_vault_tree(ctx),
+            "diskQuota": _build_quota_payload(ctx)}
 
 
 @app.delete("/api/vault/item")
@@ -234,37 +239,22 @@ def delete_item(req: ItemActionRequest):
     if target.is_dir(): shutil.rmtree(target)
     else:               target.unlink(missing_ok=True)
 
-    return { "treeData": vault.build_vault_tree(ctx),
-             "diskQuota": _build_quota_payload(ctx)}
+    return {"treeData": vault.build_vault_tree(ctx),
+            "diskQuota": _build_quota_payload(ctx)}
 
 
 @app.post("/api/vault/canonize")
 def canonize_item(req: ItemActionRequest):
-    """Переводит черновик в канон (vN.md или Имя.md) либо переключает активный канон."""
+    """Переключает статус канона (canon: true <-> false) с сохранением инвариантов раздела."""
     ctx = vault.resolve_web_vault(req.vault)
     target = vault.resolve_safe_vault_subpath(ctx, req.id)
     if not target.is_file(): raise ValidationError("Канонизировать можно только файл.")
 
-    if target.name.startswith("draft_"):
-        saved_file = vault.save_draft_to_canon(ctx, target)
-    else:
-        # Для уже существующей версии v*.md просто переключаем флаг canon: true
-        for old_file in target.parent.glob("v*.md"):
-            m_old, b_old = vault.read_frontmatter(old_file)
-            if old_file != target and m_old.get("canon") is True:
-                m_old["canon"] = False
-                vault.write_with_frontmatter(old_file, m_old, b_old)
+    saved_file = vault.canonize_file(ctx, target, toggle=True)
 
-        meta, body = vault.read_frontmatter(target)
-        meta["canon"] = True
-        vault.write_with_frontmatter(target, meta, body)
-        saved_file = target
-
-    return {
-        "new_id": saved_file.relative_to(ctx.vault_path).as_posix(),
-        "treeData": vault.build_vault_tree(ctx),
-        "diskQuota": _build_quota_payload(ctx)
-        }
+    return {"new_id": saved_file.relative_to(ctx.vault_path).as_posix(),
+            "treeData": vault.build_vault_tree(ctx),
+            "diskQuota": _build_quota_payload(ctx)}
 
 
 @app.post("/api/generate", status_code=202)

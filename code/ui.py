@@ -39,7 +39,7 @@ def render_help():
     table.add_column("Описание", style=COLORS["subtext"])
 
     table.add_row("/run [1|2|3]", "Выполнить задачу из слота input_N.md (по умолчанию 1)")
-    table.add_row("/save <ID>", "Принять черновик в канон по месту нахождения")
+    table.add_row("/star <ID>", "Принять черновик в канон (★) по месту нахождения")
     table.add_row("/status", "Показать активные черновики во всех папках")
     table.add_row("/key [ключ]", "Установить и проверить API-ключ")
     table.add_row("/setup", "Инициализировать структуру хранилища")

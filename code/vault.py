@@ -5,7 +5,7 @@ from datetime import datetime
 import yaml
 
 import settings
-from errors import PathTraversalSecurityError
+from errors import PathTraversalSecurityError, InvalidFrontmatterError
 
 
 # region blue Regex & Constants
@@ -395,6 +395,7 @@ def migrate_and_sanitize_input(ctx: VaultContext, slot_num: int = 1, available_m
 # region blue Canon Reading & Traversal Security
 '''Этот блок отвечает за сборку контекста для нейросети и безопасность путей'''
 def read_canon_folder_as_text(ctx: VaultContext, folder: Path, exts=(".md",)) -> str:
+    """Считывает только канонические (canon: true) файлы из указанной папки."""
     chunks = []
     if not folder.exists(): return ""
     for p in sorted(folder.rglob("*")):
@@ -405,7 +406,7 @@ def read_canon_folder_as_text(ctx: VaultContext, folder: Path, exts=(".md",)) ->
         except Exception:
             continue
 
-        if meta.get("canon") is False or meta.get("draft") is True: continue
+        if meta.get("canon") is not True: continue
 
         rel = p.relative_to(ctx.vault_path)
         chunks.append(f"--- Файл [{rel}] ---\n{body}\n")
@@ -413,16 +414,20 @@ def read_canon_folder_as_text(ctx: VaultContext, folder: Path, exts=(".md",)) ->
 
 
 def read_entire_vault(ctx: VaultContext, exts=(".md",)) -> str:
-    """Считывает весь утвержденный канон (исключая черновики, неканон и папку диалогов stheno)."""
+    """Считывает канон (canon: true) из lore/chapters и все материалы без ограничений из refs."""
     chunks = []
     scan_dirs = (ctx.lore_dir, ctx.chapters_dir, ctx.refs_dir)
     for base_dir in scan_dirs:
         if not base_dir.exists(): continue
+        is_refs = (base_dir == ctx.refs_dir)
+
         for p in sorted(base_dir.rglob("*")):
-            if not p.is_file() or p.suffix not in exts or p.name == ".gitkeep" or p.name.startswith("draft_"): continue
+            if not p.is_file() or p.suffix not in exts or p.name == ".gitkeep": continue
+            if not is_refs and p.name.startswith("draft_"): continue
 
             try:
-                _, body = read_frontmatter(p)
+                meta, body = read_frontmatter(p)
+                if not is_refs and meta.get("canon") is not True: continue
                 rel = p.relative_to(ctx.vault_path)
                 chunks.append(f"--- [{rel}] ---\n{body}\n")
             except Exception:
@@ -434,12 +439,13 @@ def resolve_file_from_ref(ctx: VaultContext, ref_str: str) -> Path | None:
     raw = str(ref_str or "").strip()
     if not raw: return None
 
-    # 1. Если передано число N — ищем последний канон в chapters/N/
+    # 1. Если передано число N — ищем канонический файл в chapters/N/ (независимо от имени)
     if raw.isdigit():
         chapter_dir = ctx.chapters_dir / raw
         if chapter_dir.is_dir():
             canon_files = []
-            for p in sorted(chapter_dir.glob("v*.md")):
+            for p in sorted(chapter_dir.glob("*.md")):
+                if p.name.startswith("draft_"): continue
                 try:
                     meta, _ = read_frontmatter(p)
                     if meta.get("canon") is True: canon_files.append(p)
@@ -640,8 +646,10 @@ def get_next_global_draft_num(ctx: VaultContext) -> int:
 
 
 def get_chapter_canon_text(chapter_dir: Path) -> str:
+    """Возвращает текст канонического файла главы (независимо от имени файла)."""
     if not chapter_dir.exists() or not chapter_dir.is_dir(): return ""
-    for p in sorted(chapter_dir.glob("v*.md")):
+    for p in sorted(chapter_dir.glob("*.md")):
+        if p.name.startswith("draft_"): continue
         try:
             meta, body = read_frontmatter(p)
             if meta.get("canon") is True: return body
@@ -683,6 +691,26 @@ def determine_draft_target_dir(
     return base_dir
 
 
+def get_structure_for_path(ctx: VaultContext, target_path: Path) -> str:
+    """Определяет структуру раздела (sequence/wiki/chat) по корневой папке пути через prompts.yaml."""
+    try:
+        rel_parts = target_path.resolve().relative_to(ctx.vault_path).parts
+    except (ValueError, RuntimeError):
+        return "sequence"
+
+    if not rel_parts: return "sequence"
+    root_folder = rel_parts[0]
+
+    registry = read_prompts_registry()
+    for mode_key, mode_cfg in registry.get("modes", {}).items():
+        if not isinstance(mode_cfg, dict) or mode_cfg.get("parent"): continue
+        tf = mode_cfg.get("target_folder") or mode_cfg.get("settings", {}).get("target_folder")
+        if tf == root_folder:
+            return mode_cfg.get("structure") or ("chat" if mode_key == "stheno" else "sequence")
+
+    return "wiki" if root_folder == "lore" else "sequence"
+
+
 def write_in_place_draft(
     ctx: VaultContext,
     target_dir: Path,
@@ -690,7 +718,7 @@ def write_in_place_draft(
     mode: str,
     structure: str = "sequence"
 ) -> Path:
-    """Записывает черновик с фиксацией структуры для корректного /save в будущем."""
+    """Записывает черновик с canon: false для последующей проверки и /star."""
     target_dir.mkdir(parents=True, exist_ok=True)
     draft_num = get_next_global_draft_num(ctx)
     draft_path = target_dir / f"draft_{draft_num}.md"
@@ -698,7 +726,7 @@ def write_in_place_draft(
     meta = {
         "draft_id": draft_num,
         "mode": mode,
-        "structure": structure,
+        "canon": False,
         "generated_at": datetime.now().isoformat(timespec="seconds")
     }
     write_with_frontmatter(draft_path, meta, text.strip())
@@ -712,50 +740,31 @@ def find_draft_by_id(ctx: VaultContext, draft_id: int) -> Path | None:
     return None
 
 
-def save_draft_to_canon(ctx: VaultContext, draft_path: Path) -> Path:
-    """Универсально принимает черновик в канон в зависимости от структуры."""
-    meta, body = read_frontmatter(draft_path)
-    parent = draft_path.parent
-    structure = meta.get("structure")
+def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> Path:
+    """
+    Переключает флаг canon на файле (true <-> false).
+    - Дефолтный черновик draft_N.md при канонизации переименовывается по правилам раздела.
+    - Переименованный пользователем файл сохраняет свое имя.
+    - В разделе sequence в одной папке может быть только один canon: true.
+    """
+    meta, body = read_frontmatter(target_path)
+    if "_yaml_error" in meta: raise InvalidFrontmatterError(target_path.name, str(meta["_yaml_error"]))
 
-    # Эвристика обратной совместимости для старых черновиков без поля structure
-    if not structure:
-        structure = "wiki" if (ctx.lore_dir in parent.parents or parent == ctx.lore_dir) else "sequence"
+    is_currently_canon = (meta.get("canon") is True)
+    next_canon = (not is_currently_canon) if toggle else True
 
-    # 1. Структура WIKI (плоские статьи, наименование по H1 заголовку с бэкапом)
-    if structure == "wiki":
-        title_match = TITLE_H1_RE.search(body)
-        if title_match:
-            raw_title = title_match.group(1).strip()
-            safe_title = re.sub(r'[\\/*?:"<>|]', "", raw_title)
-            final_file = parent / f"{safe_title}.md"
-        else:
-            final_file = parent / f"entry_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+    if not next_canon:
+        meta["canon"] = False
+        write_with_frontmatter(target_path, meta, body)
+        return target_path
 
-        if final_file.exists():
-            backup_name = f"{final_file.stem}_bak_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
-            final_file.rename(parent / backup_name)
+    parent = target_path.parent
+    structure = get_structure_for_path(ctx, target_path)
 
-        final_meta = {
-            "canon": True,
-            "updated_at": datetime.now().isoformat(timespec="seconds")
-        }
-        write_with_frontmatter(final_file, final_meta, body)
-        draft_path.unlink(missing_ok=True)
-        return final_file
-
-    # 2. Структура SEQUENCE (версионированные v1, v2 в нумерованных подпапках)
-    existing_versions = sorted(
-        parent.glob("v*.md"),
-        key=lambda p: int(p.stem[1:]) if p.stem[1:].isdigit() else 0
-    )
-
-    next_v = 1
-    if existing_versions:
-        last_v_num = existing_versions[-1].stem[1:]
-        if last_v_num.isdigit(): next_v = int(last_v_num) + 1
-
-        for old_file in existing_versions:
+    # В главах (sequence) сначала гасим канон на всех остальных файлах этой папки независимо от имени
+    if structure == "sequence":
+        for old_file in parent.glob("*.md"):
+            if old_file == target_path: continue
             try:
                 m_old, b_old = read_frontmatter(old_file)
                 if m_old.get("canon") is True:
@@ -764,15 +773,52 @@ def save_draft_to_canon(ctx: VaultContext, draft_path: Path) -> Path:
             except Exception:
                 pass
 
+    # Переименовываем только нетронутые системные файлы draft_N.md
+    if not DRAFT_FILENAME_RE.match(target_path.name):
+        meta["canon"] = True
+        write_with_frontmatter(target_path, meta, body)
+        return target_path
+
+    if structure == "wiki":
+        title_match = TITLE_H1_RE.search(body)
+        safe_title = re.sub(r'[\\/*?:"<>|]', "", title_match.group(1).strip()).strip() if title_match else ""
+        final_file = parent / (f"{safe_title}.md" if safe_title else f"entry_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md")
+
+        if final_file.exists():
+            backup_path = parent / f"{final_file.stem}_bak_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+            final_file.rename(backup_path)
+            # Бэкап старой статьи не должен оставаться активным каноном
+            b_meta, b_body = read_frontmatter(backup_path)
+            if "_yaml_error" not in b_meta and b_meta.get("canon") is True:
+                b_meta["canon"] = False
+                write_with_frontmatter(backup_path, b_meta, b_body)
+
+        final_meta = {
+            "canon": True,
+            "updated_at": datetime.now().isoformat(timespec="seconds")
+            }
+        write_with_frontmatter(final_file, final_meta, body)
+        target_path.unlink(missing_ok=True)
+        return final_file
+
+    # Структура SEQUENCE: вычисляем следующую версию строго по файлам v<число>.md
+    version_nums = [int(p.stem[1:]) for p in parent.glob("v*.md") if p.stem[1:].isdigit()]
+    next_v = max(version_nums) + 1 if version_nums else 1
+
     final_file = parent / f"v{next_v}.md"
     final_meta = {
         "canon": True,
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "version": next_v
-    }
+        }
     write_with_frontmatter(final_file, final_meta, body)
-    draft_path.unlink(missing_ok=True)
+    target_path.unlink(missing_ok=True)
     return final_file
+
+
+def save_draft_to_canon(ctx: VaultContext, draft_path: Path) -> Path:
+    """Принимает черновик в канон (обертка для CLI /star)."""
+    return canonize_file(ctx, draft_path, toggle=False)
 
 
 def log_generation(ctx: VaultContext, log_data: dict) -> None:
@@ -948,6 +994,6 @@ def create_manual_file(ctx: VaultContext, parent_id: str, target_folder: str, st
 
     draft_num = get_next_global_draft_num(ctx)
     file_path = target_dir / f"draft_{draft_num}.md"
-    write_with_frontmatter(file_path, {"draft_id": draft_num, "mode": "manual", "structure": structure}, "")
+    write_with_frontmatter(file_path, {"draft_id": draft_num, "mode": "manual", "canon": False}, "")
     return file_path
 # endregion blue

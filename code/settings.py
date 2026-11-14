@@ -4,7 +4,7 @@ DEFAULT_VAULT_PATH = r"/home/alkrei/Документы/Обсидиан/Stheno"
 DEFAULT_TEMPERATURE = 1.0
 FALLBACK_MODEL = ""
 
-TTL_STATUS_BLOCK = 10.0 # Время жизни служебных системных плашек (/setup, /key, /save) в секундах
+TTL_STATUS_BLOCK = 10.0 # Время жизни служебных системных плашек (/setup, /key, /star) в секундах
 
 import os
 

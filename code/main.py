@@ -74,9 +74,9 @@ def cmd_key(ctx: vault.VaultContext, args: list[str]):
     )
     set_status(status_text, border_color=COLORS["green"], title="[bold green]Настройка API[/bold green]")
 
-def cmd_save(ctx: vault.VaultContext, args: list[str]):
+def cmd_star(ctx: vault.VaultContext, args: list[str]):
     if not args:
-        set_status("Формат: /save <ID>", border_color=COLORS["yellow"], title="[bold yellow]» Формат[/bold yellow]")
+        set_status("Формат: /star <ID>", border_color=COLORS["yellow"], title="[bold yellow]» Формат[/bold yellow]")
         return
 
     try:
@@ -167,8 +167,8 @@ def main():
             cmd_setup(ctx)
         elif cmd == "/key":
             cmd_key(ctx, tokens[1:])
-        elif cmd == "/save":
-            cmd_save(ctx, tokens[1:])
+        elif cmd == "/star":
+            cmd_star(ctx, tokens[1:])
         elif cmd == "/status":
             cmd_status(ctx)
         elif cmd in ("/help", "/?"):
