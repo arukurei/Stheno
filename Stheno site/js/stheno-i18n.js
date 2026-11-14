@@ -130,7 +130,15 @@
         'toast.gen_complete': 'Generation completed successfully.',
         'toast.file_updated': 'File updated successfully.',
         'val.pwd_mismatch': 'Passwords do not match. Please check and try again.',
+        'modal.rename_title': 'Rename item',
+        'modal.new_folder_title': 'Create folder',
+        'modal.name_placeholder': 'Enter name...',
         'toast.vault_deleted': 'Vault deleted.',
+        'toast.renamed': 'Item renamed.',
+        'toast.copied': 'File duplicated.',
+        'toast.deleted': 'Item deleted.',
+        'toast.canonized': 'Saved to canon.',
+        'toast.created': 'Created successfully.',
         'val.api_key_missing': 'API key is missing. Please enter your Gemini API key in the right panel.',
         'val.api_key_invalid': 'Invalid API key. Please check your Gemini API key in the right panel.'
       }
@@ -263,7 +271,15 @@
         'toast.gen_complete': 'Генерацію успішно завершено.',
         'toast.file_updated': 'Файл успішно оновлено.',
         'val.pwd_mismatch': 'Паролі не збігаються. Будь ласка, перевірте ввід.',
+        'modal.rename_title': 'Перейменувати',
+        'modal.new_folder_title': 'Створити папку',
+        'modal.name_placeholder': 'Введіть назву...',
         'toast.vault_deleted': 'Сховище видалено.',
+        'toast.renamed': 'Успішно перейменовано.',
+        'toast.copied': 'Копію файлу створено.',
+        'toast.deleted': 'Елемент видалено.',
+        'toast.canonized': 'Прийнято до канону.',
+        'toast.created': 'Успішно створено.',
         'val.api_key_missing': 'API ключ відсутній. Будь ласка, вкажіть Gemini API ключ на правій панелі.',
         'val.api_key_invalid': 'Недійсний API ключ. Будь ласка, перевірте ваш Gemini API ключ.'
       }

@@ -128,11 +128,32 @@ def acquire_generation_lock(
             )
         yield
 
-    finally: # Гарантированное снятие блокировки при любом исходе генерации
+    finally:  # Гарантированное снятие блокировки при любом исходе генерации
         try:
             with conn:
-                conn.execute("DELETE FROM generation_locks WHERE vault_id = ? AND target_key = ?", (vault_id, target_key))
+                conn.execute("DELETE FROM generation_locks WHERE vault_id = ? AND target_key = ?",(vault_id, target_key))
         except Exception:
             pass
         finally:
             conn.close()
+
+def get_active_locks(vault_id: str) -> list[dict[str, str | float]]:
+    """
+    Очищает протухшие блокировки и возвращает список активных локов для указанного волта.
+    Используется веб-API для восстановления индикации блокировок (в т.ч. после F5).
+    """
+    now = time.time()
+    conn = get_db_connection()
+    try:
+        with conn:
+            conn.execute(
+                "DELETE FROM generation_locks WHERE vault_id = ? AND (? - locked_at) >= ?",
+                (vault_id, now, LOCK_TTL_SECONDS))
+            cursor = conn.execute(
+                "SELECT target_key, lock_type, locked_at FROM generation_locks WHERE vault_id = ?",
+                (vault_id,))
+            rows = cursor.fetchall()
+
+        return [{"target_key": row[0], "lock_type": row[1], "locked_at": row[2]} for row in rows]
+    finally:
+        conn.close()

@@ -151,8 +151,6 @@ modes:
 
 styles:
   default: default.md
-  academic: academic.md
-  creative: creative.md
 
 
 languages:
@@ -160,24 +158,10 @@ languages:
   ru: ru.md
 
 
-models:
-  - gemini-flash-latest
-  - gemini-pro-latest
-
-
 tones:
-  default: default.md
-  neutral: neutral.md
-  dramatic: dramatic.md
-  satirical: satirical.md
-  dark: dark.md
 
 
 views:
-  - default
-  - first-person
-  - third-person
-  - omniscient
 
 
 input_schema:
@@ -194,3 +178,4 @@ input_schema:
   # Если завтра понадобится новое поле — просто напиши его здесь:
   # pov: "third_person"
   # max_tokens: 3000
+  # дефолт это явно указанный здесь или авто режим, когда берется первый из списка

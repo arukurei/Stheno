@@ -451,28 +451,23 @@ def resolve_file_from_ref(ctx: VaultContext, ref_str: str) -> Path | None:
     # 2. Если вики-ссылка [[...]] или путь
     m = WIKILINK_RE.search(raw)
     clean = m.group(1).strip() if m else raw.strip("\"' ")
-    if not clean:
-        return None
+    if not clean: return None
 
     # Защита от path traversal
     clean_rel = clean.lstrip("/\\")
     candidate = ctx.vault_path / clean_rel
 
-    if not ctx.is_inside_vault(candidate):
-        raise PathTraversalSecurityError(clean)
+    if not ctx.is_inside_vault(candidate): raise PathTraversalSecurityError(clean)
 
-    if candidate.is_file():
-        return candidate
-    if candidate.with_suffix(".md").is_file():
-        return candidate.with_suffix(".md")
+    if candidate.is_file(): return candidate
+    if candidate.with_suffix(".md").is_file(): return candidate.with_suffix(".md")
 
     target_name = Path(clean).name
     if not target_name.endswith(".md"):
         target_name += ".md"
 
     for p in ctx.vault_path.rglob(target_name):
-        if p.is_file() and ctx.is_inside_vault(p):
-            return p
+        if p.is_file() and ctx.is_inside_vault(p): return p
 
     return None
 
@@ -627,10 +622,12 @@ def _get_next_sequence_id(paths: list[Path], pattern: re.Pattern) -> int:
     return max(nums) + 1 if nums else 1
 
 
-def resolve_next_chat_path(ctx: VaultContext) -> Path:
-    ctx.stheno_dir.mkdir(parents=True, exist_ok=True)
-    next_num = _get_next_sequence_id(list(ctx.stheno_dir.glob("chat_*.md")), CHAT_FILENAME_RE)
-    return ctx.stheno_dir / f"chat_{next_num}.md"
+def resolve_next_chat_path(ctx: VaultContext, target_folder: str = "stheno") -> Path:
+    """Вычисляет путь к новому файлу диалога в целевой чат-папке."""
+    chat_dir = (ctx.vault_path / target_folder) if target_folder else ctx.stheno_dir
+    chat_dir.mkdir(parents=True, exist_ok=True)
+    next_num = _get_next_sequence_id(list(chat_dir.glob("chat_*.md")), CHAT_FILENAME_RE)
+    return chat_dir / f"chat_{next_num}.md"
 
 
 def get_all_drafts(ctx: VaultContext) -> list[Path]:
@@ -787,3 +784,170 @@ def log_generation(ctx: VaultContext, log_data: dict) -> None:
     except Exception:
         pass
 # endregion mauve
+
+
+# region blue Web API Helpers & Tree Serialization
+def resolve_web_vault(vault_name: str) -> VaultContext:
+    """
+    Возвращает VaultContext для тестовой веб-песочницы web_vaults/.
+    Защищает от path traversal и автоматически инициализирует структуру волта.
+    """
+    raw = str(vault_name or "Vault_1").strip().strip("\"'")
+    safe_name = re.sub(r'[\\/*?:"<>|]', "_", raw).strip(". ") or "Vault_1"
+    target_path = (settings.WEB_VAULTS_DIR / safe_name).resolve()
+
+    if settings.WEB_VAULTS_DIR.resolve() not in target_path.parents: raise PathTraversalSecurityError(raw)
+
+    ctx = VaultContext(target_path)
+    if not is_vault_ready(ctx):
+        run_setup(ctx)
+        sync_vault_config(ctx)
+    return ctx
+
+
+def resolve_safe_vault_subpath(ctx: VaultContext, rel_path: str) -> Path:
+    """Преобразует относительный путь в абсолютный с жесткой проверкой границ хранилища"""
+    clean_rel = str(rel_path or "").strip().lstrip("/\\")
+    if not clean_rel: raise PathTraversalSecurityError(rel_path)
+
+    candidate = (ctx.vault_path / clean_rel).resolve()
+    if not ctx.is_inside_vault(candidate) or candidate == ctx.vault_path: raise PathTraversalSecurityError(clean_rel)
+    return candidate
+
+
+def get_vault_size_bytes(ctx: VaultContext) -> int:
+    """Подсчитывает суммарный вес всех файлов волта в байтах"""
+    if not ctx.vault_path.exists(): return 0
+    return sum(p.stat().st_size for p in ctx.vault_path.rglob("*") if p.is_file())
+
+
+def parse_chat_messages(md_text: str) -> list[dict]:
+    """Разбирает Markdown-коллауты > [!YOU] и > [!STHENO] в массив сообщений для React"""
+    messages = []
+    for idx, match in enumerate(CALLOUT_RE.finditer(md_text), start=1):
+        full_block = match.group(1)
+        tag = match.group(2).upper()
+        if tag not in ("YOU", "STHENO"): continue
+
+        lines = full_block.splitlines()[1:]  # Отбрасываем заголовок > [!TAG]
+        cleaned_lines = [line[2:] if line.startswith("> ") else ("" if line == ">" else line.lstrip(">")) for line in lines]
+        text = "\n".join(cleaned_lines).strip()
+        messages.append({
+            "id": idx,
+            "role": "user" if tag == "YOU" else "stheno",
+            "text": text
+            })
+    return messages
+
+
+def _scan_dir_nodes(ctx: VaultContext, folder: Path) -> list[dict]:
+    """Рекурсивно строит список узлов папок и .md файлов для дерева фронтенда"""
+    if not folder.exists(): return []
+
+    def _sort_key(p: Path):
+        is_file = p.is_file()
+        # Числовые папки глав сортируем численно, остальные по алфавиту
+        num_val = int(p.stem) if p.is_dir() and p.stem.isdigit() else 10**9
+        return (is_file, num_val, p.name.lower())
+
+    nodes = []
+    for entry in sorted(folder.iterdir(), key=_sort_key):
+        if entry.name.startswith("."): continue
+
+        rel_id = entry.relative_to(ctx.vault_path).as_posix()
+        if entry.is_dir():
+            nodes.append({
+                "id": rel_id,
+                "type": "folder",
+                "name": entry.name,
+                "isOpen": True,
+                "children": _scan_dir_nodes(ctx, entry)
+                })
+        elif entry.is_file() and entry.suffix.lower() == ".md":
+            meta, body = read_frontmatter(entry)
+            nodes.append({
+                "id": rel_id,
+                "type": "file",
+                "name": entry.stem,
+                "isCanon": bool(meta.get("canon") is True),
+                "content": body
+                })
+    return nodes
+
+
+def build_vault_tree(ctx: VaultContext) -> dict[str, list[dict]]:
+    """Формирует словарь treeData по всем корневым режимам из prompts.yaml"""
+    registry = read_prompts_registry()
+    modes = registry.get("modes", {})
+    tree: dict[str, list[dict]] = {}
+
+    for mode_key, mode_cfg in modes.items():
+        if not isinstance(mode_cfg, dict) or mode_cfg.get("parent"): continue
+
+        target_folder = mode_cfg.get("target_folder") or mode_cfg.get("settings", {}).get("target_folder")
+        if not target_folder or target_folder in tree: continue
+
+        structure = mode_cfg.get("structure") or ("chat" if mode_key == "stheno" else "sequence")
+        base_dir = ctx.vault_path / target_folder
+        base_dir.mkdir(parents=True, exist_ok=True)
+
+        if structure == "chat":
+            chats = []
+            chat_files = sorted(base_dir.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
+            for p in chat_files:
+                if p.name.startswith("."): continue
+                _, body = read_frontmatter(p)
+                title_m = TITLE_H1_RE.search(body)
+                title = title_m.group(1).strip() if title_m else p.stem
+                chats.append({
+                    "id": p.relative_to(ctx.vault_path).as_posix(),
+                    "type": "chat",
+                    "title": title,
+                    "messages": parse_chat_messages(body)
+                    })
+            tree[target_folder] = chats
+        else:
+            tree[target_folder] = [{
+                "id": f"{target_folder}-root",
+                "type": "folder",
+                "name": target_folder.capitalize(),
+                "isOpen": True,
+                "children": _scan_dir_nodes(ctx, base_dir)
+                }]
+    return tree
+
+
+def save_manual_file_content(ctx: VaultContext, rel_path: str, new_body: str) -> None:
+    """Сохраняет отредактированный текст из браузера на диск, сохраняя YAML frontmatter"""
+    target_path = resolve_safe_vault_subpath(ctx, rel_path)
+    if not target_path.exists() or not target_path.is_file(): raise FileNotFoundError(f"Файл '{rel_path}' не найден")
+
+    meta, _ = read_frontmatter(target_path)
+    if meta and "_yaml_error" not in meta:
+        write_with_frontmatter(target_path, meta, new_body)
+    else:
+        target_path.write_text(new_body, encoding="utf-8")
+
+
+def create_manual_file(ctx: VaultContext, parent_id: str, target_folder: str, structure: str) -> Path:
+    """Создает пустой файл вручную (новую главу в sequence или черновик/заметку)"""
+    base_dir = ctx.vault_path / target_folder
+    base_dir.mkdir(parents=True, exist_ok=True)
+
+    is_root = (not parent_id) or (parent_id == f"{target_folder}-root")
+    if structure == "sequence" and is_root:
+        existing_nums = [d for d in base_dir.iterdir() if d.is_dir() and re.match(r"^\d+$", d.name)]
+        next_num = _get_next_sequence_id(existing_nums, re.compile(r"^(\d+)$"))
+        target_dir = base_dir / str(next_num)
+        target_dir.mkdir(parents=True, exist_ok=True)
+    elif is_root:
+        target_dir = base_dir
+    else:
+        target_dir = resolve_safe_vault_subpath(ctx, parent_id)
+        if target_dir.is_file(): target_dir = target_dir.parent
+
+    draft_num = get_next_global_draft_num(ctx)
+    file_path = target_dir / f"draft_{draft_num}.md"
+    write_with_frontmatter(file_path, {"draft_id": draft_num, "mode": "manual", "structure": structure}, "")
+    return file_path
+# endregion blue

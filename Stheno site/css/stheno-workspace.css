@@ -1096,6 +1096,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.5rem;
   padding: 0 0.85rem 0 1rem;
   cursor: pointer;
   outline: none;
@@ -1112,6 +1113,12 @@ body {
 .ws-select-value {
   font-weight: 600;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  flex: 1 1 auto;
+  min-width: 0;
   transition: color 0.15s ease;
 }
 .ws-select-pill-btn:hover .ws-select-value { color: var(--text-primary); }
@@ -1139,6 +1146,12 @@ body {
   top: calc(100% + 5px);
   left: 0;
   width: 100%;
+  max-height: 220px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-border) transparent;
   background-color: var(--surface-3);
   border: 1.5px solid var(--surface-border);
   border-radius: 12px;
@@ -1146,14 +1159,19 @@ body {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   z-index: 100;
   box-sizing: border-box;
-  flex-direction: column;
-  gap: 3px;
 }
-.ws-dropdown-wrapper.is-open .ws-dropdown-menu { display: flex; }
+.ws-dropdown-menu::-webkit-scrollbar { width: 5px; }
+.ws-dropdown-menu::-webkit-scrollbar-thumb {
+  background-color: var(--surface-border);
+  border-radius: 4px;
+}
+.ws-dropdown-wrapper.is-open .ws-dropdown-menu { display: block; }
 
 .ws-dropdown-item {
+  display: block;
   width: 100%;
   padding: 0.45rem 0.75rem;
+  margin-bottom: 2px;
   background: transparent;
   border: none;
   border-radius: 8px;
@@ -1163,11 +1181,10 @@ body {
   font-family: inherit;
   text-align: left;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   outline: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   transition: background-color 0.12s ease, color 0.12s ease;
   box-sizing: border-box;
 }
