@@ -8,22 +8,7 @@
 const { useState, useEffect, useRef, useCallback, useMemo } = React;
 
 // ==========================================
-// 1. БАЗОВЫЕ СТИЛИ ЛОАДЕРОВ
-// ==========================================
-if (!document.getElementById('stheno-injected-styles')) {
-  const style = document.createElement('style');
-  style.id = 'stheno-injected-styles';
-  style.textContent = `
-    .ws-inline-loader { display: inline-flex; align-items: center; gap: 5px; user-select: none; }
-    .ws-inline-loader .loader-dot { width: 7px; height: 7px; border-radius: 50%; animation: dotPulse 1.4s infinite ease-in-out both; }
-    .ws-tree-generating-dot { width: 7px; height: 7px; border-radius: 50%; background-color: var(--heading-1); margin-left: auto; flex-shrink: 0; animation: dotPulse 1.2s infinite ease-in-out; }
-    .ws-prompt-dock-loader { display: flex; align-items: center; margin-left: auto; padding-right: 6px; }
-  `;
-  document.head.appendChild(style);
-}
-
-// ==========================================
-// 2. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+// 1. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 // ==========================================
 // Защита от рекурсии: вызываем window.t только если это внешняя функция словаря
 const t = (key) => {
@@ -70,7 +55,15 @@ const resolveModeContext = (config, activeCtx) => {
   const targetFolder = rootMode.target_folder || rootMode.settings?.target_folder || "chapters";
   const structure = rootMode.structure || (activeCtx.rootModeKey === 'stheno' ? 'chat' : 'sequence');
   const newIfEmpty = Boolean(activeMode.settings?.new_if_empty ?? rootMode.settings?.new_if_empty);
-  const ui = activeMode.ui || config?.default_ui || {};
+
+  // Надежный мердж UI: если юзер указал label, но забыл цвета — берем цвета из default_ui
+  const defaultUi = config?.default_ui || { accent_color: "var(--accent-1)", accent_bg: "var(--accent-1-soft)" };
+  const rawUi = activeMode.ui || {};
+  const ui = {
+    label: rawUi.label || activeCtx.activeModeKey,
+    accent_color: rawUi.accent_color || defaultUi.accent_color,
+    accent_bg: rawUi.accent_bg || defaultUi.accent_bg
+  };
 
   return { rootMode, activeMode, targetFolder, structure, newIfEmpty, ui };
 };

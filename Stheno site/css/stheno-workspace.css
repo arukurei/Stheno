@@ -62,19 +62,13 @@ body {
 }
 
 /* --------------------------------------------------------------------------
-   АРХИТЕКТУРА РЕЖИМОВ (data-mode на родителе)
+   АРХИТЕКТУРА РЕЖИМОВ
    -------------------------------------------------------------------------- */
 .ws-mode-view {
-  display: none;
+  display: flex;
   width: 100%;
   flex-direction: column;
   gap: 0.75rem;
-}
-
-.workspace-layout[data-mode="chapters"] .ws-mode-view-chapters,
-.workspace-layout[data-mode="lore"]     .ws-mode-view-lore,
-.workspace-layout[data-mode="stheno"]   .ws-mode-view-stheno {
-  display: flex;
 }
 
 /* --------------------------------------------------------------------------
@@ -109,26 +103,6 @@ body {
   border-radius: 8px;
   cursor: pointer;
   display: block;
-}
-
-.ws-logo-fallback-btn {
-  display: none;
-  width: 100%;
-  height: 57px;
-  background-color: var(--btn-secondary-bg);
-  border: 1.5px solid var(--btn-dark-border);
-  border-radius: 10px;
-  color: var(--text-primary);
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  font-size: 0.95rem;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  user-select: none;
-}
-.ws-logo-fallback-btn:hover {
-  background-color: var(--btn-secondary-hover);
 }
 
 .ws-lore-toolbar {
@@ -752,9 +726,6 @@ body {
 .ws-dropdown-item {
   white-space: nowrap;
 }
-.ws-mode-selector-wrap.is-open .ws-mode-menu-up {
-  display: flex;
-}
 
 .ws-mode-menu-item {
   width: 100%;
@@ -780,21 +751,6 @@ body {
 .ws-mode-menu-item:hover {
   background-color: var(--btn-secondary-hover);
   color: var(--text-primary);
-}
-.ws-mode-menu-item[data-mode-item="chapters"].is-active {
-  background-color: var(--callout-orange-bg);
-  border-color: transparent;
-  color: var(--heading-3);
-}
-.ws-mode-menu-item[data-mode-item="lore"].is-active {
-  background-color: var(--callout-blue-bg);
-  border-color: transparent;
-  color: var(--heading-5);
-}
-.ws-mode-menu-item[data-mode-item="stheno"].is-active {
-  background-color: var(--callout-red-bg);
-  border-color: transparent;
-  color: var(--heading-1);
 }
 
 .ws-prompt-input-box {
@@ -1016,30 +972,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-}
-
-.ws-agenda-btn {
-  width: 100%;
-  height: 42px;
-  background-color: var(--btn-secondary-bg);
-  border: 1.5px solid var(--btn-dark-border);
-  border-radius: 12px;
-  color: var(--text-primary);
-  font-size: 1rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  font-family: inherit;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  outline: none;
-  user-select: none;
-  box-sizing: border-box;
-  transition: background-color 0.15s ease;
-}
-.ws-agenda-btn:hover {
-  background-color: var(--btn-secondary-hover);
 }
 
 .vault-disk-status {
@@ -1343,7 +1275,35 @@ body {
   margin-top: 6px;
 }
 
-/* Індикатор пульсації та блокування (білий стандартний текст і точки) */
+/* Індикатор пульсації та блокування */
+.ws-inline-loader {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  user-select: none;
+}
+.ws-inline-loader .loader-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  animation: dotPulse 1.4s infinite ease-in-out both;
+}
+.ws-tree-generating-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--heading-1);
+  margin-left: auto;
+  flex-shrink: 0;
+  animation: dotPulse 1.2s infinite ease-in-out;
+}
+.ws-prompt-dock-loader {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  padding-right: 6px;
+}
+
 .chat-bubble-loader {
   display: flex;
   align-items: center;
