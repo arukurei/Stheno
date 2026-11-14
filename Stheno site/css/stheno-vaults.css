@@ -12,6 +12,7 @@ body {
   justify-content: center;
 }
 
+
 /* ---------------- LAYOUT STRUCTURE ---------------- */
 .vault-app-layout {
   width: 100%;
@@ -22,6 +23,7 @@ body {
   box-sizing: border-box;
   gap: 4vw;
 }
+
 
 /* ------------------- LEFT COLUMN ------------------ */
 .vault-left-col {
@@ -93,6 +95,7 @@ body {
   color: var(--text-primary);
 }
 
+
 /* --- PROFILE CARD & DISK STATUS --- */
 .vault-profile-card {
   flex: 0 0 76px;
@@ -144,10 +147,6 @@ body {
 
 .vault-disk-status {
   display: inline-flex;
-  align-items: baseline;
-  gap: 0.28rem;
-  user-select: none;
-  font-family: inherit;
   padding: 0.5rem 1rem;
   border-radius: 12px;
   background-color: transparent;
@@ -162,11 +161,6 @@ body {
   border-color: var(--surface-border);
 }
 
-.disk-label { font-size: 0.95rem; font-weight: 600; color: var(--text-muted); }
-.disk-value { font-size: 1.05rem; font-weight: 700; color: var(--text-primary); }
-.disk-unit { font-size: 0.88rem; font-weight: 600; color: var(--text-muted); }
-.disk-sep { font-size: 0.95rem; color: var(--input-focus); margin: 0 0.1rem; }
-.disk-badge { font-size: 0.95rem; font-weight: 700; color: var(--heading-5); margin-left: 0.2rem; }
 
 /* ------------------ RIGHT COLUMN ------------------ */
 .vault-right-col {
@@ -235,69 +229,8 @@ body {
   margin: 0;
 }
 
-/* ------------- MODALS & CONTEXT MENU -------------- */
-.context-menu {
-  display: none;
-  position: absolute;
-  background-color: var(--surface-3);
-  border: 1.5px solid var(--surface-border);
-  border-radius: 12px;
-  padding: 0.4rem;
-  width: max-content;
-  min-width: 160px;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.6);
-  z-index: 100;
-  flex-direction: column;
-  gap: 0.35rem;
-  box-sizing: border-box;
-}
 
-.context-item {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  width: 100%;
-  height: 34px;
-  padding: 0 0.85rem 0 0.65rem;
-  background-color: var(--btn-secondary-bg);
-  border: 1px solid var(--btn-dark-border);
-  border-radius: 8px;
-  color: var(--text-primary);
-  font-size: 0.85rem;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  box-sizing: border-box;
-}
-.context-item:hover { background-color: var(--btn-secondary-hover); }
-.context-item.danger:hover { background-color: var(--heading-1); color: #fff; }
-
-.modal-overlay {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background-color: rgba(0, 0, 0, 0.65);
-  z-index: 200;
-  align-items: center;
-  justify-content: center;
-  backdrop-filter: blur(2px);
-}
-
-.modal-box {
-  width: 100%;
-  max-width: 360px;
-  border: 2px solid var(--surface-border);
-  border-radius: 18px;
-  padding: 1.5rem;
-  background-color: var(--surface-3);
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  box-shadow: 0 12px 36px rgba(0,0,0,0.7);
-}
-.modal-title { text-align: center; font-size: 1.2rem; font-weight: 700; color: var(--text-primary); }
-
-/* --- STORAGE MODAL TABLE --- */
+/* ------------- STORAGE BREAKDOWN MODAL ------------ */
 .modal-box.storage-modal-box {
   max-width: 520px;
 }
@@ -322,6 +255,7 @@ body {
 .storage-table tbody tr:hover {
   background-color: var(--surface-2);
 }
+
 
 /* ----------- MEDIA QUERIES (RESPONSIVE) ----------- */
 @media (max-width: 960px) {

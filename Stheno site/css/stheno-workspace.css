@@ -1,8 +1,4 @@
-/** !!! СДЕЛАТЬ С ВОРКСПЕЙСОМ !!! */
-/* ==========================================================================
-   STHENO WORKSPACE — МОДУЛЬНЫЕ СТИЛИ РАБОЧЕГО ПРОСТРАНСТВА
-   ========================================================================== */
-
+/* ------------ CORE VARIABLES & GLOBALS ------------ */
 :root {
   --ws-col-width: clamp(260px, 20vw, 320px);
 }
@@ -19,7 +15,7 @@ body {
   box-sizing: border-box;
 }
 
-/* 3-колоночный каркас приложения */
+/* ---------------- LAYOUT STRUCTURE ---------------- */
 .workspace-layout {
   width: 100%;
   height: 100%;
@@ -41,39 +37,20 @@ body {
   box-sizing: border-box;
 }
 
-/* Общий стиль штрихованных карточек */
-.hatched-card {
-  border: 2px solid var(--surface-border);
-  background-color: var(--surface-3);
-  background-image: repeating-linear-gradient(
-    -45deg,
-    rgba(255, 255, 255, 0.025),
-    rgba(255, 255, 255, 0.025) 3px,
-    transparent 3px,
-    transparent 9px
-  );
-  box-sizing: border-box;
-}
-
-/* Чистый фон без штриховки для боковых колонок */
 .ws-col-left .hatched-card,
 .ws-col-right .hatched-card {
   background-image: none !important;
 }
 
-/* --------------------------------------------------------------------------
-   АРХИТЕКТУРА РЕЖИМОВ
-   -------------------------------------------------------------------------- */
-.ws-mode-view {
-  display: flex;
+.ws-divider {
   width: 100%;
-  flex-direction: column;
-  gap: 0.75rem;
+  height: 1.5px;
+  background-color: var(--surface-border);
+  border: none;
+  margin: 0;
 }
 
-/* --------------------------------------------------------------------------
-   ЛЕВАЯ КОЛОНКА
-   -------------------------------------------------------------------------- */
+/* ------------------- LEFT COLUMN ------------------ */
 .ws-col-left {
   gap: 1.25rem;
 }
@@ -105,6 +82,14 @@ body {
   display: block;
 }
 
+.ws-mode-view {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* --- WIKI TOOLBAR --- */
 .ws-lore-toolbar {
   display: flex;
   align-items: center;
@@ -146,13 +131,7 @@ body {
   transition: stroke 0.15s ease;
 }
 
-/* Lore tree container */
-#tree-lore-content {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
+/* --- CHAT HISTORY LIST --- */
 .ws-stheno-new-btn {
   width: 100%;
   height: 44px;
@@ -172,9 +151,7 @@ body {
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   box-sizing: border-box;
 }
-.ws-stheno-new-btn:hover {
-  background-color: var(--btn-secondary-hover);
-}
+.ws-stheno-new-btn:hover { background-color: var(--btn-secondary-hover); }
 .ws-stheno-new-btn.is-active {
   background-color: var(--callout-red-bg);
   border-color: transparent;
@@ -203,10 +180,7 @@ body {
   margin-left: 0;
   margin-right: 0;
 }
-
-.ws-chat-history-list li {
-  width: 100%;
-}
+.ws-chat-history-list li { width: 100%; }
 
 .ws-chat-item-btn {
   width: 100%;
@@ -239,14 +213,7 @@ body {
   font-weight: 700;
 }
 
-.ws-divider {
-  width: 100%;
-  height: 1.5px;
-  background-color: var(--surface-border);
-  border: none;
-  margin: 0;
-}
-
+/* --- FILE TREE --- */
 .ws-tree-container {
   flex: 1 1 auto;
   min-height: 0;
@@ -269,6 +236,7 @@ body {
   margin-left: 0.85rem;
   padding-left: 0.65rem;
   border-left: 1.5px solid var(--surface-border);
+  overflow: visible;
 }
 
 .ws-folder-pill {
@@ -319,12 +287,8 @@ body {
   transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.15s ease;
   flex-shrink: 0;
 }
-.ws-folder-pill:hover .ws-folder-chevron {
-  stroke: var(--text-primary);
-}
-.ws-folder-pill.is-collapsed .ws-folder-chevron {
-  transform: rotate(-90deg);
-}
+.ws-folder-pill:hover .ws-folder-chevron { stroke: var(--text-primary); }
+.ws-folder-pill.is-collapsed .ws-folder-chevron { transform: rotate(-90deg); }
 
 .ws-add-file-btn {
   width: 28px;
@@ -341,9 +305,7 @@ body {
   padding: 0;
   transition: background-color 0.15s ease;
 }
-.ws-add-file-btn:hover {
-  background-color: var(--btn-secondary-hover);
-}
+.ws-add-file-btn:hover { background-color: var(--btn-secondary-hover); }
 .ws-add-file-btn svg {
   width: 14px;
   height: 14px;
@@ -373,6 +335,10 @@ body {
   box-sizing: border-box;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
+.ws-file-pill:hover {
+  background-color: var(--btn-secondary-hover);
+  color: var(--text-primary);
+}
 
 .ws-file-name {
   flex: 1 1 auto;
@@ -381,32 +347,18 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ws-file-pill:hover {
-  background-color: var(--btn-secondary-hover);
-  color: var(--text-primary);
-}
 
-/* Полноширинная плашка файла в дереве:
-   Компенсирует ступенчатые отступы веток, растягивая подсветку на 100% ширины колонки */
-.ws-tree-branch {
-  overflow: visible;
-}
-
-/* 1-й уровень вложенности (файлы сразу внутри корневой папки, напр. в Lore) */
+/* Full-width branch highlight compensation */
 .ws-tree-branch > .ws-file-pill {
   margin-left: -1.5rem;
   padding-left: 2.35rem;
   width: calc(100% + 1.5rem);
 }
-
-/* 2-й уровень вложенности (файлы внутри подпапок, напр. Chapters -> Chapter 1 -> Draft_1) */
 .ws-tree-branch .ws-tree-branch > .ws-file-pill {
   margin-left: -3rem;
   padding-left: 3.85rem;
   width: calc(100% + 3rem);
 }
-
-/* 3-й уровень вложенности (глубокие вложенные папки) */
 .ws-tree-branch .ws-tree-branch .ws-tree-branch > .ws-file-pill {
   margin-left: -4.5rem;
   padding-left: 5.35rem;
@@ -431,17 +383,54 @@ body {
   line-height: 1;
   flex-shrink: 0;
   margin-left: auto;
-  color: var(--heading-3); /* Постоянно жёлтая для глав */
+  color: var(--heading-3);
 }
-
-/* В ветке Lore звёздочка всегда горит фирменным синим */
-#tree-view-lore .ws-canon-star {
+[data-structure="wiki"] .ws-canon-star {
   color: var(--heading-5);
 }
 
-/* --------------------------------------------------------------------------
-   ЦЕНТРАЛЬНАЯ ОБЛАСТЬ (НАДЕЖНЫЙ ВЕРТИКАЛЬНЫЙ ПОТОК)
-   -------------------------------------------------------------------------- */
+/* --- BOTTOM ACTION BAR --- */
+.ws-bottom-bar {
+  flex: 0 0 74px;
+  height: 74px;
+  border-radius: 18px;
+  padding: 0 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+}
+
+.ws-circle-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  text-decoration: none;
+  border: 2px solid var(--surface-4);
+  transform: none !important;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.btn-ws-logout { background-color: var(--callout-red-bg); }
+.btn-ws-logout:hover { background-color: color-mix(in srgb, var(--callout-red-accent) 12%, var(--callout-red-bg)); }
+.btn-ws-logout svg { stroke: var(--callout-red-accent); fill: none; width: 24px; height: 24px; }
+
+.btn-ws-settings { background-color: var(--callout-blue-bg); }
+.btn-ws-settings:hover { background-color: color-mix(in srgb, var(--callout-blue-accent) 12%, var(--callout-blue-bg)); }
+.btn-ws-settings svg { fill: var(--callout-blue-accent); width: 20px; height: 20px; }
+
+.btn-ws-export { background-color: var(--callout-orange-bg); }
+.btn-ws-export:hover { background-color: color-mix(in srgb, var(--heading-3) 7%, var(--callout-orange-bg)); }
+.btn-ws-export svg { stroke: var(--heading-3); fill: none; width: 22px; height: 22px; }
+
+/* ----------------- CENTER COLUMN ------------------ */
 .ws-col-center {
   height: 100%;
   min-height: 0;
@@ -487,6 +476,7 @@ body {
   text-align: center;
   user-select: none;
 }
+
 .ws-empty-state-title {
   font-size: 1.05rem;
   font-weight: 700;
@@ -530,6 +520,7 @@ body {
   gap: 0.85rem;
   user-select: none;
 }
+
 .ws-lore-pencil-btn {
   width: 44px;
   height: 44px;
@@ -556,6 +547,7 @@ body {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
 .ws-lore-manual-text {
   font-size: 1.05rem;
   font-weight: 700;
@@ -563,6 +555,7 @@ body {
   letter-spacing: -0.01em;
 }
 
+/* --- MARKDOWN EDITOR --- */
 .ws-active-document-view {
   display: none;
   width: 100%;
@@ -604,10 +597,222 @@ body {
   box-sizing: border-box;
   padding: 0;
 }
+.ws-md-textarea[readonly] {
+  cursor: not-allowed;
+  opacity: 0.9;
+}
 
-/* --------------------------------------------------------------------------
-   НИЖНЯЯ ПЛАШКА ВВОДА
-   -------------------------------------------------------------------------- */
+/* --- CHAT THREAD --- */
+.ws-chat-thread-card {
+  width: 100%;
+  max-width: 740px;
+  height: 100%;
+  border-radius: 0;
+  border: none !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  padding: 1rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+  overflow-y: auto;
+  box-sizing: border-box;
+  margin: 0 auto;
+}
+.ws-chat-thread-card::-webkit-scrollbar { width: 6px; }
+.ws-chat-thread-card::-webkit-scrollbar-track { background: transparent; }
+.ws-chat-thread-card::-webkit-scrollbar-thumb {
+  background-color: var(--surface-border);
+  border-radius: 4px;
+}
+
+.chat-bubble {
+  min-width: 140px;
+  max-width: 82%;
+  padding: 1rem 1.25rem;
+  border-radius: 16px;
+  font-size: 0.98rem;
+  line-height: 1.55;
+  word-break: break-word;
+  white-space: pre-wrap;
+  position: relative;
+  box-sizing: border-box;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  animation: bubbleAppear 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  margin-top: 6px;
+}
+
+@keyframes bubbleAppear {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.chat-bubble-user {
+  align-self: flex-end;
+  background-color: color-mix(in srgb, var(--heading-1) 12%, var(--surface-3));
+  border: none !important;
+  color: var(--text-primary);
+  border-bottom-right-radius: 4px;
+}
+
+.chat-bubble-stheno {
+  align-self: flex-start;
+  background-color: color-mix(in srgb, var(--heading-1) 18%, var(--surface-3));
+  border: none !important;
+  color: var(--text-primary);
+  border-bottom-left-radius: 4px;
+}
+
+.chat-bubble.is-bubble-error {
+  background-color: var(--callout-red-bg) !important;
+  border-color: var(--heading-1) !important;
+}
+
+.bubble-sender-name {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  margin-bottom: 0.35rem;
+}
+.chat-bubble-user .bubble-sender-name { color: var(--heading-1); text-align: right; }
+.chat-bubble-stheno .bubble-sender-name { color: var(--heading-1); text-align: left; }
+
+.chat-bubble-actions {
+  position: absolute;
+  top: -14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  background-color: var(--surface-3);
+  border: 1px solid var(--surface-border);
+  border-radius: 999px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  z-index: 10;
+}
+.chat-bubble:hover .chat-bubble-actions {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.bubble-tool-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.bubble-tool-btn:hover {
+  background-color: var(--btn-secondary-hover);
+  color: var(--text-primary);
+}
+.bubble-tool-btn.btn-trash:hover {
+  background-color: var(--callout-red-bg);
+  color: var(--heading-1);
+}
+.bubble-tool-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bubble-edit-area {
+  width: 100%;
+  min-height: 70px;
+  background-color: var(--input-bg);
+  border: 1.5px solid var(--surface-border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.95rem;
+  padding: 0.5rem;
+  resize: vertical;
+  box-sizing: border-box;
+}
+.bubble-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+
+/* --- LOADERS --- */
+.ws-inline-loader {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  user-select: none;
+}
+.ws-inline-loader .loader-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  animation: dotPulse 1.4s infinite ease-in-out both;
+}
+
+.ws-tree-generating-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--heading-1);
+  margin-left: auto;
+  flex-shrink: 0;
+  animation: dotPulse 1.2s infinite ease-in-out;
+}
+
+.ws-prompt-dock-loader {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  padding-right: 6px;
+}
+
+.chat-bubble-loader {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.loader-dot {
+  width: 8px;
+  height: 8px;
+  background-color: var(--text-primary);
+  border-radius: 50%;
+  animation: dotPulse 1.4s infinite ease-in-out both;
+}
+.loader-dot:nth-child(1) { animation-delay: -0.32s; }
+.loader-dot:nth-child(2) { animation-delay: -0.16s; }
+
+@keyframes dotPulse {
+  0%, 80%, 100% { transform: scale(0); opacity: 0.3; }
+  40% { transform: scale(1); opacity: 1; }
+}
+
+
+/* --- PROMPT DOCK --- */
 .ws-prompt-dock {
   flex: 0 0 auto;
   width: 100%;
@@ -678,7 +883,6 @@ body {
   color: var(--surface-4);
 }
 
-/* Деревоподібне вертикальне меню режимів */
 .ws-mode-menu-up {
   display: none;
   position: absolute;
@@ -701,7 +905,6 @@ body {
   display: flex;
 }
 
-/* Дочірня гілка підрежимів із вертикальною направляючою лінією (стиль як у лівому дереві) */
 .ws-mode-tree-branch {
   display: flex;
   flex-direction: column;
@@ -711,20 +914,6 @@ body {
   border-left: 1.5px solid var(--surface-border);
   margin-top: 2px;
   margin-bottom: 3px;
-}
-
-/* Підсвічування активного режиму */
-.ws-mode-menu-item {
-  white-space: nowrap;
-}
-.ws-mode-menu-item.is-active {
-  background-color: var(--bar-accent-bg) !important;
-  color: var(--bar-accent) !important;
-  font-weight: 700;
-  border-radius: 8px;
-}
-.ws-dropdown-item {
-  white-space: nowrap;
 }
 
 .ws-mode-menu-item {
@@ -737,6 +926,7 @@ body {
   font-size: 0.88rem;
   font-weight: 700;
   font-family: inherit;
+  white-space: nowrap;
   cursor: pointer;
   outline: none;
   display: flex;
@@ -751,6 +941,12 @@ body {
 .ws-mode-menu-item:hover {
   background-color: var(--btn-secondary-hover);
   color: var(--text-primary);
+}
+.ws-mode-menu-item.is-active {
+  background-color: var(--bar-accent-bg) !important;
+  color: var(--bar-accent) !important;
+  font-weight: 700;
+  border-radius: 8px;
 }
 
 .ws-prompt-input-box {
@@ -783,9 +979,51 @@ body {
   font-size: 0.92rem;
 }
 
-/* --------------------------------------------------------------------------
-   ПРАВАЯ КОЛОНКА
-   -------------------------------------------------------------------------- */
+.ws-prompt-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  margin-top: 0.65rem;
+}
+
+.ws-send-pill-btn {
+  height: 30px;
+  padding: 0 1.25rem;
+  border-radius: 9px;
+  border: 1.5px solid var(--bar-accent);
+  background-color: var(--bar-accent-bg);
+  color: var(--bar-accent);
+  font-size: 0.86rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  text-transform: lowercase;
+  letter-spacing: 0.04em;
+  transition: all 0.15s ease;
+}
+.ws-send-pill-btn:hover:not(:disabled) {
+  background-color: var(--bar-accent);
+  color: var(--surface-4);
+}
+.ws-send-pill-btn:disabled,
+.ws-send-pill-btn.is-disabled {
+  opacity: 0.65 !important;
+  cursor: not-allowed !important;
+  border: 1.5px solid var(--text-muted) !important;
+  background-color: transparent !important;
+  color: var(--text-muted) !important;
+  pointer-events: none;
+}
+
+
+/* ------------------ RIGHT COLUMN ------------------ */
 .ws-col-right {
   gap: 1.25rem;
 }
@@ -809,18 +1047,15 @@ body {
   text-align: center;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
-
 .ws-apikey-input::placeholder,
 .ws-agenda-input::placeholder {
   color: var(--text-muted);
   font-size: 0.88rem;
 }
-
 .ws-apikey-input:hover:not(:focus),
 .ws-agenda-input:hover:not(:focus) {
   background-color: var(--btn-secondary-hover) !important;
 }
-
 .ws-apikey-input:focus,
 .ws-agenda-input:focus {
   border-color: var(--heading-1) !important;
@@ -868,22 +1103,18 @@ body {
   box-sizing: border-box;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.ws-select-pill-btn:hover {
-  background-color: var(--btn-secondary-hover);
-}
+.ws-select-pill-btn:hover { background-color: var(--btn-secondary-hover); }
 .ws-dropdown-wrapper.is-open .ws-select-pill-btn {
   background-color: var(--btn-secondary-hover);
   border-color: var(--surface-border);
 }
+
 .ws-select-value {
   font-weight: 600;
   color: var(--text-muted);
   transition: color 0.15s ease;
 }
-
-.ws-select-pill-btn:hover .ws-select-value {
-  color: var(--text-primary);
-}
+.ws-select-pill-btn:hover .ws-select-value { color: var(--text-primary); }
 
 .ws-pill-chevron {
   width: 14px;
@@ -896,9 +1127,7 @@ body {
   flex-shrink: 0;
   transition: transform 0.2s ease, stroke 0.15s ease;
 }
-.ws-select-pill-btn:hover .ws-pill-chevron {
-  stroke: var(--text-primary);
-}
+.ws-select-pill-btn:hover .ws-pill-chevron { stroke: var(--text-primary); }
 .ws-dropdown-wrapper.is-open .ws-pill-chevron {
   transform: rotate(180deg);
   stroke: var(--text-primary);
@@ -920,9 +1149,7 @@ body {
   flex-direction: column;
   gap: 3px;
 }
-.ws-dropdown-wrapper.is-open .ws-dropdown-menu {
-  display: flex;
-}
+.ws-dropdown-wrapper.is-open .ws-dropdown-menu { display: flex; }
 
 .ws-dropdown-item {
   width: 100%;
@@ -935,6 +1162,7 @@ body {
   font-weight: 600;
   font-family: inherit;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
   outline: none;
   display: flex;
@@ -975,421 +1203,5 @@ body {
 }
 
 .vault-disk-status {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 0.28rem;
-  user-select: none;
-  font-family: inherit;
   padding-top: 0.2rem;
-}
-.disk-label {
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  margin-right: 0.15rem;
-}
-.disk-value {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-.disk-unit {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-.disk-sep {
-  font-size: 0.95rem;
-  color: var(--input-focus);
-  margin: 0 0.1rem;
-}
-.disk-badge {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--heading-5);
-  margin-left: 0.2rem;
-}
-
-/* --------------------------------------------------------------------------
-   НИЖНЯЯ ПАНЕЛЬ ДЕЙСТВИЙ
-   -------------------------------------------------------------------------- */
-.ws-bottom-bar {
-  flex: 0 0 74px;
-  height: 74px;
-  border-radius: 18px;
-  padding: 0 1.25rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1.25rem;
-}
-
-.ws-circle-btn {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  text-decoration: none;
-  border: 2px solid var(--surface-4);
-  transform: none !important;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  outline: none;
-}
-.btn-ws-logout { background-color: var(--callout-red-bg); }
-.btn-ws-logout:hover { background-color: color-mix(in srgb, var(--callout-red-accent) 12%, var(--callout-red-bg)); }
-.btn-ws-logout svg { stroke: var(--callout-red-accent); fill: none; width: 24px; height: 24px; }
-
-.btn-ws-settings { background-color: var(--callout-blue-bg); }
-.btn-ws-settings:hover { background-color: color-mix(in srgb, var(--callout-blue-accent) 12%, var(--callout-blue-bg)); }
-.btn-ws-settings svg { fill: var(--callout-blue-accent); width: 20px; height: 20px; }
-
-.btn-ws-export { background-color: var(--callout-orange-bg); }
-.btn-ws-export:hover { background-color: color-mix(in srgb, var(--heading-3) 7%, var(--callout-orange-bg)); }
-.btn-ws-export svg { stroke: var(--heading-3); fill: none; width: 22px; height: 22px; }
-
-/* --------------------------------------------------------------------------
-   КОНТЕКСТНОЕ МЕНЮ И МОДАЛКА
-   -------------------------------------------------------------------------- */
-.context-menu {
-  display: none;
-  position: absolute;
-  background-color: var(--surface-3);
-  border: 1.5px solid var(--surface-border);
-  border-radius: 12px;
-  padding: 0.4rem;
-  width: max-content;
-  min-width: 160px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
-  z-index: 200;
-  flex-direction: column;
-  gap: 0.35rem;
-  box-sizing: border-box;
-}
-.context-item {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  width: 100%;
-  height: 34px;
-  padding: 0 0.85rem 0 0.65rem;
-  background-color: var(--btn-secondary-bg);
-  border: 1px solid var(--btn-dark-border);
-  border-radius: 8px;
-  color: var(--text-primary);
-  font-size: 0.85rem;
-  font-weight: 600;
-  font-family: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-  box-sizing: border-box;
-}
-.context-item:hover { background-color: var(--btn-secondary-hover); }
-.context-item.danger:hover { background-color: var(--heading-1); color: #fff; }
-
-.modal-overlay {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background-color: rgba(0, 0, 0, 0.65);
-  z-index: 300;
-  align-items: center;
-  justify-content: center;
-  backdrop-filter: blur(2px);
-}
-.modal-box {
-  width: 100%;
-  max-width: 360px;
-  border: 2px solid var(--surface-border);
-  border-radius: 18px;
-  padding: 1.5rem;
-  background-color: var(--surface-3);
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
-}
-.modal-title { text-align: center; font-size: 1.2rem; font-weight: 700; color: var(--text-primary); }
-
-/* ==========================================================================
-   REACT CHAT BUBBLES & INTERACTIVE UI (Лабораторна робота №4)
-   ========================================================================== */
-
-/* Прозорий контейнер стрічки чату (без сірої рамки-коробки) */
-.ws-chat-thread-card {
-  width: 100%;
-  max-width: 740px;
-  height: 100%;
-  border-radius: 0;
-  border: none !important;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  padding: 1rem 0.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1.2rem;
-  overflow-y: auto;
-  box-sizing: border-box;
-  margin: 0 auto;
-}
-
-/* Скроллбар для вікна чату */
-.ws-chat-thread-card::-webkit-scrollbar {
-  width: 6px;
-}
-.ws-chat-thread-card::-webkit-scrollbar-track {
-  background: transparent;
-}
-.ws-chat-thread-card::-webkit-scrollbar-thumb {
-  background-color: var(--surface-border);
-  border-radius: 4px;
-}
-
-/* Загальні властивості хмаринки з підтримкою спливаючого тулбара */
-.chat-bubble {
-  min-width: 140px; /* Гарантує, що тулбар дій не звисає на коротких репліках */
-  max-width: 82%;
-  padding: 1rem 1.25rem;
-  border-radius: 16px;
-  font-size: 0.98rem;
-  line-height: 1.55;
-  word-break: break-word;
-  white-space: pre-wrap;
-  position: relative;
-  box-sizing: border-box;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-  animation: bubbleAppear 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  margin-top: 6px;
-}
-
-@keyframes bubbleAppear {
-  from { opacity: 0; transform: translateY(8px) scale(0.98); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-/* Хмаринка користувача (праворуч, обводка 0, кораллова гама в тон Сфено) */
-.chat-bubble-user {
-  align-self: flex-end;
-  background-color: color-mix(in srgb, var(--heading-1) 12%, var(--surface-3));
-  border: none !important;
-  color: var(--text-primary);
-  border-bottom-right-radius: 4px;
-}
-
-/* Хмаринка Сфено (ліворуч, обводка 0, насичений коралловий тон) */
-.chat-bubble-stheno {
-  align-self: flex-start;
-  background-color: color-mix(in srgb, var(--heading-1) 18%, var(--surface-3));
-  border: none !important;
-  color: var(--text-primary);
-  border-bottom-left-radius: 4px;
-}
-
-/* Повідомлення про помилку генерації */
-.chat-bubble.is-bubble-error {
-  background-color: var(--callout-red-bg) !important;
-  border-color: var(--heading-1) !important;
-}
-
-/* Спливаючий екшен-бар дій (Hover Action Toolbar за ескізом) */
-.chat-bubble-actions {
-  position: absolute;
-  top: -14px;
-  right: 14px;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 3px 6px;
-  background-color: var(--surface-3);
-  border: 1px solid var(--surface-border);
-  border-radius: 999px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(4px);
-  transition: opacity 0.15s ease, transform 0.15s ease;
-  z-index: 10;
-}
-.chat-bubble:hover .chat-bubble-actions {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
-}
-
-.bubble-tool-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  transition: background-color 0.12s ease, color 0.12s ease;
-}
-.bubble-tool-btn:hover {
-  background-color: var(--btn-secondary-hover);
-  color: var(--text-primary);
-}
-.bubble-tool-btn.btn-trash:hover {
-  background-color: var(--callout-red-bg);
-  color: var(--heading-1);
-}
-.bubble-tool-btn svg {
-  width: 14px;
-  height: 14px;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* Інлайн-редагування повідомлення */
-.bubble-edit-area {
-  width: 100%;
-  min-height: 70px;
-  background-color: var(--input-bg);
-  border: 1.5px solid var(--surface-border);
-  border-radius: 8px;
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 0.95rem;
-  padding: 0.5rem;
-  resize: vertical;
-  box-sizing: border-box;
-}
-.bubble-edit-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-/* Індикатор пульсації та блокування */
-.ws-inline-loader {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  user-select: none;
-}
-.ws-inline-loader .loader-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  animation: dotPulse 1.4s infinite ease-in-out both;
-}
-.ws-tree-generating-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background-color: var(--heading-1);
-  margin-left: auto;
-  flex-shrink: 0;
-  animation: dotPulse 1.2s infinite ease-in-out;
-}
-.ws-prompt-dock-loader {
-  display: flex;
-  align-items: center;
-  margin-left: auto;
-  padding-right: 6px;
-}
-
-.chat-bubble-loader {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--text-primary);
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.loader-dot {
-  width: 8px;
-  height: 8px;
-  background-color: var(--text-primary);
-  border-radius: 50%;
-  animation: dotPulse 1.4s infinite ease-in-out both;
-}
-
-.bubble-sender-name {
-  display: block;
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  margin-bottom: 0.35rem;
-}
-.chat-bubble-user .bubble-sender-name { color: var(--heading-1); text-align: right; }
-.chat-bubble-stheno .bubble-sender-name { color: var(--heading-1); text-align: left; }
-
-.loader-dot:nth-child(1) { animation-delay: -0.32s; }
-.loader-dot:nth-child(2) { animation-delay: -0.16s; }
-
-@keyframes dotPulse {
-  0%, 80%, 100% { transform: scale(0); opacity: 0.3; }
-  40% { transform: scale(1); opacity: 1; }
-}
-
-/* Стан блокування елементів інтерфейсу */
-.is-locked {
-  pointer-events: none !important;
-  opacity: 0.6 !important;
-  cursor: not-allowed !important;
-}
-
-/* Нижній рядок дій у плашці вводу (кнопка Send) */
-.ws-prompt-bottom-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  width: 100%;
-  margin-top: 0.65rem;
-}
-
-/* Кнопка Send у фірмовому стилі пілюлі режимів */
-.ws-send-pill-btn {
-  height: 30px;
-  padding: 0 1.25rem;
-  border-radius: 9px;
-  border: 1.5px solid var(--bar-accent);
-  background-color: var(--bar-accent-bg);
-  color: var(--bar-accent);
-  font-size: 0.86rem;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  outline: none;
-  user-select: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  text-transform: lowercase;
-  letter-spacing: 0.04em;
-  transition: all 0.15s ease;
-}
-
-.ws-send-pill-btn:hover:not(:disabled) {
-  background-color: var(--bar-accent);
-  color: var(--surface-4);
-}
-
-/* Неактивний стан кнопки: чіткий контур, контрастний текст без розмиття */
-.ws-send-pill-btn:disabled,
-.ws-send-pill-btn.is-disabled {
-  opacity: 0.65 !important;
-  cursor: not-allowed !important;
-  border: 1.5px solid var(--text-muted) !important;
-  background-color: transparent !important;
-  color: var(--text-muted) !important;
-  pointer-events: none;
 }

@@ -1,7 +1,4 @@
-/** !!! СДЕЛАТЬ С ВОРКСПЕЙСОМ !!! */
-/* ==========================================================================
-   1. ПІДКЛЮЧЕННЯ ШРИФТУ LIBRON ТА ЗМІННІ
-   ========================================================================== */
+/* ------------ CORE VARIABLES & GLOBALS ------------ */
 @font-face {
   font-family: 'Libron';
   src: url('../Libron/Libron-Regular.ttf') format('truetype');
@@ -19,28 +16,28 @@
 }
 
 :root {
-  /* Повідомляємо браузеру на рівні рушія, що весь документ темний (вбиває жовтизну) */
   color-scheme: dark;
 
-  /* ===== Поверхні (4 ступені глибини, темніше = глибше) ===== */
+  /* Surfaces */
   --surface-border: #3a3b3f;
-  --surface-2: #24262a;   /* картки / підняті елементи */
-  --surface-3: #202225;   /* шапка, підвал, тіні */
-  --surface-4: #17191c;   /* фон сайту, неактивні кнопки, розділювачі */
+  --surface-2: #24262a;
+  --surface-3: #202225;
+  --surface-4: #17191c;
 
-  /* ===== Текст ===== */
+  /* Typography */
   --text-primary: #fbfbfb;
   --text-muted: #9a9ca6;
+  --font-main: 'Libron', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 
-  /* ===== Акцент 1 (основний, фіолетовий) ===== */
+  /* Primary Accent */
   --accent-1: #8a5cf5;
   --accent-1-hover: #b05cd6;
   --accent-1-soft: rgba(138, 92, 245, 0.18);
-  --accent-1-light: #c7b0fd;   /* інлайн-код */
+  --accent-1-light: #c7b0fd;
   --accent-1-tag-text: #d2c1fc;
   --shadow-comic: #17191c;
 
-  /* ===== Радуга заголовків h1–h6 ===== */
+  /* Headings Rainbow */
   --heading-1: #FF306C;
   --heading-2: #ff9502;
   --heading-3: #FFD500;
@@ -48,18 +45,16 @@
   --heading-5: #4d95f7;
   --heading-6: #b051de;
 
-  /* ===== Мови ===== */
+  /* Languages & Status */
   --lang-ru: #0088ff;
   --lang-en: #ff3333;
   --lang-icon: #00aaff;
-
-  /* ===== Статуси / помилки ===== */
   --link-broken: #ff6b6b;
   --link-broken-bg: rgba(255, 107, 107, 0.12);
 
-  /* ===== Ретро-тема (світла, контрастна) ===== */
-  --retro-bg-1: #d6ebe9;        /* м'ятний */
-  --retro-bg-2: #f3f1e9;        /* кремовий */
+  /* Retro Theme */
+  --retro-bg-1: #d6ebe9;
+  --retro-bg-2: #f3f1e9;
   --retro-bg-hover: #c6dfdd;
   --retro-border: #17191c;
   --retro-shadow: #17191c;
@@ -73,7 +68,7 @@
   --retro-tag-date: #d35400;
   --retro-error: #c0392b;
 
-  /* ===== Callouts (пари акцент / фон) ===== */
+  /* Callouts */
   --callout-blue-accent: #4d95f7;   --callout-blue-bg: #28313f;
   --callout-teal-accent: #49aea4;   --callout-teal-bg: #273336;
   --callout-green-accent: #4bbf5e;  --callout-green-bg: #28352f;
@@ -82,7 +77,6 @@
   --callout-purple-accent: #b051de; --callout-purple-bg: #322a3c;
   --callout-gray-accent: #9e9e9e;   --callout-gray-bg: #303236;
 
-  /* ===== Вкладені callouts (без акценту, лише фони) ===== */
   --callout-nested-1: #2c3b51;
   --callout-nested-2: #2b3d49;
   --callout-nested-3: #2c3f43;
@@ -91,41 +85,40 @@
   --callout-nested-6: #36354f;
   --callout-nested-7: #343c49;
 
-  /* ===== Тема Minimal (темна) ===== */
+  /* Minimal Theme */
   --minimal-bg: #262626;
-  --minimal-red: #d04255;       /* червоний h1 у спокійному стані */
-  --minimal-orange: #d5763f;    /* помаранчевий h2 */
-  --minimal-yellow: #e5b567;    /* жовтий h3 */
-  --minimal-green: #a8c373;     /* зелений h4 */
-  --minimal-blue: #6c99bb;      /* синій h5 */
-  --minimal-purple: #9e86c8;    /* фіолетовий h6 */
-  --minimal-accent: hsl(201, 17%, 50%); /* приглушений сіро-синій акцент */
+  --minimal-red: #d04255;
+  --minimal-orange: #d5763f;
+  --minimal-yellow: #e5b567;
+  --minimal-green: #a8c373;
+  --minimal-blue: #6c99bb;
+  --minimal-purple: #9e86c8;
+  --minimal-accent: hsl(201, 17%, 50%);
 
-  /* ===== Кнопки та інтерактивні елементи ===== */
-  --btn-secondary-bg: #303236;                     /* Рівень 5 — світло-темний графіт */
-  --btn-secondary-hover: #3a3e46;                  /* Рівень 6 — підсвічування */
-  --btn-secondary-active: #262626;                 /* Рівень 3 — натискання */
-  --btn-dark-border: var(--surface-4);             /* #17191c — чорний контур */
-  --btn-secondary-text: var(--text-primary);       /* #fbfbfb */
+  /* Interactive Controls */
+  --btn-secondary-bg: #303236;
+  --btn-secondary-hover: #3a3e46;
+  --btn-secondary-active: #262626;
+  --btn-dark-border: var(--surface-4);
+  --btn-secondary-text: var(--text-primary);
 
-  --btn-action-bg: var(--heading-1);               /* #FF306C — чистий яскравий акцент */
-  --btn-action-hover: #ff5285;                     /* соковитий спалах при наведенні */
-  --btn-action-active: #d91b53;                    /* глибокий рубін при кліку */
+  --btn-action-bg: var(--heading-1);
+  --btn-action-hover: #ff5285;
+  --btn-action-active: #d91b53;
   --btn-action-text: #ffffff;
 
-  /* ===== Інпути та фокус ===== */
+  /* Inputs */
   --input-bg: #2b2e34;
   --input-border: #4a4d55;
   --input-focus: #5a5e67;
   --input-placeholder: #7c7f8a;
   --active-focus-bg: #3d3f41;
-
-  --font-main: 'Libron', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --input-border-width: 2px;
+  --input-font-size: 1.08rem;
 }
 
-/* ==========================================================================
-   2. СКИДАННЯ ТА БАЗОВИЙ ЛЕЙАУТ
-   ========================================================================== */
+
+/* ---------------- RESET & BASE LAYOUT ---------------- */
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
@@ -153,9 +146,8 @@ body {
   align-items: center;
 }
 
-/* ==========================================================================
-   3. ЛОГОТИП (ЗБІЛЬШЕНИЙ РОЗМІР + 2D ПАРАЛАКС-ЛЮФТ)
-   ========================================================================== */
+
+/* ----------------- BRAND & LANDING ----------------- */
 .brand-section {
   display: flex;
   justify-content: center;
@@ -177,7 +169,6 @@ body {
   transition: transform 0.15s cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
-/* Модификаторы лендинга */
 .brand-landing .brand-logo-img {
   max-width: 360px;
   max-height: 380px;
@@ -194,9 +185,8 @@ body {
   margin-top: 0.4rem;
 }
 
-/* ==========================================================================
-   4. ШТРИХОВАНА ПАНЕЛЬ КАРТКИ
-   ========================================================================== */
+
+/* ----------------- CARDS & PANELS ----------------- */
 .hatched-card {
   border: 2px solid var(--surface-border);
   background-color: var(--surface-3);
@@ -242,19 +232,16 @@ body {
   gap: 1.15rem;
 }
 
-/* ==========================================================================
-   5. ПОЛЯ ВВЕДЕННЯ (ЄДИНА ТОЧНА ТОЛЩИНА РАМОК ТА КАРЕТКИ)
-   ========================================================================== */
-:root {
-  /* ЄДИНА ТОВЩИНА РАМКИ ДЛЯ ВСІХ СТАНІВ (і для порожніх, і для фокусу)
-     1.5px (тонка акуратна) | 2px (стандарт) | 2.5px (жирна) */
-  --input-border-width: 2px;
-
-  /* РОЗМІР ШРИФТУ: збільшення з 1rem до 1.08rem робить каретку помітно товщою */
-  --input-font-size: 1.08rem;
+.form-divider {
+  width: 100%;
+  height: 1.5px;
+  background-color: var(--surface-border);
+  margin: 0.2rem 0;
+  border: none;
 }
 
-/* Батьківський контейнер — підкладка для знищення автофілу */
+
+/* ----------------- INPUTS & AUTOFILL ---------------- */
 .field-group {
   width: 100%;
   background-color: var(--input-bg);
@@ -275,31 +262,26 @@ body {
   outline: none;
   text-align: center;
   color-scheme: dark;
-  caret-color: var(--heading-1); /* Кораллова каретка */
+  caret-color: var(--heading-1);
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .stheno-input::placeholder {
   color: var(--input-placeholder);
-  font-size: 1rem; /* Плейсхолдер залишається стандартного спокійного розміру */
+  font-size: 1rem;
   font-weight: 400;
 }
 
-/* Hover при наведенні */
 .stheno-input:hover:not(:focus) {
   background-color: #33373f;
 }
 
-/* Активний фокус: змінюється ТІЛЬКИ колір, товщина строго та сама */
 .stheno-input:focus {
   border: var(--input-border-width) solid var(--heading-1) !important;
   background-color: #31353c !important;
   box-shadow: none !important;
 }
 
-/* ==========================================================================
-   ЗАЛІЗНЕ ЗНИЩЕННЯ ЖОВТОГО АВТОЗАПОВНЕННЯ (100% СИНХРОНІЗАЦІЯ РАМОК)
-   ========================================================================== */
 @keyframes cancelAutofillBg {
   0%, 100% {
     background-color: transparent !important;
@@ -307,7 +289,6 @@ body {
   }
 }
 
-/* Спокій автозаповнення: рамка строго такої ж товщини var(--input-border-width) */
 .stheno-input:-webkit-autofill,
 .stheno-input:-webkit-autofill:hover,
 .stheno-input:-webkit-autofill:focus,
@@ -323,32 +304,20 @@ body {
   transition: background-color 9999999s ease-out 0s, color 9999999s ease-out 0s !important;
 }
 
-/* Hover автозаповненого поля */
 .stheno-input:-webkit-autofill:hover:not(:focus) {
   -webkit-box-shadow: 0 0 0 1000px #33373f inset !important;
   box-shadow: 0 0 0 1000px #33373f inset !important;
   border-color: var(--btn-dark-border) !important;
 }
 
-/* Фокус автозаповненого поля: строго та сама товщина, чистий корал #FF306C */
 .stheno-input:-webkit-autofill:focus {
   -webkit-box-shadow: 0 0 0 1000px #31353c inset !important;
   box-shadow: 0 0 0 1000px #31353c inset !important;
   border-color: var(--heading-1) !important;
 }
 
-/* Лінія-розділювач */
-.form-divider {
-  width: 100%;
-  height: 1.5px;
-  background-color: var(--surface-border);
-  margin: 0.2rem 0;
-  border: none;
-}
 
-/* ==========================================================================
-   6. КНОПКИ ДІЙ (BACK / SUBMIT)
-   ========================================================================== */
+/* ---------------- BUTTONS & ACTIONS --------------- */
 .actions-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -370,7 +339,7 @@ body {
   user-select: none;
   outline: none;
   text-decoration: none;
-  border: 1.5px solid var(--btn-dark-border); /* Чіткий чорний контур з ескізу */
+  border: 1.5px solid var(--btn-dark-border);
   transform: none !important;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
@@ -397,7 +366,6 @@ body {
   flex-shrink: 0;
 }
 
-/* Блокування паразитного ховеру до першого усвідомленого руху миші */
 body.no-hover .stheno-btn-secondary:hover {
   background-color: var(--btn-secondary-bg) !important;
   color: var(--btn-secondary-text) !important;
@@ -408,49 +376,27 @@ body.no-hover .stheno-btn-primary:hover {
   color: var(--btn-action-text) !important;
 }
 
-/* Вторинна кнопка (Back / Меню на лендингу) */
 .stheno-btn-secondary {
   background-color: var(--btn-secondary-bg);
   color: var(--btn-secondary-text);
 }
-
 .stheno-btn-secondary:hover {
   background-color: var(--btn-secondary-hover);
   color: #ffffff;
 }
 
-/* Головна дія (Login / Register) — соковитий корал з чітким чорним контуром */
 .stheno-btn-primary {
   background-color: var(--btn-action-bg);
   color: var(--btn-action-text);
 }
-
 .stheno-btn-primary:hover {
   background-color: var(--btn-action-hover);
   border-color: var(--btn-dark-border);
   color: #ffffff;
 }
 
-/* ==========================================================================
-   7. АДАПТИВНІСТЬ
-   ========================================================================== */
-@media (max-width: 480px) {
-  .action-panel {
-    padding: 1.4rem 1.25rem;
-    border-radius: 16px;
-  }
-  .actions-row {
-    gap: 0.75rem;
-  }
-  .stheno-btn, .stheno-input {
-    height: 44px;
-    font-size: 0.95rem;
-  }
-}
 
-/* ==========================================================================
-   8. СТИЛИ КОМПОНЕНТА ФУТЕРА (STHENO-FOOTER)
-   ========================================================================== */
+/* ---------------- FOOTER COMPONENT ---------------- */
 stheno-footer {
   display: block;
   width: 100%;
@@ -592,6 +538,7 @@ stheno-footer {
   color: #fff;
   font-weight: 700;
 }
+
 .lang-checkmark {
   font-size: 0.95rem;
   line-height: 1;
@@ -611,9 +558,8 @@ stheno-footer {
   display: block;
 }
 
-/* ==========================================================================
-   9. СТИЛИ ЭКРАНА УДАЛЕНИЯ АККАУНТА (DANGER ZONE)
-   ========================================================================== */
+
+/* ------------------ DANGER ZONE ------------------- */
 .danger-modal {
   max-width: 490px;
 }
@@ -629,7 +575,6 @@ stheno-footer {
   white-space: nowrap;
 }
 
-/* Нумерованный список предупреждений (Лабораторная №2: тег <ol>) */
 .danger-rules-list {
   margin: 2rem 0 2rem 1.4rem;
   padding: 0;
@@ -645,7 +590,6 @@ stheno-footer {
   font-weight: 700;
 }
 
-/* Инпут с индикацией ошибки (только заливка фона колаутом) */
 .stheno-input-danger {
   background-color: var(--callout-red-bg) !important;
   color: var(--text-primary) !important;
@@ -654,9 +598,8 @@ stheno-footer {
   background-color: color-mix(in srgb, var(--heading-1) 20%, var(--callout-red-bg)) !important;
 }
 
-/* ==========================================================================
-   10. УНИВЕРСАЛЬНЫЕ УВЕДОМЛЕНИЯ (TOAST CALLOUTS)
-   ========================================================================== */
+
+/* -------------- TOAST NOTIFICATIONS --------------- */
 #toast-container {
   position: fixed;
   top: 24px;
@@ -665,7 +608,7 @@ stheno-footer {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  pointer-events: none; /* Пропускает клики сквозь контейнер */
+  pointer-events: none;
 }
 
 .stheno-toast {
@@ -680,13 +623,9 @@ stheno-footer {
   display: flex;
   flex-direction: column;
   gap: 4px;
-
-  /* Анимация появления */
   animation: toastSlideIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
 }
-
 .stheno-toast.hiding {
-  /* Анимация затухания */
   animation: toastFadeOut 0.3s ease-in forwards;
 }
 
@@ -696,7 +635,6 @@ stheno-footer {
   color: var(--toast-accent);
   letter-spacing: 0.02em;
 }
-
 .toast-message {
   font-size: 0.9rem;
   line-height: 1.4;
@@ -704,7 +642,6 @@ stheno-footer {
   opacity: 0.9;
 }
 
-/* Цветовые схемы на базе палитры Callout */
 .stheno-toast.error   { --toast-bg: var(--callout-red-bg);    --toast-accent: var(--heading-1); }
 .stheno-toast.success { --toast-bg: var(--callout-green-bg);  --toast-accent: var(--heading-4); }
 .stheno-toast.warning { --toast-bg: var(--callout-orange-bg); --toast-accent: var(--heading-2); }
@@ -720,9 +657,92 @@ stheno-footer {
   to   { opacity: 0; transform: translateX(20px); }
 }
 
+
+/* ------------- MODALS & CONTEXT MENU -------------- */
+.context-menu {
+  display: none;
+  position: absolute;
+  background-color: var(--surface-3);
+  border: 1.5px solid var(--surface-border);
+  border-radius: 12px;
+  padding: 0.4rem;
+  width: max-content;
+  min-width: 160px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  z-index: 200;
+  flex-direction: column;
+  gap: 0.35rem;
+  box-sizing: border-box;
+}
+
+.context-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  height: 34px;
+  padding: 0 0.85rem 0 0.65rem;
+  background-color: var(--btn-secondary-bg);
+  border: 1px solid var(--btn-dark-border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.context-item:hover { background-color: var(--btn-secondary-hover); }
+.context-item.danger:hover { background-color: var(--heading-1); color: #fff; }
+
+.modal-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.65);
+  z-index: 300;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(2px);
+}
+
+.modal-box {
+  width: 100%;
+  max-width: 360px;
+  border: 2px solid var(--surface-border);
+  border-radius: 18px;
+  padding: 1.5rem;
+  background-color: var(--surface-3);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+}
+.modal-title { text-align: center; font-size: 1.2rem; font-weight: 700; color: var(--text-primary); }
+
+
+/* ------------------ DISK STATUS ------------------- */
+.vault-disk-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.28rem;
+  user-select: none;
+  font-family: inherit;
+}
+.disk-label { font-size: 0.95rem; font-weight: 600; color: var(--text-muted); margin-right: 0.15rem; }
+.disk-value { font-size: 1.05rem; font-weight: 700; color: var(--text-primary); }
+.disk-unit  { font-size: 0.88rem; font-weight: 600; color: var(--text-muted); }
+.disk-sep   { font-size: 0.95rem; color: var(--input-focus); margin: 0 0.1rem; }
+.disk-badge { font-size: 0.95rem; font-weight: 700; color: var(--heading-5); margin-left: 0.2rem; }
+
+
+/* ----------- MEDIA QUERIES (RESPONSIVE) ----------- */
 @media (max-width: 480px) {
-  #toast-container {
-    top: 16px; left: 16px; right: 16px;
-  }
+  .action-panel { padding: 1.4rem 1.25rem; border-radius: 16px; }
+  .actions-row { gap: 0.75rem; }
+  .stheno-btn, .stheno-input { height: 44px; font-size: 0.95rem; }
+  #toast-container { top: 16px; left: 16px; right: 16px; }
   .stheno-toast { width: 100%; }
 }

@@ -22,6 +22,8 @@
         'nav.logout': 'Log out',
         'nav.exit_vault': 'Exit vault',
         'nav.export': 'Export',
+        'nav.explorer': 'Explorer navigation',
+        'nav.tools': 'Workspace tools',
 
         // ---------------------------------------------------------------------
         // 2. LOGIN & REGISTER
@@ -80,7 +82,15 @@
         'lore.new_file': 'Create new lore file',
         'lore.new_folder': 'Create new folder',
         'lore.toggle_all': 'Collapse / expand',
+        'tree.add_chapter': 'Create new chapter',
         'tree.add_chapter_file': 'Create chapter file',
+        'tree.deselect': 'Close document',
+
+        'param.model': 'Model',
+        'param.lang': 'Language',
+        'param.style': 'Style',
+        'param.tone': 'Tone',
+        'param.view': 'View',
 
         'stheno.new_chat': 'New',
         'stheno.history_title': 'History',
@@ -102,8 +112,11 @@
         'ctx.delete': 'delete',
         'ctx.edit': 'Edit',
         'ctx.regenerate': 'Regenerate',
+        'chat.you': 'You',
         'chat.thinking': 'Thinking',
         'chat.send': 'send',
+        'status.generating': 'Generating...',
+        'status.loading': 'Loading Stheno Core...',
         'common.cancel': 'Cancel',
         'modal.sure': 'Are you sure?',
 
@@ -141,6 +154,8 @@
         'nav.logout': 'Вийти з профілю',
         'nav.exit_vault': 'Вийти з vault',
         'nav.export': 'Експорт',
+        'nav.explorer': 'Навігація по сховищу',
+        'nav.tools': 'Інструменти панелі',
 
         // ---------------------------------------------------------------------
         // 2. LOGIN & REGISTER
@@ -199,7 +214,15 @@
         'lore.new_file': 'Створити новий файл лору',
         'lore.new_folder': 'Створити нову папку',
         'lore.toggle_all': 'Згорнути / розгорнути',
+        'tree.add_chapter': 'Створити нову главу',
         'tree.add_chapter_file': 'Створити файл глави',
+        'tree.deselect': 'Закрити документ',
+
+        'param.model': 'Модель',
+        'param.lang': 'Мова генерації',
+        'param.style': 'Стиль',
+        'param.tone': 'Тон',
+        'param.view': 'Ракурс',
 
         'stheno.new_chat': 'Новий',
         'stheno.history_title': 'Історія',
@@ -221,8 +244,11 @@
         'ctx.delete': 'видалити',
         'ctx.edit': 'Редагувати',
         'ctx.regenerate': 'Перегенерувати',
+        'chat.you': 'Ви',
         'chat.thinking': 'Думає',
         'chat.send': 'надіслати',
+        'status.generating': 'Генерація...',
+        'status.loading': 'Завантаження Stheno Core...',
         'common.cancel': 'Скасувати',
         'modal.sure': 'Ви впевнені?',
 

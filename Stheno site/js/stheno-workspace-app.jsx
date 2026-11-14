@@ -1,22 +1,13 @@
 /**
  * STHENO WORKSPACE APP (React 18 SPA) - CLEAN ARCHITECTURE
- * - Чистый нативный редактор без contentEditable и DOM-мутаций.
- * - Единый резолвер контекста режимов (targetFolder, structure, newIfEmpty).
- * - Строгая реализация 4 правил блокировок и состояний current.
- * - Полная готовность к подключению реального REST API.
  */
-const { useState, useEffect, useRef, useCallback, useMemo } = React;
+const { useState, useEffect, useRef, useCallback } = React;
 
 // ==========================================
 // 1. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 // ==========================================
-// Защита от рекурсии: вызываем window.t только если это внешняя функция словаря
-const t = (key) => {
-  if (typeof window.t === 'function' && window.t !== t) {
-    return window.t(key);
-  }
-  return key;
-};
+// Защита от рекурсии при компиляции через браузерный Babel в глобальный scope
+const t = (key) => (typeof window.t === 'function' && window.t !== t ? window.t(key) : key);
 
 const useClickOutside = (handler) => {
   const ref = useRef(null);
@@ -46,7 +37,21 @@ const updateNodeContentDeep = (nodes, id, newContent) =>
     return n;
   });
 
-/** Единый резолвер контекста режима: исключает дублирование в сайдбарах и доке */
+/**
+ * Универсальный экстрактор списков из YAML-конфига (зеркалит логику Python vault.py).
+ * Корректно обрабатывает словари (styles, tones, languages), массивы (models, views)
+ * и резервный ключ langs для языка генерации.
+ */
+const resolveOptionsList = (cfg, key) => {
+  if (!cfg) return [];
+  const raw = cfg[key] || cfg[`${key}s`] || (key === 'lang' ? (cfg.languages || cfg.langs) : null);
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'object') return Object.keys(raw);
+  return [];
+};
+
+/** Единый резолвер контекста режима и фолбэков */
 const resolveModeContext = (config, activeCtx) => {
   const modes = config?.modes || {};
   const rootMode = modes[activeCtx.rootModeKey] || {};
@@ -56,7 +61,6 @@ const resolveModeContext = (config, activeCtx) => {
   const structure = rootMode.structure || (activeCtx.rootModeKey === 'stheno' ? 'chat' : 'sequence');
   const newIfEmpty = Boolean(activeMode.settings?.new_if_empty ?? rootMode.settings?.new_if_empty);
 
-  // Надежный мердж UI: если юзер указал label, но забыл цвета — берем цвета из default_ui
   const defaultUi = config?.default_ui || { accent_color: "var(--accent-1)", accent_bg: "var(--accent-1-soft)" };
   const rawUi = activeMode.ui || {};
   const ui = {
@@ -65,11 +69,15 @@ const resolveModeContext = (config, activeCtx) => {
     accent_bg: rawUi.accent_bg || defaultUi.accent_bg
   };
 
-  return { rootMode, activeMode, targetFolder, structure, newIfEmpty, ui };
+  // Для любых новых чат-разделов по умолчанию всегда открыт слот 'new'
+  const rawActive = activeCtx.activeFiles[targetFolder];
+  const activeFileId = structure === 'chat' ? (rawActive || 'new') : (rawActive || null);
+
+  return { rootMode, activeMode, targetFolder, structure, newIfEmpty, ui, activeFileId };
 };
 
 // ==========================================
-// 3. UI-КОМПОНЕНТЫ
+// 2. UI-КОМПОНЕНТЫ
 // ==========================================
 const DropdownField = ({ label, items, value, onChange }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -77,7 +85,7 @@ const DropdownField = ({ label, items, value, onChange }) => {
 
   return (
     <div className="ws-field-group" ref={ref}>
-      <label className="ws-field-label">{t(label) || label}</label>
+      <label className="ws-field-label">{label}</label>
       <div className={`ws-dropdown-wrapper ${isOpen ? 'is-open' : ''}`}>
         <button type="button" className="ws-select-pill-btn" onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen}>
           <span className="ws-select-value">{value}</span>
@@ -104,11 +112,8 @@ const FileTreeNodes = ({ nodes, activeFileId, targetFolder, structure, activeGen
   return nodes.map(node => {
     if (node.type === 'folder') {
       const isRootFolder = node.id.endsWith('-root');
-      // ПРАВИЛО 3: Красная точка у папки горит ТОЛЬКО для wiki (для sequence отключена)
       const isFolderLocked = isRootFolder && structure !== 'sequence' && Boolean(activeGenerations[`folder:${targetFolder}`]);
-      const buttonTitle = structure === 'sequence' && isRootFolder
-        ? (t('tree.add_chapter') || 'Create new chapter')
-        : (t('tree.add_chapter_file') || 'Create file');
+      const buttonTitle = structure === 'sequence' && isRootFolder ? t('tree.add_chapter') : t('tree.add_chapter_file');
 
       return (
         <React.Fragment key={node.id}>
@@ -117,7 +122,7 @@ const FileTreeNodes = ({ nodes, activeFileId, targetFolder, structure, activeGen
               <svg className="ws-folder-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
               <span>{node.name}</span>
             </button>
-            {isFolderLocked && <span className="ws-tree-generating-dot" title="Generating..."/>}
+            {isFolderLocked && <span className="ws-tree-generating-dot" title={t('status.generating')}/>}
             {structure === 'sequence' && (
               <button
                 type="button"
@@ -149,14 +154,13 @@ const FileTreeNodes = ({ nodes, activeFileId, targetFolder, structure, activeGen
     }
 
     const isActive = node.id === activeFileId;
-    // ПРАВИЛО 4: Красная точка ТОЛЬКО у блокированного файла
     const isFileLocked = Boolean(activeGenerations[`file:${node.id}`]);
     const activeClass = isActive ? (structure === 'sequence' ? 'is-canon-active' : 'is-lore-active') : '';
 
     return (
       <div key={node.id} className={`ws-file-pill ${activeClass}`} onClick={() => onSelect(node.id)} onContextMenu={(e) => onContextMenu(e, node.id, 'file')}>
         <span className="ws-file-name">{node.name}</span>
-        {isFileLocked && <span className="ws-tree-generating-dot" title="Generating..."/>}
+        {isFileLocked && <span className="ws-tree-generating-dot" title={t('status.generating')}/>}
         {node.isCanon && !isFileLocked && <span className="ws-canon-star">★</span>}
       </div>
     );
@@ -164,34 +168,25 @@ const FileTreeNodes = ({ nodes, activeFileId, targetFolder, structure, activeGen
 };
 
 // ==========================================
-// 4. НАДЕЖНЫЙ МАРКДАУН-РЕДАКТОР (TEXTAREA)
+// 3. НАДЕЖНЫЙ МАРКДАУН-РЕДАКТОР (READONLY ПРИ БЛОКИРОВКЕ)
 // ==========================================
 const MarkdownContentEditor = ({ fileContent, isEditorBlocked, onContentChange }) => (
   <div className="ws-md-editor-card">
     <textarea
       className="ws-md-textarea"
       value={fileContent}
-      disabled={isEditorBlocked}
+      readOnly={isEditorBlocked}
       onChange={(e) => onContentChange(e.target.value)}
       placeholder="# Markdown..."
-      style={{
-        outline: 'none',
-        whiteSpace: 'pre-wrap',
-        wordBreak: 'break-word',
-        overflowY: 'auto',
-        height: '100%',
-        cursor: isEditorBlocked ? 'not-allowed' : 'text'
-      }}
     />
   </div>
 );
 
 // ==========================================
-// 5. ОСНОВНЫЕ ПАНЕЛИ
+// 4. ОСНОВНЫЕ ПАНЕЛИ
 // ==========================================
 const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerations, onToggleFolder, onAddFolderOrFile, onOpenCtxMenu }) => {
-  const { targetFolder, structure } = resolveModeContext(config, activeCtx);
-  const activeFileId = activeCtx.activeFiles[targetFolder];
+  const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
 
   const defocus = () => setActiveCtx(prev => ({
     ...prev,
@@ -204,19 +199,19 @@ const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerati
   }));
 
   return (
-    <aside className="ws-col-left" aria-label={t('nav.explorer') || "Explorer navigation"}>
+    <aside className="ws-col-left" aria-label={t('nav.explorer')}>
       <div className="ws-file-panel hatched-card">
         <div className="ws-logo-header">
-          <img src="workspace_logo.jpg" alt="Workspace Logo" useMap="#ws-logo-map" className="ws-tree-logo" />
+          <img src="workspace_logo.jpg" alt="Stheno" useMap="#ws-logo-map" className="ws-tree-logo" />
           <map name="ws-logo-map" id="ws-logo-map">
-            <area shape="default" href="#" onClick={(e) => { e.preventDefault(); defocus(); }} alt="Deselect file" title={t('tree.deselect') || "Close document"} />
+            <area shape="default" href="#" onClick={(e) => { e.preventDefault(); defocus(); }} alt={t('tree.deselect')} title={t('tree.deselect')} />
           </map>
         </div>
         <hr className="ws-divider" />
 
         <div className="ws-tree-container">
           {structure !== 'chat' ? (
-            <div className={`ws-mode-view ws-mode-view-${targetFolder}`} style={{display: 'flex'}}>
+            <div className={`ws-mode-view ws-mode-view-${targetFolder}`} data-structure={structure}>
               {structure === 'wiki' && (
                 <div className="ws-lore-toolbar">
                   <button type="button" className="ws-lore-tool-btn" title={t('lore.new_file')} onClick={() => onAddFolderOrFile(`${targetFolder}-root`, targetFolder)}>
@@ -243,7 +238,7 @@ const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerati
               />
             </div>
           ) : (
-            <div className="ws-mode-view ws-mode-view-stheno" style={{display: 'flex'}}>
+            <div className="ws-mode-view ws-mode-view-stheno" data-structure="chat">
               <button type="button" className={`ws-stheno-new-btn ${activeFileId === 'new' ? 'is-active' : ''}`} onClick={() => handleSelect('new')}>
                 {t('stheno.new_chat')}
               </button>
@@ -253,7 +248,7 @@ const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerati
                   <li key={chat.id}>
                     <button type="button" className={`ws-chat-item-btn ${activeFileId === chat.id ? 'is-active' : ''}`} onClick={() => handleSelect(chat.id)} onContextMenu={(e) => onOpenCtxMenu(e, chat.id, 'chat')}>
                       <span>{chat.title}</span>
-                      {Boolean(activeGenerations[`chat:${chat.id}`]) && <span className="ws-tree-generating-dot" title="Generating..."/>}
+                      {Boolean(activeGenerations[`chat:${chat.id}`]) && <span className="ws-tree-generating-dot" title={t('status.generating')}/>}
                     </button>
                   </li>
                 ))}
@@ -279,8 +274,7 @@ const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerati
 };
 
 const CenterViewport = ({ config, activeCtx, treeData, activeGenerations, onFileContentChange, onCreateNewFile }) => {
-  const { targetFolder, structure } = resolveModeContext(config, activeCtx);
-  const activeFileId = activeCtx.activeFiles[targetFolder];
+  const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
   const isGeneratingInThisFile = Boolean(activeGenerations[`file:${activeFileId}`]);
 
   // 1. CHAT VIEW
@@ -297,13 +291,13 @@ const CenterViewport = ({ config, activeCtx, treeData, activeGenerations, onFile
                 <div key={idx} className="chat-bubble chat-bubble-stheno">
                   <span className="bubble-sender-name">Stheno</span>
                   <div className="chat-bubble-loader">
-                    <span>{t('chat.thinking') || 'Thinking'}</span>
+                    <span>{t('chat.thinking')}</span>
                     <div className="loader-dot"/><div className="loader-dot"/><div className="loader-dot"/>
                   </div>
                 </div>
               ) : (
                 <div key={idx} className={`chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-stheno'}`}>
-                  <span className="bubble-sender-name">{m.role === 'user' ? 'You' : 'Stheno'}</span>
+                  <span className="bubble-sender-name">{m.role === 'user' ? t('chat.you') : 'Stheno'}</span>
                   {m.text}
                 </div>
               )
@@ -324,7 +318,7 @@ const CenterViewport = ({ config, activeCtx, treeData, activeGenerations, onFile
               <button type="button" className="ws-lore-pencil-btn" onClick={() => onCreateNewFile(targetFolder)}>
                 <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m15 5 3 3"/></svg>
               </button>
-              <span className="ws-lore-manual-text">{t('empty.lore_text') || 'Create Manually'}</span>
+              <span className="ws-lore-manual-text">{t('empty.lore_text')}</span>
             </div>
           ) : (
             <>
@@ -359,11 +353,9 @@ const PromptDock = ({ config, activeCtx, setActiveCtx, promptText, setPromptText
   const menuRef = useClickOutside(() => setIsMenuOpen(false));
 
   const modes = config.modes || {};
-  const { activeMode, targetFolder, structure, newIfEmpty, ui } = resolveModeContext(config, activeCtx);
-  const activeFileId = activeCtx.activeFiles[targetFolder];
+  const { targetFolder, structure, newIfEmpty, ui, activeFileId } = resolveModeContext(config, activeCtx);
 
   const rootModes = Object.keys(modes).filter(key => !modes[key].parent);
-  // Подрежимы корректно фильтруются по родителю
   const childModes = Object.keys(modes).filter(key => modes[key].parent?.includes(activeCtx.rootModeKey));
 
   const isFolderLocked = Boolean(activeGenerations[`folder:${targetFolder}`]);
@@ -371,9 +363,7 @@ const PromptDock = ({ config, activeCtx, setActiveCtx, promptText, setPromptText
   const isChatLocked = Boolean(activeGenerations[`chat:${activeFileId}`]);
   const isSectionLocked = structure === 'chat' ? isChatLocked : (isFolderLocked || isFileLocked);
 
-  // ПРАВИЛО 1 и 2: newIfEmpty открывает ввод без файла
   const isInputAllowed = structure === 'chat' || Boolean(activeFileId) || newIfEmpty;
-  // ПРАВИЛО 3 и 4: при любой блокировке плашка сворачивается
   const hasFile = isInputAllowed && !isSectionLocked;
   const canSend = promptText.trim().length > 0 && !isSectionLocked;
 
@@ -390,7 +380,7 @@ const PromptDock = ({ config, activeCtx, setActiveCtx, promptText, setPromptText
         <div className="ws-prompt-top-row">
           <div className={`ws-mode-selector-wrap ${isMenuOpen ? 'is-open' : ''}`} ref={menuRef}>
             <button type="button" className="ws-mode-pill-btn" onClick={() => setIsMenuOpen(!isMenuOpen)}>
-              {ui.label || activeCtx.activeModeKey}
+              {ui.label}
             </button>
             <div className="ws-mode-menu-up" role="menu">
               {rootModes.map(rk => (
@@ -423,7 +413,6 @@ const PromptDock = ({ config, activeCtx, setActiveCtx, promptText, setPromptText
             </div>
           </div>
 
-          {/* Единый лоадер в свернутом доке (горит при любой блокировке текущего раздела) */}
           {(isFolderLocked || isFileLocked) && (
             <div className="ws-prompt-dock-loader">
               <span className="ws-inline-loader">
@@ -467,16 +456,16 @@ const RightSidebar = ({ config, params, setParams }) => {
   const layout = config.sidebar_layout || { top: [], params: [], footer: [] };
   const updateParam = (key, val) => setParams(prev => ({ ...prev, [key]: val }));
 
-  const getDynamicOptions = (key) => {
-    if (config[key]) return config[key];
-    if (config[`${key}s`]) return config[`${key}s`];
-    if (key === 'lang' && config.languages) return config.languages;
-    return null;
+  const getFieldLabel = (key) => {
+    const i18nKey = `param.${key}`;
+    const translated = t(i18nKey);
+    return translated !== i18nKey ? translated : (key.charAt(0).toUpperCase() + key.slice(1));
   };
 
   const renderField = (key) => {
     if (key === 'model') {
-      return <DropdownField key={key} label="Model" items={config.models || []} value={params.model || config.models?.[0] || '—'} onChange={(val) => updateParam('model', val)} />;
+      const models = resolveOptionsList(config, 'model');
+      return <DropdownField key={key} label={getFieldLabel('model')} items={models} value={params.model || models[0] || '—'} onChange={(val) => updateParam('model', val)} />;
     }
     if (key === 'api_key') {
       return (
@@ -513,16 +502,15 @@ const RightSidebar = ({ config, params, setParams }) => {
       );
     }
 
-    const rawOptions = getDynamicOptions(key);
-    const items = Array.isArray(rawOptions) ? rawOptions : Object.keys(rawOptions || {});
+    const items = resolveOptionsList(config, key);
     if (items.length > 0) {
-      return <DropdownField key={key} label={key.charAt(0).toUpperCase() + key.slice(1)} items={items} value={params[key] || items[0]} onChange={(val) => updateParam(key, val)} />;
+      return <DropdownField key={key} label={getFieldLabel(key)} items={items} value={params[key] || items[0]} onChange={(val) => updateParam(key, val)} />;
     }
     return null;
   };
 
   return (
-    <aside className="ws-col-right" aria-label={t('nav.tools') || "Workspace tools"}>
+    <aside className="ws-col-right" aria-label={t('nav.tools')}>
       <section className="ws-model-card hatched-card">{layout.top.map(renderField)}</section>
       <section className="ws-params-card hatched-card">
         <div className="ws-params-group">{layout.params.map(renderField)}</div>
@@ -537,7 +525,7 @@ const RightSidebar = ({ config, params, setParams }) => {
 };
 
 // ==========================================
-// 6. КОРНЕВОЙ КОМПОНЕНТ APP
+// 5. КОРНЕВОЙ КОМПОНЕНТ APP
 // ==========================================
 const WorkspaceApp = () => {
   const [config, setConfig] = useState(null);
@@ -556,9 +544,8 @@ const WorkspaceApp = () => {
   const [ctxMenu, setCtxMenu] = useState({ visible: false, x: 0, y: 0, targetId: null, type: null });
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
-  // Единая подписка на смену языка в корне приложения
   useEffect(() => {
-    const onLang = () => setLangTick(t => t + 1);
+    const onLang = () => setLangTick(tick => tick + 1);
     document.addEventListener('stheno:lang-changed', onLang);
     return () => document.removeEventListener('stheno:lang-changed', onLang);
   }, []);
@@ -573,12 +560,20 @@ const WorkspaceApp = () => {
         const defaults = { apiKey: window.SthenoGemini?.getApiKey() || '', agenda: '' };
         if (cfg.input_schema) {
           Object.keys(cfg.input_schema).forEach(k => {
-            if (!['model', 'current', 'pinned_files'].includes(k)) {
-              defaults[k] = cfg.input_schema[k] === 'auto' ? Object.keys(cfg[`${k}s`] || {})[0] : cfg.input_schema[k];
+            if (['mode', 'current', 'pinned_files', 'temperature', 'api_key', 'agenda'].includes(k)) return;
+            const val = cfg.input_schema[k];
+            if (val === 'auto' || !val) {
+              const pool = resolveOptionsList(cfg, k);
+              defaults[k] = pool[0] || '';
+            } else {
+              defaults[k] = val;
             }
           });
         }
-        if (cfg.models?.length) defaults.model = cfg.models[0];
+        if (!defaults.model) {
+          const modelsPool = resolveOptionsList(cfg, 'model');
+          if (modelsPool.length) defaults.model = modelsPool[0];
+        }
         setInputParams(defaults);
       }
     };
@@ -603,27 +598,25 @@ const WorkspaceApp = () => {
   }, []);
 
   const handleAddFolderOrFile = useCallback((targetFolderId, targetFolder) => {
+    const newFileId = `file-${Date.now()}`;
+    const newFile = { id: newFileId, type: "file", name: "Draft_New", content: "" };
+
     setTreeData(prev => {
       const list = [...(prev[targetFolder] || [])];
-      const newFileId = `file-${Date.now()}`;
-      const newFile = { id: newFileId, type: "file", name: "Draft_New", content: "" };
-
       const add = (nodes) => nodes.map(n => n.id === targetFolderId && n.type === 'folder'
         ? { ...n, isOpen: true, children: [...(n.children || []), newFile] }
         : (n.children ? { ...n, children: add(n.children) } : n));
-
-      setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: newFileId } }));
       return { ...prev, [targetFolder]: add(list) };
     });
+
+    setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: newFileId } }));
   }, []);
 
-  // Лаконичный конвейер генерации
   const handleSendPrompt = useCallback(async () => {
     const prompt = promptText.trim();
     if (!prompt) return;
 
-    const { targetFolder, structure } = resolveModeContext(config, activeCtx);
-    const activeFileId = activeCtx.activeFiles[targetFolder];
+    const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
     setPromptText("");
 
     // 1. CHAT
@@ -650,7 +643,7 @@ const WorkspaceApp = () => {
         setTreeData(prev => ({
           ...prev,
           [targetFolder]: (prev[targetFolder] || []).map(c => c.id === chatId
-            ? { ...c, messages: c.messages.map(m => m.isLoading ? { id: Date.now(), role: "stheno", text: `Ответ Сфено на: "${prompt}"` } : m) }
+            ? { ...c, messages: c.messages.map(m => m.isLoading ? { id: Date.now(), role: "stheno", text: `Stheno (${inputParams.lang || 'en'}): "${prompt}"` } : m) }
             : c)
         }));
         setActiveGenerations(prev => ({ ...prev, [`chat:${chatId}`]: false }));
@@ -664,34 +657,37 @@ const WorkspaceApp = () => {
     setActiveGenerations(prev => ({ ...prev, [lockKey]: true }));
 
     setTimeout(() => {
-      setTreeData(prev => {
-        if (!activeFileId) {
-          const newId = `file-${Date.now()}`;
-          const newDoc = { id: newId, type: "file", name: structure === 'sequence' ? "Draft_New" : "New Entry", content: `# Generated\n\n${prompt}` };
-          const list = [...(prev[targetFolder] || [])];
-          setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: newId } }));
-          return { ...prev, [targetFolder]: list[0]?.children ? [{ ...list[0], children: [...list[0].children, newDoc] }] : [...list, newDoc] };
-        }
+      if (!activeFileId) {
+        const newId = `file-${Date.now()}`;
+        const newDoc = { id: newId, type: "file", name: structure === 'sequence' ? "Draft_New" : "New Entry", content: `# Generated\n\n${prompt}` };
 
-        const node = findNodeDeep(prev[targetFolder] || [], activeFileId);
-        return {
-          ...prev,
-          [targetFolder]: updateNodeContentDeep(prev[targetFolder] || [], activeFileId, `${(node?.content || "").trim()}\n\n${prompt}`)
-        };
-      });
+        setTreeData(prev => {
+          const list = [...(prev[targetFolder] || [])];
+          return { ...prev, [targetFolder]: list[0]?.children ? [{ ...list[0], children: [...list[0].children, newDoc] }] : [...list, newDoc] };
+        });
+        setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: newId } }));
+      } else {
+        setTreeData(prev => {
+          const node = findNodeDeep(prev[targetFolder] || [], activeFileId);
+          return {
+            ...prev,
+            [targetFolder]: updateNodeContentDeep(prev[targetFolder] || [], activeFileId, `${(node?.content || "").trim()}\n\n${prompt}`)
+          };
+        });
+      }
 
       setActiveGenerations(prev => ({ ...prev, [lockKey]: false }));
       window.showToast?.('success', 'toast.success', activeFileId ? 'toast.file_updated' : 'toast.gen_complete');
     }, 3200);
 
-  }, [config, activeCtx, promptText]);
+  }, [config, activeCtx, promptText, inputParams.lang]);
 
   const openCtxMenu = (e, id, type) => {
     e.preventDefault();
     setCtxMenu({ visible: true, x: e.pageX + 10, y: e.pageY - 10, targetId: id, type });
   };
 
-  if (!config) return <div style={{display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)'}}>Loading Stheno Core...</div>;
+  if (!config) return <div style={{display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)'}}>{t('status.loading')}</div>;
 
   const { targetFolder } = resolveModeContext(config, activeCtx);
 
@@ -728,7 +724,6 @@ const WorkspaceApp = () => {
       </main>
       <RightSidebar config={config} params={inputParams} setParams={setInputParams} />
 
-      {/* Контекстное меню */}
       <div id="ws-context-menu" className="context-menu" role="menu" style={{ display: ctxMenu.visible ? 'flex' : 'none', left: ctxMenu.x, top: ctxMenu.y }}>
         <button type="button" className="context-item" onClick={() => window.showToast?.('info', 'toast.info', 'ctx.rename')}><svg viewBox="0 0 24 24" className="ctx-icon" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m15 5 3 3"/></svg><span>{t('ctx.rename')}</span></button>
         {ctxMenu.type === 'file' && <button type="button" className="context-item" onClick={() => window.showToast?.('success', 'toast.success', 'ctx.canonize')}><span>★</span><span>{t('ctx.canonize')}</span></button>}
@@ -736,7 +731,6 @@ const WorkspaceApp = () => {
         <button type="button" className="context-item danger" onClick={() => setIsDeleteModalOpen(true)}><svg viewBox="0 0 24 24" className="ctx-icon" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg><span>{t('ctx.delete')}</span></button>
       </div>
 
-      {/* Модалка подтверждения удаления */}
       {isDeleteModalOpen && (
         <div id="ws-delete-modal" className="modal-overlay" style={{ display: 'flex' }} role="dialog" aria-modal="true">
           <div className="modal-box">
