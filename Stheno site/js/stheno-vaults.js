@@ -21,7 +21,10 @@
     if (deleteModal) deleteModal.style.display = 'flex';
   };
   window.closeDeleteModal = () => { if (deleteModal) deleteModal.style.display = 'none'; };
-  window.confirmDelete = () => { alert('Vault deleted'); window.closeDeleteModal(); };
+  window.confirmDelete = () => {
+    window.closeDeleteModal();
+    window.showToast?.('success', 'toast.success', 'toast.vault_deleted');
+  };
 
   window.openStorageModal = () => { if (storageModal) storageModal.style.display = 'flex'; };
   window.closeStorageModal = () => { if (storageModal) storageModal.style.display = 'none'; };
