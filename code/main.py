@@ -1,5 +1,4 @@
 import sys
-import time
 from rich.markup import escape
 
 import ui

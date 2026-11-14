@@ -2,6 +2,7 @@ default_ui:
   accent_color: "var(--accent-1)"
   accent_bg: "var(--accent-1-soft)"
 
+
 sidebar_layout:
   top:
     - model
@@ -15,6 +16,7 @@ sidebar_layout:
     - agenda
     - disk_quota
 
+
 modes:
   new:
     file: new.md
@@ -25,7 +27,6 @@ modes:
       lock_type: "file"
     ui:
       label: "new"
-      tree_view: "tree"
       accent_color: "var(--heading-3)"
       accent_bg: "var(--callout-orange-bg)"
     context:
@@ -37,7 +38,6 @@ modes:
 
   edit:
     file: edit.md
-    structure: "sequence"
     parent:
       - new
       - lore
@@ -57,7 +57,6 @@ modes:
 
   edit-deep:
     file: edit-deep.md
-    structure: "sequence"
     parent:
       - new
       - lore
@@ -77,7 +76,6 @@ modes:
 
   dialog:
     file: dialog.md
-    structure: "sequence"
     parent:
       - new
       - lore
@@ -97,7 +95,6 @@ modes:
 
   dialog-deep:
     file: dialog-deep.md
-    structure: "sequence"
     parent:
       - new
       - lore
@@ -124,7 +121,6 @@ modes:
       lock_type: "chat"
     ui:
       label: "stheno"
-      tree_view: "chat"
       accent_color: "var(--heading-1)"
       accent_bg: "var(--callout-red-bg)"
     context:
@@ -143,7 +139,6 @@ modes:
       lock_type: "file"
     ui:
       label: "lore"
-      tree_view: "tree"
       accent_color: "var(--heading-5)"
       accent_bg: "var(--callout-blue-bg)"
     context:
@@ -153,18 +148,22 @@ modes:
       - pinned
     output: "draft"
 
+
 styles:
   default: default.md
   academic: academic.md
   creative: creative.md
 
+
 languages:
   en: en.md
   ru: ru.md
 
+
 models:
   - gemini-flash-latest
   - gemini-pro-latest
+
 
 tones:
   default: default.md
@@ -173,11 +172,13 @@ tones:
   satirical: satirical.md
   dark: dark.md
 
+
 views:
   - default
   - first-person
   - third-person
   - omniscient
+
 
 input_schema:
   mode: auto
