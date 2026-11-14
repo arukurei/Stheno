@@ -104,6 +104,14 @@ def _build_quota_payload(ctx: vault.VaultContext) -> dict:
             "totalMB": 10}
 
 
+def _ensure_not_locked(ctx: vault.VaultContext, rel_path: str) -> None:
+    """Запрещает изменять или удалять файл/папку, пока по ним идёт генерация (1005)."""
+    root_folder = rel_path.split("/")[0]
+    for item in locks.get_active_locks(str(ctx.vault_path)):
+        ak = item["target_key"]
+        if ak == f"file:{rel_path}" or ak.startswith(f"file:{rel_path}/") or ak == f"folder:{root_folder}": raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
+
+
 def _web_generation_worker(job_id: str, ctx: vault.VaultContext, plan: dict) -> None:
     """Фоновый воркер веб-генерации: фиксирует итог задачи в WEB_JOBS."""
     try:
@@ -195,6 +203,7 @@ def rename_item(req: RenameItemRequest):
     ctx = vault.resolve_web_vault(req.vault)
     target = vault.resolve_safe_vault_subpath(ctx, req.id)
     if not target.exists(): raise ValidationError("Целевой объект не найден.", code=1010)
+    _ensure_not_locked(ctx, req.id)
 
     safe_name = vault.sanitize_item_name(req.new_name)
     if not safe_name: raise ValidationError("Новое имя не может быть пустым.", code=1007)
@@ -213,11 +222,7 @@ def move_item(req: MoveItemRequest):
     """Перемещает файл или папку внутри раздела с проверкой активных блокировок."""
     ctx = vault.resolve_web_vault(req.vault)
     vault.resolve_safe_vault_subpath(ctx, req.id)
-
-    for item in locks.get_active_locks(str(ctx.vault_path)):
-        ak = item["target_key"]
-        if ak == f"file:{req.id}" or ak.startswith(f"file:{req.id}/") or ak == f"folder:{req.id.split('/')[0]}":
-            raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
+    _ensure_not_locked(ctx, req.id)
 
     moved = vault.move_vault_item(ctx, req.id, req.target_parent_id)
     return {"new_id": moved.relative_to(ctx.vault_path).as_posix(),
@@ -261,6 +266,7 @@ def delete_item(req: ItemActionRequest):
     ctx = vault.resolve_web_vault(req.vault)
     target = vault.resolve_safe_vault_subpath(ctx, req.id)
     if not target.exists(): raise ValidationError("Объект уже удален или не найден.", code=1010)
+    _ensure_not_locked(ctx, req.id)
 
     if target.is_dir(): shutil.rmtree(target)
     else:               target.unlink(missing_ok=True)

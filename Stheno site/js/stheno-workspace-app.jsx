@@ -859,7 +859,7 @@
         }
         setNameModal({ open: false, mode: '', targetId: '', targetFolder: '', value: '' });
       } catch (err) {
-        window.showToast?.('error', 'toast.error', err.message);
+        showErrorToast(err);
       }
     };
 
@@ -911,7 +911,7 @@
         }
         window.showToast?.('success', 'toast.success', 'toast.deleted');
       } catch (err) {
-        window.showToast?.('error', 'toast.error', err.message);
+        showErrorToast(err);
       }
     };
 

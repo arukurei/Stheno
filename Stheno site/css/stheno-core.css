@@ -626,7 +626,23 @@ stheno-footer {
   animation: toastSlideIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
 }
 .stheno-toast.hiding {
-  animation: toastFadeOut 0.3s ease-in forwards;
+  animation: none;
+  opacity: 0;
+  transform: translateX(24px);
+  height: 0 !important;
+  padding-top: 0;
+  padding-bottom: 0;
+  margin-bottom: -12px;
+  border-width: 0;
+  overflow: hidden;
+  transition:
+    opacity 0.18s ease-out,
+    transform 0.18s ease-out,
+    height 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.12s,
+    padding-top 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.12s,
+    padding-bottom 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.12s,
+    margin-bottom 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.12s,
+    border-width 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.12s;
 }
 
 .toast-title {
@@ -650,11 +666,6 @@ stheno-footer {
 @keyframes toastSlideIn {
   from { opacity: 0; transform: translateX(100px); }
   to   { opacity: 1; transform: translateX(0); }
-}
-
-@keyframes toastFadeOut {
-  from { opacity: 1; transform: translateX(0); }
-  to   { opacity: 0; transform: translateX(20px); }
 }
 
 

@@ -30,9 +30,11 @@
 
     // 4. Timer kill
     setTimeout(() => {
+      // Фиксируем текущую высоту в px, чтобы CSS transition плавно сжал её до 0 без скачка
+      toast.style.height = `${toast.offsetHeight}px`;
+      toast.offsetHeight;
       toast.classList.add('hiding');
-      // Чекаємо закінчення CSS-анімації (300ms) перед фізичним видаленням
-      setTimeout(() => toast.remove(), 300);
+      setTimeout(() => toast.remove(), 360);
     }, duration);
   };
 })();

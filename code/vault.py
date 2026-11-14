@@ -21,9 +21,9 @@ PROMPT_VERSION_RE = re.compile(r"^<!--\s*prompt_version:\s*(\S+)\s*-->\n?")
 FORBIDDEN_NAME_CHARS_RE = re.compile(r'[\\/*?:"<>|#^\[\]]')
 
 
-def sanitize_item_name(raw_name: str) -> str:
-    """Очищает имя файла или папки от символов, запрещенных ОС и синтаксисом Obsidian."""
-    return FORBIDDEN_NAME_CHARS_RE.sub("", str(raw_name or "")).strip(" .")
+def sanitize_item_name(raw_name: str, max_len: int = 100) -> str:
+    """Очищает имя файла или папки от запрещенных символов и ограничивает длину под лимит ФС."""
+    return FORBIDDEN_NAME_CHARS_RE.sub("", str(raw_name or "")).strip(" .")[:max_len].strip(" .")
 
 PROTECTED_CALLOUT_TAGS = {"DIALOGUE", "DRAFT", "DIALOGUE-DRAFT", "NOTE", "TODO", "WARNING", "INFO", "FIXME"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
