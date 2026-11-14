@@ -135,17 +135,31 @@
   };
 
   /** Recursively renders file tree folders and document pills */
-  const FileTreeNodes = ({ nodes, activeFileId, targetFolder, structure, activeGenerations, onSelect, onToggleFolder, onAddFile, onContextMenu }) => {
+  const FileTreeNodes = ({ nodes, activeFileId, targetFolder, structure, activeGenerations, dnd, onSelect, onToggleFolder, onAddFile, onContextMenu }) => {
+    const canDrag = structure === 'wiki';
+
     return nodes.map(node => {
       if (node.type === 'folder') {
         const isRootFolder = node.id.endsWith('-root');
         const isFolderLocked = isRootFolder && structure !== 'sequence' && Boolean(activeGenerations[`folder:${targetFolder}`]);
         const buttonTitle = structure === 'sequence' && isRootFolder ? t('tree.add_chapter') : t('tree.add_chapter_file');
+        const isDragging = canDrag && dnd?.dragState?.id === node.id;
+        const isDropTarget = canDrag && !isRootFolder && dnd?.dragState?.dropTargetId === node.id;
 
         return (
           <React.Fragment key={node.id}>
-            <div className={`ws-folder-pill ${node.isOpen ? '' : 'is-collapsed'}`} onContextMenu={(e) => { if (!isRootFolder) onContextMenu(e, node.id, 'folder', node.name); }}>
-              <button type="button" className="ws-folder-toggle-btn" aria-expanded={node.isOpen} onClick={() => onToggleFolder(node.id, targetFolder)}>
+            <div
+              className={`ws-folder-pill ${node.isOpen ? '' : 'is-collapsed'} ${isDragging ? 'is-dragging-source' : ''} ${isDropTarget ? 'is-drop-target' : ''}`}
+              data-drop-folder={canDrag && !isRootFolder ? node.id : undefined}
+              onPointerDown={canDrag && !isRootFolder ? (e) => dnd?.startDrag(e, node) : undefined}
+              onContextMenu={(e) => { if (!isRootFolder) onContextMenu(e, node.id, 'folder', node.name); }}
+            >
+              <button
+                type="button"
+                className="ws-folder-toggle-btn"
+                aria-expanded={node.isOpen}
+                onClick={() => { if (!dnd?.shouldSuppressClick()) onToggleFolder(node.id, targetFolder); }}
+              >
                 <svg className="ws-folder-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
                 <span>{node.name}</span>
               </button>
@@ -169,6 +183,7 @@
                   targetFolder={targetFolder}
                   structure={structure}
                   activeGenerations={activeGenerations}
+                  dnd={dnd}
                   onSelect={onSelect}
                   onToggleFolder={onToggleFolder}
                   onAddFile={onAddFile}
@@ -183,9 +198,16 @@
       const isActive = node.id === activeFileId;
       const isFileLocked = Boolean(activeGenerations[`file:${node.id}`]);
       const activeClass = isActive ? (structure === 'sequence' ? 'is-canon-active' : 'is-lore-active') : '';
+      const isDragging = canDrag && dnd?.dragState?.id === node.id;
 
       return (
-        <div key={node.id} className={`ws-file-pill ${activeClass}`} onClick={() => onSelect(node.id)} onContextMenu={(e) => onContextMenu(e, node.id, 'file', node.name)}>
+        <div
+          key={node.id}
+          className={`ws-file-pill ${activeClass} ${isDragging ? 'is-dragging-source' : ''}`}
+          onPointerDown={canDrag ? (e) => dnd?.startDrag(e, node) : undefined}
+          onClick={() => { if (!dnd?.shouldSuppressClick()) onSelect(node.id); }}
+          onContextMenu={(e) => onContextMenu(e, node.id, 'file', node.name)}
+        >
           <span className="ws-file-name">{node.name}</span>
           {isFileLocked && <span className="ws-tree-generating-dot" title={t('status.generating')}/>}
           {node.isCanon && !isFileLocked && <span className="ws-canon-star">★</span>}
@@ -214,9 +236,10 @@
   // 4. WORKSPACE PANELS
   // ==========================================
   /** Renders left navigation sidebar with file tree, chat history, and action bar */
-  const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerations, onToggleFolder, onToggleAllFolders, onAddFile, onOpenNewFolderModal, onOpenCtxMenu }) => {
+  const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerations, dnd, onToggleFolder, onToggleAllFolders, onAddFile, onOpenNewFolderModal, onOpenCtxMenu }) => {
     const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
     const settingsHref = window.SthenoNav ? window.SthenoNav.buildSettingsUrl() : 'settings.html?from=workspace';
+    const isDropRoot = structure === 'wiki' && dnd?.dragState?.dropTargetId === '';
 
     const defocus = () => setActiveCtx(prev => ({
       ...prev,
@@ -239,7 +262,10 @@
           </div>
           <hr className="ws-divider" />
 
-          <div className="ws-tree-container">
+          <div
+            className={`ws-tree-container ${isDropRoot ? 'is-drop-root-target' : ''}`}
+            data-drop-root={structure === 'wiki' ? targetFolder : undefined}
+          >
             {structure !== 'chat' ? (
               <div className={`ws-mode-view ws-mode-view-${targetFolder}`} data-structure={structure}>
                 {structure === 'wiki' && (
@@ -261,6 +287,7 @@
                   targetFolder={targetFolder}
                   structure={structure}
                   activeGenerations={activeGenerations}
+                  dnd={dnd}
                   onSelect={handleSelect}
                   onToggleFolder={onToggleFolder}
                   onAddFile={onAddFile}
@@ -921,6 +948,35 @@
       }
     }, [config, activeCtx, promptText, vaultName, inputParams]);
 
+    /** Moves a wiki file or folder to another folder/root via POST /api/vault/move */
+    const handleMoveItem = useCallback(async (sourceId, targetParentId) => {
+      try {
+        const res = await apiRequest('/api/vault/move', {
+          method: 'POST',
+          body: JSON.stringify({ vault: vaultName, id: sourceId, target_parent_id: targetParentId })
+        });
+        setTreeData(res.treeData || {});
+
+        if (config && res.new_id) {
+          const { targetFolder, activeFileId } = resolveModeContext(config, activeCtx);
+          if (activeFileId === sourceId) {
+            setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: res.new_id } }));
+          } else if (activeFileId && activeFileId.startsWith(`${sourceId}/`)) {
+            const updatedId = res.new_id + activeFileId.slice(sourceId.length);
+            setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: updatedId } }));
+          }
+        }
+      } catch (err) {
+        window.showToast?.('error', 'toast.error', err.message);
+      }
+    }, [vaultName, config, activeCtx]);
+
+    const currentStructure = config ? resolveModeContext(config, activeCtx).structure : null;
+    const dnd = window.SthenoTreeDnd?.useTreeDragAndDrop({
+      enabled: currentStructure === 'wiki',
+      onMove: handleMoveItem
+    });
+
     const openCtxMenu = (e, id, type, label = '') => {
       e.preventDefault();
       setCtxMenu({ visible: true, x: e.pageX + 10, y: e.pageY - 10, targetId: id, type, label });
@@ -938,6 +994,7 @@
           setActiveCtx={setActiveCtx}
           treeData={treeData}
           activeGenerations={activeGenerations}
+          dnd={dnd}
           onToggleFolder={handleToggleFolder}
           onToggleAllFolders={handleToggleAllFolders}
           onAddFile={handleAddFile}
@@ -1009,6 +1066,16 @@
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Floating Drag Ghost */}
+        {dnd?.dragState && (
+          <div
+            className="ws-drag-ghost"
+            style={{ transform: `translate3d(${dnd.dragState.x + 12}px, ${dnd.dragState.y + 12}px, 0)` }}
+          >
+            {dnd.dragState.name}
           </div>
         )}
       </div>

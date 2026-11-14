@@ -246,14 +246,14 @@ body {
   height: 44px;
   padding: 0 0.55rem 0 0.85rem;
   background-color: var(--btn-secondary-bg);
-  border: 0px solid var(--btn-dark-border);
+  border: 1.5px solid transparent;
   border-radius: 12px;
   color: var(--text-muted);
   font-weight: 700;
   font-size: 0.95rem;
   box-sizing: border-box;
   user-select: none;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .ws-folder-pill:hover {
   background-color: var(--btn-secondary-hover);
@@ -388,6 +388,55 @@ body {
 [data-structure="wiki"] .ws-canon-star {
   color: var(--heading-5);
 }
+
+
+/* --- TREE DRAG & DROP --- */
+body.is-tree-dragging {
+  user-select: none;
+  cursor: grabbing;
+}
+
+.ws-folder-pill.is-dragging-source,
+.ws-file-pill.is-dragging-source {
+  opacity: 0.38;
+}
+
+.ws-folder-pill.is-drop-target {
+  background-color: var(--callout-blue-bg);
+  border-color: var(--heading-5);
+  color: var(--text-primary);
+}
+
+.ws-tree-container {
+  border-radius: 12px;
+  transition: box-shadow 0.15s ease;
+}
+
+.ws-tree-container.is-drop-root-target {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--heading-5) 60%, transparent);
+}
+
+.ws-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 500;
+  pointer-events: none;
+  max-width: 240px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 10px;
+  background-color: var(--callout-blue-bg);
+  border: 1.5px solid var(--heading-5);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  will-change: transform;
+}
+
 
 /* --- BOTTOM ACTION BAR --- */
 .ws-bottom-bar {

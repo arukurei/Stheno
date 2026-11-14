@@ -952,6 +952,8 @@ def build_vault_tree(ctx: VaultContext) -> dict[str, list[dict]]:
                     "messages": parse_chat_messages(body)
                     })
             tree[target_folder] = chats
+        elif structure == "wiki":
+            tree[target_folder] = _scan_dir_nodes(ctx, base_dir)
         else:
             tree[target_folder] = [{
                 "id": f"{target_folder}-root",
@@ -996,4 +998,39 @@ def create_manual_file(ctx: VaultContext, parent_id: str, target_folder: str, st
     file_path = target_dir / f"draft_{draft_num}.md"
     write_with_frontmatter(file_path, {"draft_id": draft_num, "mode": "manual", "canon": False}, "")
     return file_path
+
+
+def move_vault_item(ctx: VaultContext, source_rel: str, target_parent_rel: str = "") -> Path:
+    """
+    Перемещает файл или папку в другую директорию того же корневого раздела.
+    Защищает от path traversal, циклов (папка в саму себя) и коллизий имён.
+    """
+    from errors import ValidationError, NameCollisionError
+
+    source = resolve_safe_vault_subpath(ctx, source_rel)
+    if not source.exists(): raise ValidationError("Исходный файл или папка не найдены.")
+
+    rel_parts = source.relative_to(ctx.vault_path).parts
+    if len(rel_parts) < 2: raise ValidationError("Нельзя перемещать корневой раздел хранилища.")
+    root_folder = rel_parts[0]
+    section_root = (ctx.vault_path / root_folder).resolve()
+
+    clean_target = str(target_parent_rel or "").strip()
+    if not clean_target or clean_target == f"{root_folder}-root":
+        dest_dir = section_root
+    else:
+        dest_candidate = resolve_safe_vault_subpath(ctx, clean_target)
+        dest_dir = dest_candidate if dest_candidate.is_dir() else dest_candidate.parent
+
+    if dest_dir != section_root and section_root not in dest_dir.parents: raise ValidationError("Перемещение между разными разделами запрещено.")
+
+    if source.is_dir() and (dest_dir == source or source in dest_dir.parents): raise ValidationError("Нельзя переместить папку внутрь самой себя.")
+
+    if source.parent == dest_dir: return source
+
+    dest_path = dest_dir / source.name
+    if dest_path.exists(): raise NameCollisionError(source.name, dest_path.relative_to(ctx.vault_path).as_posix())
+
+    source.rename(dest_path)
+    return dest_path
 # endregion blue

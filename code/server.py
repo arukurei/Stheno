@@ -72,6 +72,12 @@ class RenameItemRequest(BaseModel):
     new_name: str
 
 
+class MoveItemRequest(BaseModel):
+    vault: str = "Vault_1"
+    id: str
+    target_parent_id: str = ""
+
+
 class ItemActionRequest(BaseModel):
     vault: str = "Vault_1"
     id: str
@@ -199,6 +205,21 @@ def rename_item(req: RenameItemRequest):
 
     target.rename(dest)
     return {"new_id": dest.relative_to(ctx.vault_path).as_posix(),
+            "treeData": vault.build_vault_tree(ctx)}
+
+
+@app.post("/api/vault/move")
+def move_item(req: MoveItemRequest):
+    """Перемещает файл или папку внутри раздела с проверкой активных блокировок."""
+    ctx = vault.resolve_web_vault(req.vault)
+    vault.resolve_safe_vault_subpath(ctx, req.id)
+
+    for item in locks.get_active_locks(str(ctx.vault_path)):
+        ak = item["target_key"]
+        if ak == f"file:{req.id}" or ak.startswith(f"file:{req.id}/") or ak == f"folder:{req.id.split('/')[0]}": raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
+
+    moved = vault.move_vault_item(ctx, req.id, req.target_parent_id)
+    return {"new_id": moved.relative_to(ctx.vault_path).as_posix(),
             "treeData": vault.build_vault_tree(ctx)}
 
 
