@@ -17,22 +17,46 @@ except ImportError:
 CACHED_LATEST_MODEL = None
 MODELS_SYNCED = False
 
-from errors import GeminiTimeoutError
+from errors import (
+    GeminiTimeoutError,
+    GeminiRetryableError,
+    GeminiQuotaError,
+    GeminiSafetyBlockedError,
+    ApiKeyInvalidError,
+)
 
 RETRYABLE_MARKERS = ("503", "UNAVAILABLE", "overloaded", "high demand")
 TIMEOUT_MARKERS = ("timeout", "timed out", "deadline exceeded", "timeouterror")
+API_KEY_ERROR_MARKERS = ("api_key_invalid", "api key not valid", "invalid api key", "api key expired", "unauthenticated")
+QUOTA_MARKERS = ("429", "resource_exhausted", "quota", "rate limit")
+SAFETY_MARKERS = ("safety", "prohibited_content", "recitation", "block_reason")
 MAX_RETRIES = 2
 BASE_DELAY = 1.5
 
 
 def _is_retryable(error: Exception) -> bool:
-    text = str(error)
-    return any(marker.lower() in text.lower() for marker in RETRYABLE_MARKERS)
+    text = str(error).lower()
+    return any(marker.lower() in text for marker in RETRYABLE_MARKERS)
 
 
 def _is_timeout(error: Exception) -> bool:
     text = str(error).lower()
     return any(marker in text for marker in TIMEOUT_MARKERS) or isinstance(error, TimeoutError)
+
+
+def _is_invalid_api_key(error: Exception) -> bool:
+    text = str(error).lower()
+    return any(marker in text for marker in API_KEY_ERROR_MARKERS)
+
+
+def _is_quota_exceeded(error: Exception) -> bool:
+    text = str(error).lower()
+    return any(marker in text for marker in QUOTA_MARKERS)
+
+
+def _is_safety_error(error: Exception) -> bool:
+    text = str(error).lower()
+    return any(marker in text for marker in SAFETY_MARKERS)
 
 
 def _generate_with_retry(client, **kwargs):
@@ -43,12 +67,18 @@ def _generate_with_retry(client, **kwargs):
         except Exception as e:
             last_error = e
             if _is_timeout(e): raise GeminiTimeoutError(timeout_seconds=300) from e
+            if _is_invalid_api_key(e): raise ApiKeyInvalidError(str(e)) from e
+            if _is_quota_exceeded(e): raise GeminiQuotaError(str(e)) from e
+            if _is_safety_error(e): raise GeminiSafetyBlockedError(str(e)) from e
 
-            if not _is_retryable(e) or attempt == MAX_RETRIES:
-                err_details = f"{type(e).__name__}: {e}"
-                if hasattr(e, "message"): err_details += f" | {e.message}"
-                raise RuntimeError(f"Google API Error [{err_details}]") from e
-            time.sleep(BASE_DELAY)
+            if _is_retryable(e):
+                if attempt == MAX_RETRIES: raise GeminiRetryableError(attempts=MAX_RETRIES, last_error=str(e)) from e
+                time.sleep(BASE_DELAY)
+                continue
+
+            err_details = f"{type(e).__name__}: {e}"
+            if hasattr(e, "message"): err_details += f" | {e.message}"
+            raise RuntimeError(f"Google API Error [{err_details}]") from e
     raise last_error
 
 
@@ -267,7 +297,15 @@ def call_gemini(
             ),
         )
         latency_ms = int((time.perf_counter() - start_time) * 1000)
-        return response.text, latency_ms
+        try:
+            text = (response.text or "").strip()
+        except Exception as e:
+            if _is_safety_error(e): raise GeminiSafetyBlockedError(str(e)) from e
+            raise
+
+        if not text: raise GeminiSafetyBlockedError("empty response")
+
+        return text, latency_ms
     finally:
         for f in uploaded_files:
             try:

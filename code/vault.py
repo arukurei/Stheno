@@ -18,6 +18,12 @@ CALLOUT_RE = re.compile(r'(> \[!([A-Za-z0-9_-]+)\][^\n]*\n(?:>.*(?:\n|$))*)', re
 DRAFT_FILENAME_RE = re.compile(r"^draft_(\d+)\.md$")
 TITLE_H1_RE = re.compile(r"^#\s+(.+)$", re.MULTILINE)
 PROMPT_VERSION_RE = re.compile(r"^<!--\s*prompt_version:\s*(\S+)\s*-->\n?")
+FORBIDDEN_NAME_CHARS_RE = re.compile(r'[\\/*?:"<>|#^\[\]]')
+
+
+def sanitize_item_name(raw_name: str) -> str:
+    """Очищает имя файла или папки от символов, запрещенных ОС и синтаксисом Obsidian."""
+    return FORBIDDEN_NAME_CHARS_RE.sub("", str(raw_name or "")).strip(" .")
 
 PROTECTED_CALLOUT_TAGS = {"DIALOGUE", "DRAFT", "DIALOGUE-DRAFT", "NOTE", "TODO", "WARNING", "INFO", "FIXME"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
@@ -781,17 +787,26 @@ def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> 
 
     if structure == "wiki":
         title_match = TITLE_H1_RE.search(body)
-        safe_title = re.sub(r'[\\/*?:"<>|]', "", title_match.group(1).strip()).strip() if title_match else ""
-        final_file = parent / (f"{safe_title}.md" if safe_title else f"entry_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md")
+        safe_title = sanitize_item_name(title_match.group(1)) if title_match else ""
 
-        if final_file.exists():
-            backup_path = parent / f"{final_file.stem}_bak_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
-            final_file.rename(backup_path)
-            # Бэкап старой статьи не должен оставаться активным каноном
-            b_meta, b_body = read_frontmatter(backup_path)
-            if "_yaml_error" not in b_meta and b_meta.get("canon") is True:
-                b_meta["canon"] = False
-                write_with_frontmatter(backup_path, b_meta, b_body)
+        if safe_title:
+            final_file = parent / f"{safe_title}.md"
+            if final_file.exists():
+                backup_path = parent / f"{final_file.stem}_bak_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
+                final_file.rename(backup_path)
+                # Бэкап старой статьи не должен оставаться активным каноном
+                b_meta, b_body = read_frontmatter(backup_path)
+                if "_yaml_error" not in b_meta and b_meta.get("canon") is True:
+                    b_meta["canon"] = False
+                    write_with_frontmatter(backup_path, b_meta, b_body)
+        else:
+            # Безымянные заметки датируем как DD.MM.YYYY без затирания предыдущих заметок за тот же день
+            base_date = datetime.now().strftime("%d.%m.%Y")
+            final_file = parent / f"{base_date}.md"
+            idx = 2
+            while final_file.exists():
+                final_file = parent / f"{base_date} ({idx}).md"
+                idx += 1
 
         final_meta = {
             "canon": True,
@@ -861,10 +876,21 @@ def resolve_safe_vault_subpath(ctx: VaultContext, rel_path: str) -> Path:
     return candidate
 
 
+STORAGE_LIMIT_BYTES = 10 * 1024 * 1024
+
+
 def get_vault_size_bytes(ctx: VaultContext) -> int:
     """Подсчитывает суммарный вес всех файлов волта в байтах"""
     if not ctx.vault_path.exists(): return 0
     return sum(p.stat().st_size for p in ctx.vault_path.rglob("*") if p.is_file())
+
+
+def ensure_storage_quota(ctx: VaultContext, extra_bytes: int = 0) -> None:
+    """Проверяет квоту хранилища (10 МБ) и выбрасывает StorageLimitExceededError при превышении."""
+    from errors import StorageLimitExceededError
+
+    current_bytes = get_vault_size_bytes(ctx)
+    if current_bytes + max(0, extra_bytes) > STORAGE_LIMIT_BYTES: raise StorageLimitExceededError(current_bytes, STORAGE_LIMIT_BYTES)
 
 
 def parse_chat_messages(md_text: str) -> list[dict]:
@@ -967,14 +993,18 @@ def build_vault_tree(ctx: VaultContext) -> dict[str, list[dict]]:
 
 def save_manual_file_content(ctx: VaultContext, rel_path: str, new_body: str) -> None:
     """Сохраняет отредактированный текст из браузера на диск, сохраняя YAML frontmatter"""
+    from errors import ValidationError
+
     target_path = resolve_safe_vault_subpath(ctx, rel_path)
-    if not target_path.exists() or not target_path.is_file(): raise FileNotFoundError(f"Файл '{rel_path}' не найден")
+    if not target_path.exists() or not target_path.is_file(): raise ValidationError(f"Файл '{rel_path}' не найден", code=1010)
+
+    # Проверяем квоту только на прирост размера, чтобы пользователь мог сокращать или очищать файл при лимите
+    delta_bytes = max(0, len(new_body.encode("utf-8")) - target_path.stat().st_size)
+    if delta_bytes > 0: ensure_storage_quota(ctx, extra_bytes=delta_bytes)
 
     meta, _ = read_frontmatter(target_path)
-    if meta and "_yaml_error" not in meta:
-        write_with_frontmatter(target_path, meta, new_body)
-    else:
-        target_path.write_text(new_body, encoding="utf-8")
+    if meta and "_yaml_error" not in meta: write_with_frontmatter(target_path, meta, new_body)
+    else: target_path.write_text(new_body, encoding="utf-8")
 
 
 def create_manual_file(ctx: VaultContext, parent_id: str, target_folder: str, structure: str) -> Path:
@@ -1008,10 +1038,10 @@ def move_vault_item(ctx: VaultContext, source_rel: str, target_parent_rel: str =
     from errors import ValidationError, NameCollisionError
 
     source = resolve_safe_vault_subpath(ctx, source_rel)
-    if not source.exists(): raise ValidationError("Исходный файл или папка не найдены.")
+    if not source.exists(): raise ValidationError("Исходный файл или папка не найдены.", code=1010)
 
     rel_parts = source.relative_to(ctx.vault_path).parts
-    if len(rel_parts) < 2: raise ValidationError("Нельзя перемещать корневой раздел хранилища.")
+    if len(rel_parts) < 2: raise ValidationError("Нельзя перемещать корневой раздел хранилища.", code=1011)
     root_folder = rel_parts[0]
     section_root = (ctx.vault_path / root_folder).resolve()
 
@@ -1022,10 +1052,9 @@ def move_vault_item(ctx: VaultContext, source_rel: str, target_parent_rel: str =
         dest_candidate = resolve_safe_vault_subpath(ctx, clean_target)
         dest_dir = dest_candidate if dest_candidate.is_dir() else dest_candidate.parent
 
-    if dest_dir != section_root and section_root not in dest_dir.parents: raise ValidationError("Перемещение между разными разделами запрещено.")
+    if dest_dir != section_root and section_root not in dest_dir.parents: raise ValidationError("Перемещение между разными разделами запрещено.", code=1011)
 
-    if source.is_dir() and (dest_dir == source or source in dest_dir.parents): raise ValidationError("Нельзя переместить папку внутрь самой себя.")
-
+    if source.is_dir() and (dest_dir == source or source in dest_dir.parents): raise ValidationError("Нельзя переместить папку внутрь самой себя.", code=1011)
     if source.parent == dest_dir: return source
 
     dest_path = dest_dir / source.name

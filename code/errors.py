@@ -1,8 +1,7 @@
 """
 Иерархия типизированных исключений Stheno.
-Каждая ошибка содержит человекочитаемое сообщение (message),
-соответствующий HTTP-статус код для будущего веб-API (status_code)
-и словарь деталей (details) для структурированного логирования.
+Короткие числовые error_id (1001+) используются на фронтенде для перевода
+частых ошибок и лаконичных технических кодов без дублирования текстов на сервере.
 """
 
 from typing import Any
@@ -15,17 +14,20 @@ class SthenoError(Exception):
         self,
         message: str,
         status_code: int = 500,
-        details: dict[str, Any] | None = None
+        details: dict[str, Any] | None = None,
+        code: int | None = None
     ) -> None:
         super().__init__(message)
         self.message = message
         self.status_code = status_code
         self.details = details or {}
+        self.code = code
 
     def to_dict(self) -> dict[str, Any]:
         """Сериализует ошибку в JSON-совместимый словарь для API и CLI."""
         return {
             "error_type": self.__class__.__name__,
+            "error_id": self.code,
             "message": self.message,
             "status_code": self.status_code,
             "details": self.details,
@@ -36,14 +38,19 @@ class SthenoError(Exception):
 
 class ValidationError(SthenoError):
     """Базовый класс для ошибок синтаксической и семантической валидации."""
-    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
-        super().__init__(message=message, status_code=400, details=details)
+    def __init__(
+        self,
+        message: str,
+        details: dict[str, Any] | None = None,
+        code: int | None = None
+    ) -> None:
+        super().__init__(message=message, status_code=400, details=details, code=code)
 
 
 class EmptyUserTextError(ValidationError):
     """Поле пользовательского запроса (тело input-файла) пустое."""
     def __init__(self, message: str = "Поле задачи не может быть пустым.") -> None:
-        super().__init__(message=message)
+        super().__init__(message=message, code=1001)
 
 
 class UnknownModeError(ValidationError):
@@ -51,7 +58,8 @@ class UnknownModeError(ValidationError):
     def __init__(self, mode: str) -> None:
         super().__init__(
             message=f"Режим '{mode}' не зарегистрирован в системе.",
-            details={"mode": mode}
+            details={"mode": mode},
+            code=1013
         )
 
 
@@ -60,7 +68,8 @@ class CurrentRequiredError(ValidationError):
     def __init__(self, mode: str) -> None:
         super().__init__(
             message=f"Режим '{mode}' требует обязательного указания целевого файла в поле 'current'.",
-            details={"mode": mode}
+            details={"mode": mode},
+            code=1002
         )
 
 
@@ -69,7 +78,8 @@ class FocusMarkersNotFoundError(ValidationError):
     def __init__(self, file_path: str, expected_marker: str) -> None:
         super().__init__(
             message=f"В файле '{file_path}' не найдены маркеры фокуса: {expected_marker}",
-            details={"file_path": file_path, "expected_marker": expected_marker}
+            details={"file_path": file_path, "expected_marker": expected_marker},
+            code=1003
         )
 
 
@@ -78,7 +88,8 @@ class InvalidFrontmatterError(ValidationError):
     def __init__(self, file_path: str, yaml_error: str) -> None:
         super().__init__(
             message=f"Ошибка разметки YAML во frontmatter файла '{file_path}': {yaml_error}",
-            details={"file_path": file_path, "yaml_error": yaml_error}
+            details={"file_path": file_path, "yaml_error": yaml_error},
+            code=1013
         )
 
 
@@ -87,7 +98,8 @@ class PathTraversalSecurityError(ValidationError):
     def __init__(self, requested_path: str) -> None:
         super().__init__(
             message=f"Запрещен доступ к пути вне хранилища: '{requested_path}'",
-            details={"requested_path": requested_path}
+            details={"requested_path": requested_path},
+            code=1014
         )
 
 #endregion red
@@ -106,17 +118,19 @@ class ResourceLockedError(ResourceStateError):
         super().__init__(
             message="Ресурс в данный момент заблокирован активной задачей генерации.",
             status_code=409,
-            details={"target_key": target_key, "lock_type": lock_type}
+            details={"target_key": target_key, "lock_type": lock_type},
+            code=1005
         )
 
 
 class NameCollisionError(ResourceStateError):
-    """Сущность с таким именем уже существует в каноне (защита перезаписи)."""
+    """Сущность с таким именем уже существует (защита перезаписи)."""
     def __init__(self, entity_name: str, existing_path: str) -> None:
         super().__init__(
-            message=f"Сущность с именем '{entity_name}' уже существует в каноне.",
+            message=f"Сущность с именем '{entity_name}' уже существует.",
             status_code=409,
-            details={"entity_name": entity_name, "existing_path": existing_path}
+            details={"entity_name": entity_name, "existing_path": existing_path},
+            code=1006
         )
 
 
@@ -126,7 +140,8 @@ class DraftNotFoundError(ResourceStateError):
         super().__init__(
             message=f"Черновик с ID {draft_id} не найден в хранилище.",
             status_code=404,
-            details={"draft_id": draft_id}
+            details={"draft_id": draft_id},
+            code=1010
         )
 
 
@@ -136,7 +151,8 @@ class StorageLimitExceededError(ResourceStateError):
         super().__init__(
             message="Превышен лимит дискового пространства аккаунта (10 МБ).",
             status_code=413,
-            details={"current_size_bytes": current_size_bytes, "limit_bytes": limit_bytes}
+            details={"current_size_bytes": current_size_bytes, "limit_bytes": limit_bytes},
+            code=1008
         )
 
 #endregion mauve
@@ -154,7 +170,8 @@ class ApiKeyMissingError(AuthError):
     def __init__(self) -> None:
         super().__init__(
             message="Gemini API-ключ не задан. Настройте ключ через /key или окружение.",
-            status_code=400
+            status_code=400,
+            code=1004
         )
 
 
@@ -164,7 +181,8 @@ class ApiKeyInvalidError(AuthError):
         super().__init__(
             message=f"Gemini API-ключ недействителен: {provider_message}",
             status_code=401,
-            details={"provider_message": provider_message}
+            details={"provider_message": provider_message},
+            code=1004
         )
 
 
@@ -199,7 +217,8 @@ class GeminiRetryableError(ProviderGatewayError):
         super().__init__(
             message=f"Сервис Gemini временно недоступен после {attempts} попыток.",
             status_code=503,
-            details={"attempts": attempts, "last_error": last_error}
+            details={"attempts": attempts, "last_error": last_error},
+            code=1009
         )
 
 
@@ -219,7 +238,30 @@ class GeminiTimeoutError(ProviderGatewayError):
         super().__init__(
             message=f"Превышен таймаут ответа от Gemini ({timeout_seconds} сек / 5 мин).",
             status_code=504,
-            details={"timeout_seconds": timeout_seconds}
+            details={"timeout_seconds": timeout_seconds},
+            code=1009
+        )
+
+
+class GeminiQuotaError(ProviderGatewayError):
+    """Превышен лимит запросов или квота Gemini API (429 RESOURCE_EXHAUSTED)."""
+    def __init__(self, provider_message: str) -> None:
+        super().__init__(
+            message=f"Превышен лимит запросов Gemini API: {provider_message}",
+            status_code=429,
+            details={"provider_message": provider_message},
+            code=1015
+        )
+
+
+class GeminiSafetyBlockedError(ProviderGatewayError):
+    """Ответ модели заблокирован фильтром безопасности или вернулся пустым."""
+    def __init__(self, reason: str = "") -> None:
+        super().__init__(
+            message=f"Генерация заблокирована фильтром безопасности модели ({reason or 'empty response'}).",
+            status_code=422,
+            details={"reason": reason},
+            code=1016
         )
 
 #endregion blue

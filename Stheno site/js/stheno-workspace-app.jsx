@@ -22,6 +22,26 @@
     return ref;
   };
 
+  /** Resolves error toast text by numeric error_id: dictionary translation or "#id" code */
+  const formatApiError = (errObj, fallbackStatus) => {
+    const errId = errObj?.error_id ?? errObj?.errorId;
+    if (errId !== null && errId !== undefined) {
+      const key = `err.${errId}`;
+      const translated = t(key);
+      return translated !== key ? translated : `Error #${errId}`;
+    }
+    return errObj?.message || (fallbackStatus ? `HTTP ${fallbackStatus}` : t('err.generation_failed'));
+  };
+
+  const WARNING_ERROR_IDS = new Set([1001, 1002, 1003, 1005]);
+
+  /** Shows orange warning toast for soft user/lock notices or red error toast for failures */
+  const showErrorToast = (errObj) => {
+    const errId = errObj?.error_id ?? errObj?.errorId;
+    const isWarn = WARNING_ERROR_IDS.has(errId);
+    window.showToast?.(isWarn ? 'warning' : 'error', isWarn ? 'toast.warning' : 'toast.error', formatApiError(errObj));
+  };
+
   /** Executes JSON fetch against Stheno FastAPI backend with unified error extraction */
   const apiRequest = async (url, options = {}) => {
     const res = await fetch(url, {
@@ -30,9 +50,10 @@
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data.message || `HTTP ${res.status}`);
+      const err = new Error(formatApiError(data, res.status));
       err.status = res.status;
       err.errorType = data.error_type;
+      err.errorId = data.error_id;
       throw err;
     }
     return data;
@@ -670,7 +691,10 @@
               }
             } else if (sj.status === 'error') {
               if (localInfo.structure === 'chat') setOptimisticChat(null);
-              window.showToast?.('error', 'toast.error', sj.error?.message || 'Generation failed');
+              if (sj.error?.error_id === 1004) {
+                document.getElementById('ws-apikey-input')?.classList.add('stheno-input-danger');
+              }
+              showErrorToast(sj.error);
             }
           });
 
@@ -944,7 +968,7 @@
           el?.classList.add('stheno-input-danger');
           el?.focus();
         }
-        window.showToast?.('error', 'toast.error', err.message);
+        showErrorToast(err);
       }
     }, [config, activeCtx, promptText, vaultName, inputParams]);
 
@@ -967,7 +991,7 @@
           }
         }
       } catch (err) {
-        window.showToast?.('error', 'toast.error', err.message);
+        showErrorToast(err);
       }
     }, [vaultName, config, activeCtx]);
 

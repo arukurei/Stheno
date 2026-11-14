@@ -121,7 +121,7 @@
         'modal.sure': 'Are you sure?',
 
         // ---------------------------------------------------------------------
-        // 6. TOASTS & VALIDATION
+        // 6. TOASTS & MODALS
         // ---------------------------------------------------------------------
         'toast.error': 'Error',
         'toast.success': 'Success',
@@ -137,10 +137,24 @@
         'toast.renamed': 'Item renamed.',
         'toast.copied': 'File duplicated.',
         'toast.deleted': 'Item deleted.',
-        'toast.canonized': 'Saved to canon.',
+        'toast.canonized': 'Canon status updated.',
         'toast.created': 'Created successfully.',
-        'val.api_key_missing': 'API key is missing. Please enter your Gemini API key in the right panel.',
-        'val.api_key_invalid': 'Invalid API key. Please check your Gemini API key in the right panel.'
+
+        // ---------------------------------------------------------------------
+        // 7. ERROR IDS (1001-1009 — пользовательские; 1010+ выводятся номером)
+        // ---------------------------------------------------------------------
+        'err.generation_failed': 'Generation failed.',
+        'err.1001': 'Prompt cannot be empty.',
+        'err.1002': 'Please select a target file first.',
+        'err.1003': 'Focus markers (==...== or > [!FOCUS]) were not found.',
+        'err.1004': 'API key is missing or invalid. Check the key in the right panel.',
+        'err.1005': 'Resource is busy with an active generation.',
+        'err.1006': 'An item with this name already exists.',
+        'err.1007': 'Name cannot be empty.',
+        'err.1008': 'Storage limit exceeded (10 MB).',
+        'err.1009': 'Gemini service is unavailable or timed out. Please try again.',
+        'err.1015': 'Gemini API rate limit or quota exceeded. Wait a moment and try again.',
+        'err.1016': 'Generation was blocked by the model safety filter.'
       }
     },
 
@@ -262,7 +276,7 @@
         'modal.sure': 'Ви впевнені?',
 
         // ---------------------------------------------------------------------
-        // 6. TOASTS & VALIDATION
+        // 6. TOASTS & MODALS
         // ---------------------------------------------------------------------
         'toast.error': 'Помилка',
         'toast.success': 'Успіх',
@@ -278,10 +292,24 @@
         'toast.renamed': 'Успішно перейменовано.',
         'toast.copied': 'Копію файлу створено.',
         'toast.deleted': 'Елемент видалено.',
-        'toast.canonized': 'Прийнято до канону.',
+        'toast.canonized': 'Статус канону змінено.',
         'toast.created': 'Успішно створено.',
-        'val.api_key_missing': 'API ключ відсутній. Будь ласка, вкажіть Gemini API ключ на правій панелі.',
-        'val.api_key_invalid': 'Недійсний API ключ. Будь ласка, перевірте ваш Gemini API ключ.'
+
+        // ---------------------------------------------------------------------
+        // 7. ERROR IDS (1001-1009 — користувацькі; 1010+ виводяться номером)
+        // ---------------------------------------------------------------------
+        'err.generation_failed': 'Помилка генерації.',
+        'err.1001': 'Поле запиту не може бути порожнім.',
+        'err.1002': 'Спочатку оберіть цільовий файл.',
+        'err.1003': 'У файлі не знайдено маркерів фокуса (==...== або > [!FOCUS]).',
+        'err.1004': 'API ключ відсутній або недійсний. Перевірте ключ на правій панелі.',
+        'err.1005': 'Ресурс зайнятий активною генерацією.',
+        'err.1006': 'Елемент із такою назвою вже існує.',
+        'err.1007': 'Назва не може бути порожньою.',
+        'err.1008': 'Перевищено ліміт дискового простору (10 МБ).',
+        'err.1009': 'Сервіс Gemini тимчасово недоступний або вийшов час очікування.',
+        'err.1015': 'Перевищено ліміт запитів Gemini API. Зачекайте трохи та спробуйте знову.',
+        'err.1016': 'Генерацію заблоковано фільтром безпеки моделі.'
       }
     }
   };

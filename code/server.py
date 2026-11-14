@@ -4,7 +4,6 @@
 Запуск из папки code/: uvicorn server:app --reload --port 8000
 """
 
-import re
 import sys
 import uuid
 import shutil
@@ -163,6 +162,7 @@ def save_file_content(req: FileSaveRequest):
 def create_file(req: CreateFileRequest):
     """Создает новый пустой файл в песочнице волта."""
     ctx = vault.resolve_web_vault(req.vault)
+    vault.ensure_storage_quota(ctx)
     created = vault.create_manual_file(ctx, req.parent_id, req.target_folder, req.structure)
     return {"id": created.relative_to(ctx.vault_path).as_posix(),
             "treeData": vault.build_vault_tree(ctx),
@@ -173,15 +173,15 @@ def create_file(req: CreateFileRequest):
 def create_folder(req: CreateFolderRequest):
     """Создает новую подпапку в разделе."""
     ctx = vault.resolve_web_vault(req.vault)
-    safe_name = re.sub(r'[\\/*?:"<>|]', "", req.name).strip()
-    if not safe_name: raise ValidationError("Имя папки не может быть пустым.")
+    safe_name = vault.sanitize_item_name(req.name)
+    if not safe_name: raise ValidationError("Имя папки не может быть пустым.", code=1007)
 
     is_root = (not req.parent_id) or (req.parent_id == f"{req.target_folder}-root")
     base_dir = ctx.vault_path / req.target_folder if is_root else vault.resolve_safe_vault_subpath(ctx, req.parent_id)
     if base_dir.is_file(): base_dir = base_dir.parent
 
     new_dir = (base_dir / safe_name).resolve()
-    if not ctx.is_inside_vault(new_dir): raise ValidationError("Недопустимый путь папки.")
+    if not ctx.is_inside_vault(new_dir): raise ValidationError("Недопустимый путь папки.", code=1014)
     if new_dir.exists(): raise NameCollisionError(safe_name, str(new_dir))
 
     new_dir.mkdir(parents=True, exist_ok=True)
@@ -194,10 +194,10 @@ def rename_item(req: RenameItemRequest):
     """Переименовывает файл или папку с защитой от перезаписи и path traversal."""
     ctx = vault.resolve_web_vault(req.vault)
     target = vault.resolve_safe_vault_subpath(ctx, req.id)
-    if not target.exists(): raise ValidationError("Целевой объект не найден.")
+    if not target.exists(): raise ValidationError("Целевой объект не найден.", code=1010)
 
-    safe_name = re.sub(r'[\\/*?:"<>|]', "", req.new_name).strip()
-    if not safe_name: raise ValidationError("Новое имя не может быть пустым.")
+    safe_name = vault.sanitize_item_name(req.new_name)
+    if not safe_name: raise ValidationError("Новое имя не может быть пустым.", code=1007)
 
     new_name_full = f"{safe_name}.md" if (target.is_file() and not safe_name.endswith(".md")) else safe_name
     dest = target.parent / new_name_full
@@ -216,7 +216,8 @@ def move_item(req: MoveItemRequest):
 
     for item in locks.get_active_locks(str(ctx.vault_path)):
         ak = item["target_key"]
-        if ak == f"file:{req.id}" or ak.startswith(f"file:{req.id}/") or ak == f"folder:{req.id.split('/')[0]}": raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
+        if ak == f"file:{req.id}" or ak.startswith(f"file:{req.id}/") or ak == f"folder:{req.id.split('/')[0]}":
+            raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
 
     moved = vault.move_vault_item(ctx, req.id, req.target_parent_id)
     return {"new_id": moved.relative_to(ctx.vault_path).as_posix(),
@@ -225,10 +226,12 @@ def move_item(req: MoveItemRequest):
 
 @app.post("/api/vault/copy")
 def copy_item(req: ItemActionRequest):
-    """Создает дубликат файла в той же папке."""
+    """Создает дубликат файла в той же папке (со сбросом флага canon)."""
     ctx = vault.resolve_web_vault(req.vault)
     target = vault.resolve_safe_vault_subpath(ctx, req.id)
-    if not target.is_file(): raise ValidationError("Копирование поддерживается только для файлов.")
+    if not target.is_file(): raise ValidationError("Копирование поддерживается только для файлов.", code=1012)
+
+    vault.ensure_storage_quota(ctx, extra_bytes=target.stat().st_size)
 
     idx = 1
     while True:
@@ -245,9 +248,11 @@ def copy_item(req: ItemActionRequest):
             meta["canon"] = False
             vault.write_with_frontmatter(dest, meta, body)
 
-    return {"new_id": dest.relative_to(ctx.vault_path).as_posix(),
-            "treeData": vault.build_vault_tree(ctx),
-            "diskQuota": _build_quota_payload(ctx)}
+    return {
+        "new_id": dest.relative_to(ctx.vault_path).as_posix(),
+        "treeData": vault.build_vault_tree(ctx),
+        "diskQuota": _build_quota_payload(ctx)
+        }
 
 
 @app.delete("/api/vault/item")
@@ -255,13 +260,13 @@ def delete_item(req: ItemActionRequest):
     """Безопасно удаляет файл или папку внутри волта."""
     ctx = vault.resolve_web_vault(req.vault)
     target = vault.resolve_safe_vault_subpath(ctx, req.id)
-    if not target.exists(): raise ValidationError("Объект уже удален или не найден.")
+    if not target.exists(): raise ValidationError("Объект уже удален или не найден.", code=1010)
 
     if target.is_dir(): shutil.rmtree(target)
     else:               target.unlink(missing_ok=True)
 
-    return {"treeData": vault.build_vault_tree(ctx),
-            "diskQuota": _build_quota_payload(ctx)}
+    return { "treeData": vault.build_vault_tree(ctx),
+             "diskQuota": _build_quota_payload(ctx)}
 
 
 @app.post("/api/vault/canonize")
@@ -269,19 +274,23 @@ def canonize_item(req: ItemActionRequest):
     """Переключает статус канона (canon: true <-> false) с сохранением инвариантов раздела."""
     ctx = vault.resolve_web_vault(req.vault)
     target = vault.resolve_safe_vault_subpath(ctx, req.id)
-    if not target.is_file(): raise ValidationError("Канонизировать можно только файл.")
+    if not target.is_file(): raise ValidationError("Канонизировать можно только файл.", code=1012)
 
     saved_file = vault.canonize_file(ctx, target, toggle=True)
 
-    return {"new_id": saved_file.relative_to(ctx.vault_path).as_posix(),
-            "treeData": vault.build_vault_tree(ctx),
-            "diskQuota": _build_quota_payload(ctx)}
+    return {
+        "new_id": saved_file.relative_to(ctx.vault_path).as_posix(),
+        "treeData": vault.build_vault_tree(ctx),
+        "diskQuota": _build_quota_payload(ctx)
+        }
 
 
 @app.post("/api/generate", status_code=202)
 def start_generation(req: GenerateRequest):
     """Синхронно валидирует параметры и запускает генерацию в фоновом потоке."""
     ctx = vault.resolve_web_vault(req.vault)
+    vault.ensure_storage_quota(ctx)
+
     meta = {
         "mode": req.mode,
         "current": req.current or "",
