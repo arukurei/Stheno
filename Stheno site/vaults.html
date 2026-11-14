@@ -10,6 +10,7 @@
 
   <script src="js/stheno-i18n.js" defer></script>
   <script src="js/stheno-toast.js" defer></script>
+  <script src="js/stheno-nav.js" defer></script>
   <script src="js/stheno-tree-data.js" defer></script>
   <script src="js/stheno-footer.js" defer></script>
   <script src="js/stheno-parallax.js" defer></script>
@@ -21,20 +22,20 @@
 
     <!-- LEFT -->
     <aside class="vault-left-col">
-      <!-- Маркированный список волтів (тег <ul>) -->
+      <!-- Маркирований список волтів (тег <ul>) -->
       <ul class="vault-list-card hatched-card">
         <li class="vault-item">
-          <a href="workspace.html" class="vault-link">Vault_1</a>
+          <a href="workspace.html?vault=Vault_1" class="vault-link">Vault_1</a>
           <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Vault_1')" aria-label="Vault options">⋮</button>
         </li>
 
         <li class="vault-item">
-          <a href="workspace.html" class="vault-link">"Aeritheya"</a>
+          <a href="workspace.html?vault=Aeritheya" class="vault-link">"Aeritheya"</a>
           <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Aeritheya')" aria-label="Vault options">⋮</button>
         </li>
 
         <li class="vault-item">
-          <a href="workspace.html" class="vault-link">Test Project</a>
+          <a href="workspace.html?vault=Test%20Project" class="vault-link">Test Project</a>
           <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Test Project')" aria-label="Vault options">⋮</button>
         </li>
       </ul>
@@ -86,7 +87,7 @@
             <span class="obsidian-title" data-i18n="vaults.create_title">Create new vault</span>
             <span class="obsidian-desc" data-i18n="vaults.create_desc">Create a new Stheno vault inside a local folder.</span>
           </div>
-          <button type="button" class="obsidian-btn btn-create-pink" onclick="location.href='workspace.html'" data-i18n="vaults.create_btn">Create</button>
+          <button type="button" class="obsidian-btn btn-create-pink" onclick="location.href=(window.SthenoNav ? window.SthenoNav.buildWorkspaceUrl('New_Vault') : 'workspace.html?vault=New_Vault')" data-i18n="vaults.create_btn">Create</button>
         </div>
 
         <hr class="obsidian-divider">

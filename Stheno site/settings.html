@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="css/stheno-core.css">
 
   <script src="js/stheno-i18n.js" defer></script>
+  <script src="js/stheno-nav.js" defer></script>
   <script src="js/stheno-tree-data.js" defer></script>
   <script src="js/stheno-footer.js" defer></script>
   <script src="js/stheno-shimmer.js" defer></script>
@@ -36,17 +37,5 @@
 
     <stheno-footer></stheno-footer>
   </div>
-
-  <script>
-    // Динамічний роутинг кнопки Back через читання GET-параметрів
-    document.addEventListener('DOMContentLoaded', () => {
-      const params = new URLSearchParams(window.location.search);
-      const fromUrl = params.get('from');
-      const backLink = document.getElementById('back-link');
-
-      // Захист (Validation): дозволяємо повертатись тільки на перевірені сторінки
-      if (fromUrl === 'workspace.html' || fromUrl === 'vaults.html') { backLink.href = fromUrl; }
-    });
-  </script>
 </body>
 </html>

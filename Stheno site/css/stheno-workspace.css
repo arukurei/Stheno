@@ -10,7 +10,7 @@ body {
   height: 100dvh;
   background-color: var(--surface-4);
   color: var(--text-primary);
-  font-family: var(--font-main);
+  font-family: var(--font-main), sans-serif;
   overflow: hidden;
   box-sizing: border-box;
 }
