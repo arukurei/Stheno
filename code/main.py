@@ -71,7 +71,7 @@ def cmd_key(ctx: vault.VaultContext, args: list[str]):
         f"[green]✔ Ключ проверен и сохранен[/green]\n"
         f"[muted]├─ Моделей доступно: {len(names)}[/muted]\n"
         f"[muted]└─ Выбрана: {best_model}[/muted]"
-    )
+        )
     set_status(status_text, border_color=COLORS["green"], title="[bold green]Настройка API[/bold green]")
 
 def cmd_star(ctx: vault.VaultContext, args: list[str]):
