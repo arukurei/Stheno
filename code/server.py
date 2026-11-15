@@ -386,7 +386,8 @@ async def toast_queue_and_nocache_middleware(request: Request, call_next):
     """Выдает возрастающий таймер тоста для API-ответов и отключает кэш браузера для статики."""
     response = await call_next(request)
     if request.url.path.startswith("/api/"):
-        if request.method != "GET" or response.status_code >= 400: response.headers["X-Toast-Duration"] = str(_next_toast_duration_ms())
+        is_silent_save = (request.method == "PUT" and request.url.path == "/api/vault/file" and response.status_code < 400)
+        if not is_silent_save and (request.method != "GET" or response.status_code >= 400): response.headers["X-Toast-Duration"] = str(_next_toast_duration_ms())
     else:
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
