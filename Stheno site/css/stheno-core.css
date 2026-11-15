@@ -607,12 +607,12 @@ stheno-footer {
   z-index: 9999;
   display: flex;
   flex-direction: column;
-  gap: 12px;
   pointer-events: none;
 }
 
 .stheno-toast {
   width: 320px;
+  margin-bottom: 12px;
   border-radius: 14px;
   padding: 14px 18px;
   background-color: var(--toast-bg);
@@ -623,26 +623,11 @@ stheno-footer {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  animation: toastSlideIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  animation: toastSlideIn 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
 }
 .stheno-toast.hiding {
-  animation: none;
-  opacity: 0;
-  transform: translateX(24px);
-  height: 0 !important;
-  padding-top: 0;
-  padding-bottom: 0;
-  margin-bottom: -12px;
-  border-width: 0;
   overflow: hidden;
-  transition:
-    opacity 0.18s ease-out,
-    transform 0.18s ease-out,
-    height 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.12s,
-    padding-top 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.12s,
-    padding-bottom 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.12s,
-    margin-bottom 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.12s,
-    border-width 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.12s;
+  animation: toastFadeOut 0.45s cubic-bezier(0.25, 1, 0.3, 1) forwards;
 }
 
 .toast-title {
@@ -668,6 +653,35 @@ stheno-footer {
   to   { opacity: 1; transform: translateX(0); }
 }
 
+@keyframes toastFadeOut {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+    max-height: 220px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+    margin-bottom: 12px;
+    border-width: 1.5px;
+  }
+  55% {
+    opacity: 0;
+    transform: translateX(100px);
+    max-height: 220px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+    margin-bottom: 12px;
+    border-width: 1.5px;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(100px);
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin-bottom: 0;
+    border-width: 0;
+  }
+}
 
 /* ------------- MODALS & CONTEXT MENU -------------- */
 .context-menu {

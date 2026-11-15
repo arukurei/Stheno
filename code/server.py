@@ -5,6 +5,7 @@
 """
 
 import sys
+import time
 import uuid
 import shutil
 import threading
@@ -25,7 +26,7 @@ import vault
 import locks
 import gemini
 import pipeline
-from errors import SthenoError, ResourceLockedError, NameCollisionError, ValidationError
+from errors import SthenoError, ResourceLockedError, NameCollisionError, ValidationError, ApiKeyMissingError
 
 
 SITE_DIR = settings.PROJECT_ROOT / "Stheno site"
@@ -104,6 +105,22 @@ def _build_quota_payload(ctx: vault.VaultContext) -> dict:
             "totalMB": 10}
 
 
+TOAST_BASE_SEC = 3.5
+TOAST_STEP_SEC = 1.5
+_TOAST_LOCK = threading.Lock()
+_TOAST_QUEUE_UNTIL = 0.0
+
+
+def _next_toast_duration_ms() -> int:
+    """Назначает каждому следующему тосту +1.5с поверх хвоста очереди, чтобы они не исчезали пачкой."""
+    global _TOAST_QUEUE_UNTIL
+    now = time.monotonic()
+    with _TOAST_LOCK:
+        end_at = max(_TOAST_QUEUE_UNTIL + TOAST_STEP_SEC, now + TOAST_BASE_SEC)
+        _TOAST_QUEUE_UNTIL = end_at
+        return int((end_at - now) * 1000)
+
+
 def _ensure_not_locked(ctx: vault.VaultContext, rel_path: str) -> None:
     """Запрещает изменять или удалять файл/папку, пока по ним идёт генерация (1005)."""
     root_folder = rel_path.split("/")[0]
@@ -121,16 +138,19 @@ def _web_generation_worker(job_id: str, ctx: vault.VaultContext, plan: dict) -> 
                 "status": "success",
                 "output_type": result["output_type"],
                 "output_path": result["output_path"],
-                "draft_id": result["draft_id"]
+                "draft_id": result["draft_id"],
+                "toast_duration": _next_toast_duration_ms()
                 })
     except SthenoError as e:
+        err_dict = e.to_dict()
+        err_dict["toast_duration"] = _next_toast_duration_ms()
         with WEB_JOBS_LOCK:
-            WEB_JOBS[job_id].update({"status": "error", "error": e.to_dict()})
+            WEB_JOBS[job_id].update({"status": "error", "error": err_dict})
     except Exception as e:
         with WEB_JOBS_LOCK:
             WEB_JOBS[job_id].update({
                 "status": "error",
-                "error": {"message": str(e), "status_code": 500}
+                "error": {"message": str(e), "status_code": 500, "toast_duration": _next_toast_duration_ms()}
                 })
 
 
@@ -294,6 +314,8 @@ def canonize_item(req: ItemActionRequest):
 @app.post("/api/generate", status_code=202)
 def start_generation(req: GenerateRequest):
     """Синхронно валидирует параметры и запускает генерацию в фоновом потоке."""
+    if not (req.api_key or "").strip(): raise ApiKeyMissingError()
+
     ctx = vault.resolve_web_vault(req.vault)
     vault.ensure_storage_quota(ctx)
 
@@ -357,6 +379,19 @@ def get_vault_status(vault_name: str = "Vault_1"):
     return {"active_locks": active_locks,
             "jobs": vault_jobs}
 #endregion
+
+
+@app.middleware("http")
+async def toast_queue_and_nocache_middleware(request: Request, call_next):
+    """Выдает возрастающий таймер тоста для API-ответов и отключает кэш браузера для статики."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        if request.method != "GET" or response.status_code >= 400: response.headers["X-Toast-Duration"] = str(_next_toast_duration_ms())
+    else:
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
 
 
 # Монтируем статику сайта ПОСЛЕ всех /api маршрутов

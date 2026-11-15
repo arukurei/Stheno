@@ -154,7 +154,9 @@
         'err.1008': 'Storage limit exceeded (10 MB).',
         'err.1009': 'Gemini service is unavailable or timed out. Please try again.',
         'err.1015': 'Gemini API rate limit or quota exceeded. Wait a moment and try again.',
-        'err.1016': 'Generation was blocked by the model safety filter.'
+        'err.1016': 'Generation was blocked by the model safety filter.',
+        'err.1017': 'Selected model is unavailable. Please choose another model.',
+        'err.1018': 'Generation failed. Check server logs for details.'
       }
     },
 
@@ -309,7 +311,9 @@
         'err.1008': 'Перевищено ліміт дискового простору (10 МБ).',
         'err.1009': 'Сервіс Gemini тимчасово недоступний або вийшов час очікування.',
         'err.1015': 'Перевищено ліміт запитів Gemini API. Зачекайте трохи та спробуйте знову.',
-        'err.1016': 'Генерацію заблоковано фільтром безпеки моделі.'
+        'err.1016': 'Генерацію заблоковано фільтром безпеки моделі.',
+        'err.1017': 'Обрана модель недоступна. Оберіть іншу модель праворуч.',
+        'err.1018': 'Помилка генерації. Деталі у логах сервера.'
       }
     }
   };

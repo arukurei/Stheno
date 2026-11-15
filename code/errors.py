@@ -228,7 +228,8 @@ class GeminiFatalError(ProviderGatewayError):
         super().__init__(
             message=f"Ошибка генерации Gemini: {error_message}",
             status_code=502,
-            details={"error_message": error_message}
+            details={"error_message": error_message},
+            code=1018
         )
 
 
@@ -262,6 +263,17 @@ class GeminiSafetyBlockedError(ProviderGatewayError):
             status_code=422,
             details={"reason": reason},
             code=1016
+        )
+
+
+class GeminiModelNotFoundError(ProviderGatewayError):
+    """Выбранная модель недоступна или устарела для данного API-ключа (404 NOT_FOUND)."""
+    def __init__(self, provider_message: str) -> None:
+        super().__init__(
+            message=f"Выбранная модель Gemini недоступна: {provider_message}",
+            status_code=404,
+            details={"provider_message": provider_message},
+            code=1017
         )
 
 #endregion blue

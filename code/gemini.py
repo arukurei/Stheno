@@ -22,6 +22,7 @@ from errors import (
     GeminiRetryableError,
     GeminiQuotaError,
     GeminiSafetyBlockedError,
+    GeminiModelNotFoundError,
     ApiKeyInvalidError,
 )
 
@@ -30,6 +31,7 @@ TIMEOUT_MARKERS = ("timeout", "timed out", "deadline exceeded", "timeouterror")
 API_KEY_ERROR_MARKERS = ("api_key_invalid", "api key not valid", "invalid api key", "api key expired", "unauthenticated")
 QUOTA_MARKERS = ("429", "resource_exhausted", "quota", "rate limit")
 SAFETY_MARKERS = ("safety", "prohibited_content", "recitation", "block_reason")
+MODEL_NOT_FOUND_MARKERS = ("404", "not_found", "is no longer available", "not found for api version")
 MAX_RETRIES = 2
 BASE_DELAY = 1.5
 
@@ -70,6 +72,7 @@ def _generate_with_retry(client, **kwargs):
             if _is_invalid_api_key(e): raise ApiKeyInvalidError(str(e)) from e
             if _is_quota_exceeded(e): raise GeminiQuotaError(str(e)) from e
             if _is_safety_error(e): raise GeminiSafetyBlockedError(str(e)) from e
+            if any(m in str(e).lower() for m in MODEL_NOT_FOUND_MARKERS): raise GeminiModelNotFoundError(str(e)) from e
 
             if _is_retryable(e):
                 if attempt == MAX_RETRIES: raise GeminiRetryableError(attempts=MAX_RETRIES, last_error=str(e)) from e
@@ -84,8 +87,7 @@ def _generate_with_retry(client, **kwargs):
 
 def detect_best_model(model_names):
     flash = [m for m in model_names if "flash" in m.lower() and "image" not in m.lower()]
-    if not flash:
-        return model_names[0] if model_names else settings.FALLBACK_MODEL
+    if not flash: return model_names[0] if model_names else settings.FALLBACK_MODEL
     stable = [m for m in flash if "exp" not in m.lower() and "preview" not in m.lower()]
     pool = stable if stable else flash
     pool.sort(reverse=True)

@@ -39,7 +39,8 @@
   const showErrorToast = (errObj) => {
     const errId = errObj?.error_id ?? errObj?.errorId;
     const isWarn = WARNING_ERROR_IDS.has(errId);
-    window.showToast?.(isWarn ? 'warning' : 'error', isWarn ? 'toast.warning' : 'toast.error', formatApiError(errObj));
+    const duration = errObj?.toastDuration ?? errObj?.toast_duration;
+    window.showToast?.(isWarn ? 'warning' : 'error', isWarn ? 'toast.warning' : 'toast.error', formatApiError(errObj), duration);
   };
 
   /** Executes JSON fetch against Stheno FastAPI backend with unified error extraction */
@@ -49,13 +50,16 @@
       ...options
     });
     const data = await res.json().catch(() => ({}));
+    const toastDuration = Number(res.headers.get('X-Toast-Duration')) || undefined;
     if (!res.ok) {
       const err = new Error(formatApiError(data, res.status));
       err.status = res.status;
       err.errorType = data.error_type;
       err.errorId = data.error_id;
+      err.toastDuration = toastDuration;
       throw err;
     }
+    if (data && typeof data === 'object' && !Array.isArray(data) && toastDuration) { data._toastDuration = toastDuration; }
     return data;
   };
 
@@ -670,7 +674,13 @@
 
           Object.entries(prev).forEach(([jid, localInfo]) => {
             const sj = serverJobs[jid];
-            if (!sj || sj.status === 'running') {
+            // Если сервер перезапустился и забыл задачу (и локов уже нет) — сбрасываем ожидание
+            if (!sj) {
+              if (Object.keys(nextLocks).length > 0) remaining[jid] = localInfo;
+              else if (localInfo.structure === 'chat') setOptimisticChat(null);
+              return;
+            }
+            if (sj.status === 'running') {
               remaining[jid] = localInfo;
               return;
             }
@@ -687,7 +697,7 @@
                 }));
               }
               if (sj.output_type !== 'chat') {
-                window.showToast?.('success', 'toast.success', localInfo.hadCurrent ? 'toast.file_updated' : 'toast.gen_complete');
+                window.showToast?.('success', 'toast.success', localInfo.hadCurrent ? 'toast.file_updated' : 'toast.gen_complete', sj.toast_duration);
               }
             } else if (sj.status === 'error') {
               if (localInfo.structure === 'chat') setOptimisticChat(null);
@@ -844,7 +854,7 @@
             body: JSON.stringify({ vault: vaultName, parent_id: `${nameModal.targetFolder}-root`, target_folder: nameModal.targetFolder, name: val })
           });
           setTreeData(res.treeData || {});
-          window.showToast?.('success', 'toast.success', 'toast.created');
+          window.showToast?.('success', 'toast.success', 'toast.created', res._toastDuration);
         } else if (nameModal.mode === 'rename') {
           const res = await apiRequest('/api/vault/rename', {
             method: 'PATCH',
@@ -855,7 +865,7 @@
           if (activeFileId === nameModal.targetId && res.new_id) {
             setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: res.new_id } }));
           }
-          window.showToast?.('success', 'toast.success', 'toast.renamed');
+          window.showToast?.('success', 'toast.success', 'toast.renamed', res._toastDuration);
         }
         setNameModal({ open: false, mode: '', targetId: '', targetFolder: '', value: '' });
       } catch (err) {
@@ -871,9 +881,9 @@
         });
         setTreeData(res.treeData || {});
         if (res.diskQuota) setDiskQuota(res.diskQuota);
-        window.showToast?.('success', 'toast.success', 'toast.copied');
+        window.showToast?.('success', 'toast.success', 'toast.copied', res._toastDuration);
       } catch (err) {
-        window.showToast?.('error', 'toast.error', err.message);
+        showErrorToast(err);
       }
     };
 
@@ -889,9 +899,9 @@
         if (res.new_id) {
           setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: res.new_id } }));
         }
-        window.showToast?.('success', 'toast.success', 'toast.canonized');
+        window.showToast?.('success', 'toast.success', 'toast.canonized', res._toastDuration);
       } catch (err) {
-        window.showToast?.('error', 'toast.error', err.message);
+        showErrorToast(err);
       }
     };
 
@@ -909,7 +919,7 @@
         if (activeFileId === ctxMenu.targetId || (activeFileId && activeFileId.startsWith(`${ctxMenu.targetId}/`))) {
           setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: structure === 'chat' ? 'new' : null } }));
         }
-        window.showToast?.('success', 'toast.success', 'toast.deleted');
+        window.showToast?.('success', 'toast.success', 'toast.deleted', res._toastDuration);
       } catch (err) {
         showErrorToast(err);
       }
@@ -953,9 +963,7 @@
           })
         });
 
-        if (res.lock_key) {
-          setActiveGenerations(prev => ({ ...prev, [res.lock_key]: true }));
-        }
+        if (res.lock_key) { setActiveGenerations(prev => ({ ...prev, [res.lock_key]: true })); }
         setPendingJobs(prev => ({
           ...prev,
           [res.job_id]: { targetFolder, structure, hadCurrent: Boolean(currentParam) }
