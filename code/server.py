@@ -381,13 +381,22 @@ def get_vault_status(vault_name: str = "Vault_1"):
 #endregion
 
 
+TOAST_SUCCESS_PATHS = {
+    "/api/vault/folder",
+    "/api/vault/rename",
+    "/api/vault/copy",
+    "/api/vault/item",
+    "/api/vault/canonize",
+}
+
+
 @app.middleware("http")
 async def toast_queue_and_nocache_middleware(request: Request, call_next):
-    """Выдает возрастающий таймер тоста для API-ответов и отключает кэш браузера для статики."""
+    """Выдает таймер тоста только для ошибок и операций с тостом; отключает кэш статики."""
     response = await call_next(request)
     if request.url.path.startswith("/api/"):
-        is_silent_save = (request.method == "PUT" and request.url.path == "/api/vault/file" and response.status_code < 400)
-        if not is_silent_save and (request.method != "GET" or response.status_code >= 400): response.headers["X-Toast-Duration"] = str(_next_toast_duration_ms())
+        if response.status_code >= 400 or request.url.path in TOAST_SUCCESS_PATHS:
+            response.headers["X-Toast-Duration"] = str(_next_toast_duration_ms())
     else:
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"

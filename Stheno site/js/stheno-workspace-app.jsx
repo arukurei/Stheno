@@ -641,6 +641,8 @@
     const vaultName = window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1';
     const saveTimerRef = useRef(null);
     const foldersCollapsedRef = useRef(false);
+    const activeFolderRef = useRef('');
+    if (config) activeFolderRef.current = resolveModeContext(config, activeCtx).targetFolder;
 
     useEffect(() => {
       const onLang = () => setLangTick(tick => tick + 1);
@@ -655,7 +657,7 @@
         setTreeData(res.treeData || {});
         if (res.diskQuota) setDiskQuota(res.diskQuota);
       } catch (err) {
-        window.showToast?.('error', 'toast.error', err.message);
+        showErrorToast(err);
       }
     }, [vaultName]);
 
@@ -696,8 +698,10 @@
                   activeFiles: { ...ctx.activeFiles, [localInfo.targetFolder]: sj.output_path }
                 }));
               }
-              if (sj.output_type !== 'chat') {
-                window.showToast?.('success', 'toast.success', localInfo.hadCurrent ? 'toast.file_updated' : 'toast.gen_complete', sj.toast_duration);
+              const isChatActive = (sj.output_type === 'chat') && (activeFolderRef.current === localInfo.targetFolder);
+              if (!isChatActive) {
+                const msgKey = (sj.output_type !== 'chat' && localInfo.hadCurrent) ? 'toast.file_updated' : 'toast.gen_complete';
+                window.showToast?.('success', 'toast.success', msgKey, sj.toast_duration);
               }
             } else if (sj.status === 'error') {
               if (localInfo.structure === 'chat') setOptimisticChat(null);
@@ -757,7 +761,7 @@
           setConfig(cfg);
           await syncStatusFromServer();
         } catch (err) {
-          window.showToast?.('error', 'toast.error', err.message);
+          showErrorToast(err);
         }
       };
       init();
@@ -821,7 +825,7 @@
           });
           if (res.diskQuota) setDiskQuota(res.diskQuota);
         } catch (err) {
-          window.showToast?.('error', 'toast.error', err.message);
+          showErrorToast(err);
         }
       }, 500);
     }, [vaultName]);
@@ -837,7 +841,7 @@
         if (res.diskQuota) setDiskQuota(res.diskQuota);
         setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: res.id } }));
       } catch (err) {
-        window.showToast?.('error', 'toast.error', err.message);
+        showErrorToast(err);
       }
     }, [vaultName]);
 
