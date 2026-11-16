@@ -1,0 +1,214 @@
+import re
+from pathlib import Path
+from functools import lru_cache
+import yaml
+
+
+# region blue Regex & Constants
+FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?\n)---\s*\n?(.*)$", re.DOTALL)
+FOCUS_TEXT_RE = re.compile(r"==(.*?)==", re.DOTALL)
+FOCUS_CALLOUT_RE = re.compile(r'(> \[!FOCUS\](?:[^\n]*)\n(?:>.*(?:\n|$))*)', re.MULTILINE)
+CALLOUT_RE = re.compile(r'(> \[!([A-Za-z0-9_-]+)\][^\n]*\n(?:>.*(?:\n|$))*)', re.MULTILINE)
+PROMPT_VERSION_RE = re.compile(r"^<!--\s*prompt_version:\s*(\S+)\s*-->\n?")
+CLEAN_SCRATCHPAD_RE = re.compile(r"<(analysis|thought|scratchpad)>.*?</\1>", re.DOTALL | re.IGNORECASE)
+
+PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+PROMPTS_YAML_FILE = PROMPTS_DIR / "prompts.yaml"
+# endregion blue
+
+
+def parse_frontmatter(text: str) -> tuple[dict, str]:
+    m = FRONTMATTER_RE.match(text)
+    if not m: return {}, text
+    meta_raw, body = m.groups()
+
+    try:
+        meta = yaml.safe_load(meta_raw)
+        if not isinstance(meta, dict): meta = {}
+    except yaml.YAMLError as err: meta = {"_yaml_error": str(err)}
+
+    return meta, body.strip("\n")
+
+
+# region blue Prompts Management
+@lru_cache(maxsize=1)
+def read_prompts_registry() -> dict:
+    """Читаем prompts.yaml. Кэшируется в памяти через lru_cache."""
+    if not PROMPTS_YAML_FILE.exists(): raise FileNotFoundError(f"Критический конфигурационный файл не найден: {PROMPTS_YAML_FILE}")
+    data = yaml.safe_load(PROMPTS_YAML_FILE.read_text(encoding="utf-8"))
+    if not isinstance(data, dict): raise ValueError(f"Некорректная структура файла {PROMPTS_YAML_FILE}: ожидался словарь (YAML mapping)")
+    return data
+
+
+def get_params_config() -> dict:
+    """Возвращает декларацию всех параметров из секции params в prompts.yaml."""
+    params = read_prompts_registry().get("params")
+    return params if isinstance(params, dict) else {}
+
+
+def get_base_models() -> list[str]:
+    raw = read_prompts_registry().get("models")
+    if isinstance(raw, list): return [str(m).strip() for m in raw if str(m).strip()]
+    return []
+
+def get_default_model() -> str:
+    models = get_base_models()
+    return models[0] if models else ""
+
+def get_default_temperature(fallback: float = 1.0) -> float:
+    schema = read_prompts_registry().get("input_schema")
+    if isinstance(schema, dict) and schema.get("temperature") is not None:
+        try: return float(schema["temperature"])
+        except (TypeError, ValueError): pass
+    return fallback
+
+
+def get_available_options(param_key: str) -> list[str]:
+    """Возвращает доступные значения для 'mode', 'model' или параметра из params строго по prompts.yaml."""
+    reg = read_prompts_registry()
+    if param_key == "mode":
+        modes = reg.get("modes")
+        return list(modes.keys()) if isinstance(modes, dict) else []
+    if param_key == "model":
+        return get_base_models()
+
+    cfg = get_params_config().get(param_key)
+    if not isinstance(cfg, dict): return []
+
+    opts = cfg.get("options")
+    if isinstance(opts, dict): return list(opts.keys())
+    if isinstance(opts, list): return [str(x).strip() for x in opts if str(x).strip()]
+
+    folder_name = str(cfg.get("dir") or "").strip()
+    if folder_name:
+        folder = PROMPTS_DIR / folder_name
+        if folder.is_dir(): return [p.stem for p in sorted(folder.glob("*.md"))]
+    return []
+
+
+def _get_file_path(filename: str | None, base_dir: Path) -> Path | None:
+    if not filename: return None
+    target_path = base_dir / Path(str(filename)).name
+    return target_path if target_path.is_file() else None
+
+
+def _read_rule(filename: str | None, base_dir: Path) -> str:
+    file_path = _get_file_path(filename, base_dir)
+    return file_path.read_text(encoding="utf-8").strip() if file_path else ""
+
+
+def load_prompt_recipe(mode: str, params: dict | None = None):
+    """Собирает системную инструкцию режима строго по секциям modes и params из prompts.yaml."""
+    registry = read_prompts_registry()
+
+    mode_entry = registry.get("modes", {}).get(mode)
+    if not mode_entry: raise FileNotFoundError(f"Режим '{mode}' не зарегистрирован в prompts.yaml")
+    if not isinstance(mode_entry, dict) or "file" not in mode_entry: raise ValueError(f"Режим '{mode}' в prompts.yaml некорректен: отсутствует обязательное поле 'file'")
+
+    prompt_file = _get_file_path(mode_entry["file"], PROMPTS_DIR)
+    if not prompt_file: raise FileNotFoundError(f"Файл промпта для режима '{mode}' не найден на диске ({mode_entry['file']})")
+
+    raw_prompt = prompt_file.read_text(encoding="utf-8").lstrip("\ufeff")
+    file_meta, body = parse_frontmatter(raw_prompt)
+    instruction = body.strip()
+
+    version_match = PROMPT_VERSION_RE.match(instruction)
+    prompt_version = version_match.group(1) if version_match else "unversioned"
+    if version_match:
+        instruction = instruction[version_match.end():].lstrip()
+
+    active_params = params or {}
+    for param_key, cfg in get_params_config().items():
+        if not isinstance(cfg, dict): continue
+        placeholder = cfg.get("placeholder")
+        if not placeholder or placeholder not in instruction: continue
+
+        selected = str(active_params.get(param_key) or "").strip()
+        if not selected:
+            default_val = str(cfg.get("default") or "").strip()
+            if default_val == "auto":
+                opts = get_available_options(param_key)
+                selected = opts[0] if opts else ""
+            else:
+                selected = default_val
+
+        snippet = ""
+        folder_name = str(cfg.get("dir") or "").strip()
+        if selected and folder_name:
+            opts_map = cfg.get("options")
+            filename = opts_map.get(selected) if isinstance(opts_map, dict) else f"{selected}.md"
+            if not filename: filename = f"{selected}.md"
+            snippet = _read_rule(filename, PROMPTS_DIR / folder_name)
+
+        instruction = instruction.replace(placeholder, snippet)
+
+    meta = {k: v for k, v in mode_entry.items() if k != "file"}
+    if isinstance(file_meta, dict) and "_yaml_error" not in file_meta: meta.update(file_meta)
+    return meta, instruction.strip(), prompt_version
+# endregion blue
+
+
+# region peach Focus & Slots
+def extract_focus_slots(raw_text: str, focus_type: str = "text") -> tuple[str, list[dict]]:
+    is_text_focus = (focus_type == "text")
+    pattern = FOCUS_TEXT_RE if is_text_focus else FOCUS_CALLOUT_RE
+    slots = []
+    template_parts = []
+    last_idx = 0
+    slot_id = 1
+
+    for match in pattern.finditer(raw_text):
+        full_match = match.group(0)
+        content = match.group(1) if is_text_focus else full_match
+        start, end = match.span()
+
+        template_parts.append(raw_text[last_idx:start])
+        placeholder = f"__STHENO_SLOT_{slot_id}__"
+        template_parts.append(placeholder)
+
+        slots.append({
+            "id": slot_id,
+            "placeholder": placeholder,
+            "original_full": full_match,
+            "content": content.strip()
+            })
+        last_idx = end
+        slot_id += 1
+
+    template_parts.append(raw_text[last_idx:])
+    clean_template = "".join(template_parts)
+    return clean_template, slots
+
+
+def pack_slots_for_llm(slots: list[dict]) -> str:
+    blocks = []
+    for s in slots: blocks.append(f"<<<SLOT_{s['id']}>>>\n{s['content']}\n<<<END_SLOT_{s['id']}>>>")
+    return "\n\n".join(blocks)
+
+
+def unpack_slots_and_patch(clean_template: str, llm_response: str, slots: list[dict]) -> str:
+    slot_pattern = re.compile(r"<<<SLOT_(\d+)>>>(.*?)<<<END_SLOT_\1>>>", re.DOTALL)
+    replacements = {}
+
+    for match in slot_pattern.finditer(llm_response):
+        s_id = int(match.group(1))
+        raw_content = match.group(2)
+        clean_content = CLEAN_SCRATCHPAD_RE.sub("", raw_content).strip()
+        replacements[s_id] = clean_content
+
+    if not replacements and len(slots) == 1:
+        replacements[slots[0]["id"]] = CLEAN_SCRATCHPAD_RE.sub("", llm_response).strip()
+
+    result_text = clean_template
+    for s in slots:
+        new_val = replacements.get(s["id"], s["content"])
+        result_text = result_text.replace(s["placeholder"], new_val, 1)
+
+    return result_text
+
+
+def to_callout(tag: str, title: str, text: str) -> str:
+    lines = [f"> [!{tag.upper()}] {title}".rstrip()]
+    for line in text.strip().splitlines(): lines.append(f"> {line}" if line else ">")
+    return "\n".join(lines)
+# endregion peach

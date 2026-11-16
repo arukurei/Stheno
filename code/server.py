@@ -5,28 +5,31 @@
 """
 
 import sys
+import copy
 import time
 import uuid
 import shutil
 import threading
+from typing import Any
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
-# Добавляем папку code/ в sys.path, чтобы работали соседние импорты при запуске из корня проекта
-CODE_DIR = Path(__file__).resolve().parent
+CODE_DIR = Path(__file__).resolve().parent # Добавляем папку code/ в sys.path, чтобы работали соседние импорты при запуске из корня проекта
 if str(CODE_DIR) not in sys.path: sys.path.insert(0, str(CODE_DIR))
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import settings
 import vault
+import prompts
+import web_vault
 import locks
 import gemini
 import pipeline
-from errors import SthenoError, ResourceLockedError, NameCollisionError, ValidationError, ApiKeyMissingError
+from errors import SthenoError, ResourceLockedError, NameCollisionError, ValidationError, ApiKeyMissingError, ModelMissingError, ItemNotFoundError
 
 
 SITE_DIR = settings.PROJECT_ROOT / "Stheno site"
@@ -83,6 +86,10 @@ class ItemActionRequest(BaseModel):
     id: str
 
 
+class ModelsRequest(BaseModel):
+    api_key: str = ""
+
+
 class GenerateRequest(BaseModel):
     vault: str = "Vault_1"
     mode: str = "new"
@@ -90,19 +97,16 @@ class GenerateRequest(BaseModel):
     current: str | None = None
     api_key: str = ""
     model: str = ""
-    lang: str = "ru"
-    style: str = "default"
-    tone: str = ""
-    view: str = "default"
     agenda: str = ""
-    temperature: float = settings.DEFAULT_TEMPERATURE
+    temperature: float = Field(default_factory=prompts.get_default_temperature)
+    params: dict[str, Any] = Field(default_factory=dict)
 #endregion
 
 
 def _build_quota_payload(ctx: vault.VaultContext) -> dict:
-    used_bytes = vault.get_vault_size_bytes(ctx)
+    used_bytes = web_vault.get_vault_size_bytes(ctx)
     return {"usedMB": round(used_bytes / (1024 * 1024), 2),
-            "totalMB": 10}
+            "totalMB": web_vault.STORAGE_LIMIT_MB}
 
 
 TOAST_BASE_SEC = 3.5
@@ -157,55 +161,58 @@ def _web_generation_worker(job_id: str, ctx: vault.VaultContext, plan: dict) -> 
 #region API Endpoints
 @app.get("/api/config")
 def get_config():
-    """Отдает распарсенный prompts.yaml и список доступных моделей."""
-    registry = vault.read_prompts_registry()
-    env_key = settings.load_env_api_key()
-    if env_key:
-        discovered = gemini.refresh_models(env_key)
-        if discovered: registry["models"] = discovered
+    """Отдает prompts.yaml с опциями параметров и базовым списком моделей (без чтения .env)."""
+    registry = copy.deepcopy(prompts.read_prompts_registry())
 
-    registry.setdefault("models", ["gemini-flash-latest", "gemini-pro-latest"])
-    registry.setdefault("default_ui", {"accent_color": "var(--accent-1)", "accent_bg": "var(--accent-1-soft)"})
+    for param_key, cfg in registry.get("params", {}).items():
+        if isinstance(cfg, dict):
+            cfg["options"] = prompts.get_available_options(param_key)
+
+    registry["models"] = prompts.get_base_models()
+    registry["default_model"] = prompts.get_default_model()
     return registry
+
+
+@app.post("/api/models")
+def fetch_user_models(req: ModelsRequest):
+    """Проверяет переданный BYOK-ключ пользователя и возвращает доступные текстовые модели."""
+    models, resolved_default = gemini.fetch_models(req.api_key)
+    return {"models": models, "default_model": resolved_default}
 
 
 @app.get("/api/vault/tree")
 def get_vault_tree(vault_name: str = "Vault_1", vault_param: str | None = None):
     """Сканирует реальную песочницу волта и возвращает дерево файлов + квоту диска."""
-    ctx = vault.resolve_web_vault(vault_param or vault_name)
-    return {"vault": ctx.vault_path.name,
-            "treeData": vault.build_vault_tree(ctx),
-            "diskQuota": _build_quota_payload(ctx)}
+    ctx = web_vault.resolve_web_vault(vault_param or vault_name)
+    return {"vault": ctx.vault_path.name, "treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx)}
 
 
 @app.put("/api/vault/file")
 def save_file_content(req: FileSaveRequest):
     """Сохраняет ручные изменения текста документа из редактора на диск."""
-    ctx = vault.resolve_web_vault(req.vault)
-    vault.save_manual_file_content(ctx, req.id, req.content)
+    ctx = web_vault.resolve_web_vault(req.vault)
+    web_vault.save_manual_file_content(ctx, req.id, req.content)
     return {"status": "ok", "diskQuota": _build_quota_payload(ctx)}
 
 
 @app.post("/api/vault/file")
 def create_file(req: CreateFileRequest):
     """Создает новый пустой файл в песочнице волта."""
-    ctx = vault.resolve_web_vault(req.vault)
-    vault.ensure_storage_quota(ctx)
-    created = vault.create_manual_file(ctx, req.parent_id, req.target_folder, req.structure)
-    return {"id": created.relative_to(ctx.vault_path).as_posix(),
-            "treeData": vault.build_vault_tree(ctx),
-            "diskQuota": _build_quota_payload(ctx)}
+    ctx = web_vault.resolve_web_vault(req.vault)
+    web_vault.ensure_storage_quota(ctx)
+    created = web_vault.create_manual_file(ctx, req.parent_id, req.target_folder, req.structure)
+    return {"id": created.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx)}
 
 
 @app.post("/api/vault/folder")
 def create_folder(req: CreateFolderRequest):
     """Создает новую подпапку в разделе."""
-    ctx = vault.resolve_web_vault(req.vault)
+    ctx = web_vault.resolve_web_vault(req.vault)
     safe_name = vault.sanitize_item_name(req.name)
     if not safe_name: raise ValidationError("Имя папки не может быть пустым.", code=1007)
 
     is_root = (not req.parent_id) or (req.parent_id == f"{req.target_folder}-root")
-    base_dir = ctx.vault_path / req.target_folder if is_root else vault.resolve_safe_vault_subpath(ctx, req.parent_id)
+    base_dir = ctx.vault_path / req.target_folder if is_root else web_vault.resolve_safe_vault_subpath(ctx, req.parent_id)
     if base_dir.is_file(): base_dir = base_dir.parent
 
     new_dir = (base_dir / safe_name).resolve()
@@ -213,16 +220,15 @@ def create_folder(req: CreateFolderRequest):
     if new_dir.exists(): raise NameCollisionError(safe_name, str(new_dir))
 
     new_dir.mkdir(parents=True, exist_ok=True)
-    return {"id": new_dir.relative_to(ctx.vault_path).as_posix(),
-            "treeData": vault.build_vault_tree(ctx)}
+    return {"id": new_dir.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
 
 
 @app.patch("/api/vault/rename")
 def rename_item(req: RenameItemRequest):
     """Переименовывает файл или папку с защитой от перезаписи и path traversal."""
-    ctx = vault.resolve_web_vault(req.vault)
-    target = vault.resolve_safe_vault_subpath(ctx, req.id)
-    if not target.exists(): raise ValidationError("Целевой объект не найден.", code=1010)
+    ctx = web_vault.resolve_web_vault(req.vault)
+    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    if not target.exists(): raise ItemNotFoundError(req.id)
     _ensure_not_locked(ctx, req.id)
 
     safe_name = vault.sanitize_item_name(req.new_name)
@@ -233,30 +239,29 @@ def rename_item(req: RenameItemRequest):
     if dest.exists(): raise NameCollisionError(new_name_full, dest.relative_to(ctx.vault_path).as_posix())
 
     target.rename(dest)
-    return {"new_id": dest.relative_to(ctx.vault_path).as_posix(),
-            "treeData": vault.build_vault_tree(ctx)}
+    return {"new_id": dest.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
 
 
 @app.post("/api/vault/move")
 def move_item(req: MoveItemRequest):
     """Перемещает файл или папку внутри раздела с проверкой активных блокировок."""
-    ctx = vault.resolve_web_vault(req.vault)
-    vault.resolve_safe_vault_subpath(ctx, req.id)
+    ctx = web_vault.resolve_web_vault(req.vault)
+    web_vault.resolve_safe_vault_subpath(ctx, req.id)
     _ensure_not_locked(ctx, req.id)
 
-    moved = vault.move_vault_item(ctx, req.id, req.target_parent_id)
-    return {"new_id": moved.relative_to(ctx.vault_path).as_posix(),
-            "treeData": vault.build_vault_tree(ctx)}
+    moved = web_vault.move_vault_item(ctx, req.id, req.target_parent_id)
+    return {"new_id": moved.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
 
 
 @app.post("/api/vault/copy")
 def copy_item(req: ItemActionRequest):
     """Создает дубликат файла в той же папке (со сбросом флага canon)."""
-    ctx = vault.resolve_web_vault(req.vault)
-    target = vault.resolve_safe_vault_subpath(ctx, req.id)
+    ctx = web_vault.resolve_web_vault(req.vault)
+    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Копирование поддерживается только для файлов.", code=1012)
 
-    vault.ensure_storage_quota(ctx, extra_bytes=target.stat().st_size)
+    web_vault.ensure_storage_quota(ctx, extra_bytes=target.stat().st_size)
 
     idx = 1
     while True:
@@ -273,80 +278,65 @@ def copy_item(req: ItemActionRequest):
             meta["canon"] = False
             vault.write_with_frontmatter(dest, meta, body)
 
-    return {
-        "new_id": dest.relative_to(ctx.vault_path).as_posix(),
-        "treeData": vault.build_vault_tree(ctx),
-        "diskQuota": _build_quota_payload(ctx)
-        }
+    return {"new_id": dest.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx)}
 
 
 @app.delete("/api/vault/item")
 def delete_item(req: ItemActionRequest):
     """Безопасно удаляет файл или папку внутри волта."""
-    ctx = vault.resolve_web_vault(req.vault)
-    target = vault.resolve_safe_vault_subpath(ctx, req.id)
-    if not target.exists(): raise ValidationError("Объект уже удален или не найден.", code=1010)
+    ctx = web_vault.resolve_web_vault(req.vault)
+    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    if not target.exists(): raise ItemNotFoundError(req.id)
     _ensure_not_locked(ctx, req.id)
 
     if target.is_dir(): shutil.rmtree(target)
     else:               target.unlink(missing_ok=True)
 
-    return { "treeData": vault.build_vault_tree(ctx),
-             "diskQuota": _build_quota_payload(ctx)}
+    return {"treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx)}
 
 
 @app.post("/api/vault/canonize")
 def canonize_item(req: ItemActionRequest):
     """Переключает статус канона (canon: true <-> false) с сохранением инвариантов раздела."""
-    ctx = vault.resolve_web_vault(req.vault)
-    target = vault.resolve_safe_vault_subpath(ctx, req.id)
+    ctx = web_vault.resolve_web_vault(req.vault)
+    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Канонизировать можно только файл.", code=1012)
 
     saved_file = vault.canonize_file(ctx, target, toggle=True)
 
-    return {
-        "new_id": saved_file.relative_to(ctx.vault_path).as_posix(),
-        "treeData": vault.build_vault_tree(ctx),
-        "diskQuota": _build_quota_payload(ctx)
-        }
+    return {"new_id": saved_file.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx)}
 
 
 @app.post("/api/generate", status_code=202)
 def start_generation(req: GenerateRequest):
     """Синхронно валидирует параметры и запускает генерацию в фоновом потоке."""
     if not (req.api_key or "").strip(): raise ApiKeyMissingError()
+    if not (req.model or "").strip():   raise ModelMissingError()
 
-    ctx = vault.resolve_web_vault(req.vault)
-    vault.ensure_storage_quota(ctx)
+    ctx = web_vault.resolve_web_vault(req.vault)
+    web_vault.ensure_storage_quota(ctx)
 
     meta = {
         "mode": req.mode,
         "current": req.current or "",
         "api_key": req.api_key,
         "model": req.model,
-        "lang": req.lang,
-        "style": req.style,
-        "tone": req.tone,
         "agenda": req.agenda,
         "temperature": req.temperature,
-        "pinned_files": []
+        "pinned_files": [],
+        **req.params,
         }
 
-    plan = pipeline.prepare_generation_plan(ctx, meta, req.prompt)
+    plan = pipeline.prepare_generation_plan(ctx, meta, req.prompt, allow_env=False)
 
     # Проверяем конфликт блокировок прямо до запуска потока (мгновенный 409)
     target_key = plan["target_key"]
     lock_type = plan["lock_type"]
     if target_key and lock_type:
-        active = locks.get_active_locks(str(ctx.vault_path))
-        for item in active:
+        for item in locks.get_active_locks(str(ctx.vault_path)):
             ak = item["target_key"]
-            conflict = (
-                target_key == ak
-                or (lock_type == "folder" and ak.startswith(f"file:{target_key.split(':', 1)[1]}"))
-                or (lock_type == "file" and ak == f"folder:{target_key.split(':')[1].split('/')[0]}")
-                )
-            if conflict: raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
+            if locks.is_lock_conflict(target_key, lock_type, ak): raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
 
     job_id = str(uuid.uuid4())
     with WEB_JOBS_LOCK:
@@ -366,7 +356,7 @@ def start_generation(req: GenerateRequest):
 @app.get("/api/status")
 def get_vault_status(vault_name: str = "Vault_1"):
     """Отдает активные SQLite-блокировки и статусы веб-задач для волта."""
-    ctx = vault.resolve_web_vault(vault_name)
+    ctx = web_vault.resolve_web_vault(vault_name)
     active_locks = locks.get_active_locks(str(ctx.vault_path))
 
     with WEB_JOBS_LOCK:
@@ -376,8 +366,7 @@ def get_vault_status(vault_name: str = "Vault_1"):
             if info.get("vault") == ctx.vault_path.name
             }
 
-    return {"active_locks": active_locks,
-            "jobs": vault_jobs}
+    return {"active_locks": active_locks, "jobs": vault_jobs}
 #endregion
 
 
@@ -395,8 +384,7 @@ async def toast_queue_and_nocache_middleware(request: Request, call_next):
     """Выдает таймер тоста только для ошибок и операций с тостом; отключает кэш статики."""
     response = await call_next(request)
     if request.url.path.startswith("/api/"):
-        if response.status_code >= 400 or request.url.path in TOAST_SUCCESS_PATHS:
-            response.headers["X-Toast-Duration"] = str(_next_toast_duration_ms())
+        if response.status_code >= 400 or request.url.path in TOAST_SUCCESS_PATHS: response.headers["X-Toast-Duration"] = str(_next_toast_duration_ms())
     else:
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"

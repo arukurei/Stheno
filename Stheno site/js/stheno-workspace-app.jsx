@@ -92,10 +92,11 @@
       return n;
     });
 
-  /** Resolves configuration lists from YAML mirroring backend vault.py logic */
+  /** Resolves option lists directly from config.params (or config.models for API models) */
   const resolveOptionsList = (cfg, key) => {
     if (!cfg) return [];
-    const raw = cfg[key] || cfg[`${key}s`] || (key === 'lang' ? (cfg.languages || cfg.langs) : null);
+    if (key === 'model') return Array.isArray(cfg.models) ? cfg.models : [];
+    const raw = cfg.params?.[key]?.options;
     if (!raw) return [];
     if (Array.isArray(raw)) return raw;
     if (typeof raw === 'object') return Object.keys(raw);
@@ -539,7 +540,7 @@
   };
 
   /** Renders right parameters sidebar dynamically driven by sidebar_layout */
-  const RightSidebar = ({ config, diskQuota, params, setParams }) => {
+  const RightSidebar = ({ config, diskQuota, params, setParams, onApiKeyChange, onApiKeyCommit }) => {
     const layout = config.sidebar_layout || { top: [], params: [], footer: [] };
     const updateParam = (key, val) => setParams(prev => ({ ...prev, [key]: val }));
 
@@ -552,7 +553,7 @@
     const renderField = (key) => {
       if (key === 'model') {
         const models = resolveOptionsList(config, 'model');
-        return <DropdownField key={key} label={getFieldLabel('model')} items={models} value={params.model || models[0] || '—'} onChange={(val) => updateParam('model', val)} />;
+        return <DropdownField key={key} label={getFieldLabel('model')} items={models} value={params.model || '—'} onChange={(val) => updateParam('model', val)} />;
       }
       if (key === 'api_key') {
         return (
@@ -565,12 +566,11 @@
             data-lpignore="true"
             value={params.apiKey}
             onChange={(e) => {
-              const val = e.target.value;
-              updateParam('apiKey', val);
               e.target.classList.remove('stheno-input-danger');
-              if (val.trim()) sessionStorage.setItem(API_KEY_STORAGE, val.trim());
-              else sessionStorage.removeItem(API_KEY_STORAGE);
+              onApiKeyChange(e.target.value);
             }}
+            onBlur={(e) => onApiKeyCommit(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') onApiKeyCommit(e.currentTarget.value); }}
           />
         );
       }
@@ -640,9 +640,75 @@
 
     const vaultName = window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1';
     const saveTimerRef = useRef(null);
+    const keyDebounceRef = useRef(null);
+    const lastCheckedKeyRef = useRef('');
+    const baseModelsRef = useRef([]);
     const foldersCollapsedRef = useRef(false);
     const activeFolderRef = useRef('');
     if (config) activeFolderRef.current = resolveModeContext(config, activeCtx).targetFolder;
+
+    /** Синхронизирует список моделей и валидирует текущую модель при смене/проверке ключа */
+    const verifyAndSyncModels = useCallback(async (rawKey) => {
+      const trimmed = (rawKey || '').trim();
+      const baseModels = baseModelsRef.current;
+      const baseDefault = baseModels[0] || '';
+
+      if (!trimmed) {
+        lastCheckedKeyRef.current = '';
+        setConfig(prev => (prev ? { ...prev, models: baseModels } : prev));
+        setInputParams(prev => {
+          if (prev.model && !baseModels.includes(prev.model)) return { ...prev, model: baseDefault };
+          return prev;
+        });
+        return;
+      }
+
+      if (trimmed === lastCheckedKeyRef.current) return;
+      lastCheckedKeyRef.current = trimmed;
+
+      try {
+        const res = await apiRequest('/api/models', {
+          method: 'POST',
+          body: JSON.stringify({ api_key: trimmed })
+        });
+        const models = Array.isArray(res.models) ? res.models : baseModels;
+        const resolvedDefault = res.default_model || models[0] || '';
+
+        document.getElementById('ws-apikey-input')?.classList.remove('stheno-input-danger');
+        setConfig(prev => (prev ? { ...prev, models } : prev));
+        setInputParams(prev => {
+          if (prev.model && !models.includes(prev.model)) return { ...prev, model: resolvedDefault };
+          return prev;
+        });
+      } catch (err) {
+        document.getElementById('ws-apikey-input')?.classList.add('stheno-input-danger');
+        setConfig(prev => (prev ? { ...prev, models: baseModels } : prev));
+        setInputParams(prev => {
+          if (prev.model && !baseModels.includes(prev.model)) return { ...prev, model: baseDefault };
+          return prev;
+        });
+        showErrorToast(err);
+      }
+    }, []);
+
+    const handleApiKeyChange = useCallback((val) => {
+      const trimmed = val.trim();
+      setInputParams(prev => ({ ...prev, apiKey: val }));
+      if (trimmed) sessionStorage.setItem(API_KEY_STORAGE, trimmed);
+      else sessionStorage.removeItem(API_KEY_STORAGE);
+
+      clearTimeout(keyDebounceRef.current);
+      if (!trimmed) {
+        verifyAndSyncModels('');
+        return;
+      }
+      keyDebounceRef.current = setTimeout(() => verifyAndSyncModels(trimmed), 700);
+    }, [verifyAndSyncModels]);
+
+    const handleApiKeyCommit = useCallback((val) => {
+      clearTimeout(keyDebounceRef.current);
+      verifyAndSyncModels(val);
+    }, [verifyAndSyncModels]);
 
     useEffect(() => {
       const onLang = () => setLangTick(tick => tick + 1);
@@ -742,30 +808,37 @@
             setActiveCtx(prev => ({ ...prev, rootModeKey: firstRoot, activeModeKey: firstRoot }));
           }
 
-          const defaults = { apiKey: sessionStorage.getItem(API_KEY_STORAGE) || '', agenda: '' };
-          if (cfg.input_schema) {
-            Object.keys(cfg.input_schema).forEach(k => {
-              if (['mode', 'current', 'pinned_files', 'temperature', 'api_key', 'agenda'].includes(k)) return;
-              const val = cfg.input_schema[k];
-              defaults[k] = (val === 'auto' || !val) ? (resolveOptionsList(cfg, k)[0] || '') : val;
+          const baseModels = resolveOptionsList(cfg, 'model');
+          baseModelsRef.current = baseModels;
+
+          const storedKey = sessionStorage.getItem(API_KEY_STORAGE) || '';
+          const defaults = { apiKey: storedKey, agenda: '' };
+          if (cfg.params) {
+            Object.entries(cfg.params).forEach(([k, pCfg]) => {
+              const val = pCfg?.default ?? '';
+              defaults[k] = val === 'auto' ? (resolveOptionsList(cfg, k)[0] || '') : val;
             });
           }
-          if (!defaults.model) {
-            const modelsPool = resolveOptionsList(cfg, 'model');
-            if (modelsPool.length) defaults.model = modelsPool[0];
+          defaults.model = cfg.default_model || baseModels[0] || '';
+
+          const mergedParams = { ...defaults, ...(savedState?.inputParams || {}) };
+          // Если в sessionStorage сохранён несуществующий вариант при старте без ключа — сбрасываем на дефолт
+          if (!storedKey && mergedParams.model && !baseModels.includes(mergedParams.model)) {
+            mergedParams.model = defaults.model;
           }
 
-          // Якщо користувач раніше обирав параметри у цьому волті — відновлюємо їх
-          const mergedParams = { ...defaults, ...(savedState?.inputParams || {}) };
+          lastCheckedKeyRef.current = '';
           setInputParams(mergedParams);
           setConfig(cfg);
+
+          if (storedKey) { await verifyAndSyncModels(storedKey); }
           await syncStatusFromServer();
         } catch (err) {
           showErrorToast(err);
         }
       };
       init();
-    }, [vaultName, syncStatusFromServer]);
+    }, [vaultName, syncStatusFromServer, verifyAndSyncModels]);
 
     // Зберігаємо стан вкладок та обрані параметри правої панелі для поточного волта
     useEffect(() => {
@@ -933,6 +1006,10 @@
     const handleSendPrompt = useCallback(async () => {
       const prompt = promptText.trim();
       if (!prompt) return;
+      if (!inputParams.model) {
+        showErrorToast({ error_id: 1019 });
+        return;
+      }
 
       const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
       const currentParam = (structure === 'chat' && activeFileId === 'new') ? '' : (activeFileId || '');
@@ -949,6 +1026,9 @@
         });
       }
 
+      const dynamicParams = {};
+      Object.keys(config.params || {}).forEach(k => {if (inputParams[k] !== undefined) dynamicParams[k] = inputParams[k];});
+
       try {
         const res = await apiRequest('/api/generate', {
           method: 'POST',
@@ -959,11 +1039,8 @@
             current: currentParam,
             api_key: inputParams.apiKey || '',
             model: inputParams.model || '',
-            lang: inputParams.lang || 'ru',
-            style: inputParams.style || 'default',
-            tone: inputParams.tone || '',
-            view: inputParams.view || 'default',
-            agenda: inputParams.agenda || ''
+            agenda: inputParams.agenda || '',
+            params: dynamicParams
           })
         });
 
@@ -1058,7 +1135,14 @@
             onSendPrompt={handleSendPrompt}
           />
         </main>
-        <RightSidebar config={config} diskQuota={diskQuota} params={inputParams} setParams={setInputParams} />
+        <RightSidebar
+          config={config}
+          diskQuota={diskQuota}
+          params={inputParams}
+          setParams={setInputParams}
+          onApiKeyChange={handleApiKeyChange}
+          onApiKeyCommit={handleApiKeyCommit}
+        />
 
         {/* Context Menu */}
         <div id="ws-context-menu" className="context-menu" role="menu" style={{ display: ctxMenu.visible ? 'flex' : 'none', left: ctxMenu.x, top: ctxMenu.y }}>

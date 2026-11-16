@@ -156,7 +156,8 @@
         'err.1015': 'Gemini API rate limit or quota exceeded. Wait a moment and try again.',
         'err.1016': 'Generation was blocked by the model safety filter.',
         'err.1017': 'Selected model is unavailable. Please choose another model.',
-        'err.1018': 'Generation failed. Check server logs for details.'
+        'err.1018': 'Generation failed. Check server logs for details.',
+        'err.1019': 'Generation model is not selected.'
       }
     },
 
@@ -313,7 +314,8 @@
         'err.1015': 'Перевищено ліміт запитів Gemini API. Зачекайте трохи та спробуйте знову.',
         'err.1016': 'Генерацію заблоковано фільтром безпеки моделі.',
         'err.1017': 'Обрана модель недоступна. Оберіть іншу модель праворуч.',
-        'err.1018': 'Помилка генерації. Деталі у логах сервера.'
+        'err.1018': 'Помилка генерації. Деталі у логах сервера.',
+        'err.1019': 'Не обрано модель для генерації.'
       }
     }
   };

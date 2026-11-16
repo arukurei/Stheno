@@ -10,26 +10,17 @@ from settings import COLORS
 console = Console(theme=Theme(COLORS))
 
 
-def clear_screen():
-    os.system("cls" if os.name == "nt" else "clear")
+def clear_screen(): os.system("cls" if os.name == "nt" else "clear")
 
 
-def draw_box(content, border_color=COLORS["mauve"], title=""):
-    return Panel(
-        content,
-        box=box.ROUNDED,
-        border_style=border_color,
-        title=title,
-        title_align="left",
-        expand=False,
-    )
+def draw_box(content, border_color=COLORS["mauve"], title=""): return Panel(content, box=box.ROUNDED, border_style=border_color, title=title, title_align="left", expand=False)
 
 
 def render_header(vault_path, current_model=""):
     header_text = (
         f"[bold mauve]🐍 Stheno[/bold mauve] [subtext]| AI Co-writer[/subtext]\n"
         f"[subtext]Хранилище:[/subtext] [teal]{vault_path}[/teal]"
-    )
+        )
     console.print(draw_box(header_text, border_color=COLORS["mauve"]))
 
 

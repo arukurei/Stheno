@@ -1,3 +1,8 @@
+models:
+  - gemini-flash-latest
+  - gemini-pro-latest
+
+
 default_ui:
   accent_color: "var(--accent-1)"
   accent_bg: "var(--accent-1-soft)"
@@ -30,9 +35,10 @@ modes:
       accent_color: "var(--heading-3)"
       accent_bg: "var(--callout-orange-bg)"
     context:
+      - current
       - chapters
       - lore
-      - current
+
       - pinned
     output: "draft"
 
@@ -124,9 +130,9 @@ modes:
       accent_color: "var(--heading-1)"
       accent_bg: "var(--callout-red-bg)"
     context:
-      - vault
       - history
-      - current
+      - chapters
+      - lore
       - pinned
     output: "chat"
 
@@ -142,40 +148,46 @@ modes:
       accent_color: "var(--heading-5)"
       accent_bg: "var(--callout-blue-bg)"
     context:
-      - history
+      - current
       - chapters
       - lore
       - pinned
     output: "draft"
 
 
-styles:
-  default: default.md
+params:
+  lang:
+    dir: lang
+    placeholder: "{{LANG_RULES}}"
+    default: auto
+    options:
+      en: en.md
+      ru: ru.md
 
+  style:
+    dir: styles
+    placeholder: "{{STYLE_RULES}}"
+    default: auto
+    options:
+      default: default.md
 
-languages:
-  en: en.md
-  ru: ru.md
+  tone:
+    dir: tones
+    placeholder: "{{TONE_RULES}}"
+    default: ""
 
-
-tones:
-
-
-views:
+  view:
+    dir: views
+    placeholder: "{{VIEW_RULES}}"
+    default: ""
 
 
 input_schema:
   mode: auto
-  style: auto
-  lang: auto
   current: ""
-  tone: ""
   agenda: ""
   pinned_files: []
-  model: ""
+  model: auto
   temperature: 1.0
-  view: "default"
-  # Если завтра понадобится новое поле — просто напиши его здесь:
-  # pov: "third_person"
-  # max_tokens: 3000
-  # дефолт это явно указанный здесь или авто режим, когда берется первый из списка
+  # Чтобы добавить новый параметр (например, pov) — опиши его выше в блоке params:
+  # и добавь его имя в sidebar_layout.params (если нужен выпадающий список в вебе).
