@@ -142,18 +142,15 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
 
     if (not new_if_empty or has_focus_context) and (not current_path or not current_path.exists()): raise CurrentRequiredError(mode)
 
-    cur_raw = ""
-    clean_template = ""
+    current_text = ""
     focus_slots = []
     focus_type = mode_settings.get("focus_type", "text")
 
     needs_cur = bool(current_path and current_path.exists() and current_path.suffix.lower() == ".md" and ("current" in required_context or has_focus_context or (new_if_empty and output_type != "chat")))
-    if needs_cur:
-        _, cur_raw = vault.read_frontmatter(current_path)
-        clean_template = cur_raw
+    if needs_cur: _, current_text = vault.read_frontmatter(current_path)
 
     if has_focus_context:
-        clean_template, focus_slots = prompts.extract_focus_slots(clean_template, focus_type=focus_type)
+        current_text, focus_slots = prompts.extract_focus_slots(current_text, focus_type=focus_type)
         if not focus_slots:
             marker = "==фокус==" if focus_type == "text" else "> [!FOCUS]"
             raise FocusMarkersNotFoundError(current_path.name, marker)
@@ -165,7 +162,7 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
         "settings_dict": settings_dict,
         "mode": mode,
         "params": active_params,
-        "prompt_meta": prompt_meta,
+        "output_type": output_type,
         "prompt_version": prompt_version,
         "system_instruction": system_instruction,
         "structure": structure,
@@ -173,8 +170,7 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
         "new_if_empty": new_if_empty,
         "user_text": clean_user_text,
         "current_path": current_path,
-        "cur_raw": cur_raw,
-        "clean_template": clean_template,
+        "current_text": current_text,
         "focus_slots": focus_slots,
         "required_context": required_context,
         "target_key": target_key,
@@ -201,9 +197,9 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list
         else None)
 
     active_blocks = []
-    if "current" in required_context and plan["clean_template"]:
+    if "current" in required_context and plan["current_text"]:
         label = current_path.relative_to(ctx.vault_path).as_posix() if current_path else "current"
-        active_blocks.append(f"### ОКРУЖЕНИЕ СЦЕНЫ ({label}):\n{plan['clean_template']}")
+        active_blocks.append(f"### ОКРУЖЕНИЕ СЦЕНЫ ({label}):\n{plan['current_text']}")
 
     if plan["agenda"]: active_blocks.append(f"### ПОДТЕКСТ И ЦЕЛИ (AGENDA):\n{plan['agenda']}")
     if plan["focus_slots"]: active_blocks.append(f"### ЦЕЛЕВЫЕ ФРАГМЕНТЫ:\n{prompts.pack_slots_for_llm(plan['focus_slots'])}")
@@ -222,7 +218,7 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list
 
 def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -> tuple[str, str | None]:
     """Сохраняет результат генерации в чат, отчёт аудита или черновик и возвращает (output_path, draft_id)."""
-    output_type = plan["prompt_meta"].get("output", "draft")
+    output_type = plan["output_type"]
     current_path = plan["current_path"]
     target_folder = plan["target_folder"]
 
@@ -245,8 +241,8 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
         new_if_empty=plan["new_if_empty"],
         current_path=current_path
         )
-    if plan["focus_slots"]:                     final_text = prompts.unpack_slots_and_patch(plan["clean_template"], ai_text, plan["focus_slots"])
-    elif plan["new_if_empty"] and current_path: final_text = f"{plan['cur_raw'].strip()}\n\n{ai_text.strip()}"
+    if plan["focus_slots"]:                     final_text = prompts.unpack_slots_and_patch(plan["current_text"], ai_text, plan["focus_slots"])
+    elif plan["new_if_empty"] and current_path: final_text = f"{plan['current_text'].strip()}\n\n{ai_text.strip()}"
     else:                                       final_text = ai_text.strip()
 
     draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, plan["mode"])
@@ -259,7 +255,7 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
     Выполняет блокировку, обращение к Gemini, запись результата и логирование.
     """
     settings_dict = plan["settings_dict"]
-    output_type = plan["prompt_meta"].get("output", "draft")
+    output_type = plan["output_type"]
     bg_ctx, active_ctx, media_paths, history_text = _build_contexts(ctx, plan)
 
     log_entry = {
