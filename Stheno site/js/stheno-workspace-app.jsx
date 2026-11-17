@@ -96,6 +96,7 @@
   const resolveOptionsList = (cfg, key) => {
     if (!cfg) return [];
     if (key === 'model') return Array.isArray(cfg.models) ? cfg.models : [];
+    if (key === 'thinking') return Array.isArray(cfg.thinking_levels) ? cfg.thinking_levels : ['default'];
     const raw = cfg.params?.[key]?.options;
     if (!raw) return [];
     if (Array.isArray(raw)) return raw;
@@ -542,7 +543,13 @@
   /** Renders right parameters sidebar dynamically driven by sidebar_layout */
   const RightSidebar = ({ config, diskQuota, params, setParams, onApiKeyChange, onApiKeyCommit }) => {
     const layout = config.sidebar_layout || { top: [], params: [], footer: [] };
-    const updateParam = (key, val) => setParams(prev => ({ ...prev, [key]: val }));
+    const updateParam = (key, val) => setParams(prev => {
+      const next = { ...prev, [key]: val };
+      if (key === 'model' && Array.isArray(config.thinking_models) && !config.thinking_models.includes(val)) {
+        next.thinking = 'default';
+      }
+      return next;
+    });
 
     const getFieldLabel = (key) => {
       const i18nKey = `param.${key}`;
@@ -554,6 +561,34 @@
       if (key === 'model') {
         const models = resolveOptionsList(config, 'model');
         return <DropdownField key={key} label={getFieldLabel('model')} items={models} value={params.model || '—'} onChange={(val) => updateParam('model', val)} />;
+      }
+      if (key === 'thinking') {
+        const levels = resolveOptionsList(config, 'thinking');
+        if (levels.length <= 1) return null;
+        const supportsThinking = !Array.isArray(config.thinking_models) || config.thinking_models.includes(params.model);
+        if (!supportsThinking) return null;
+        return <DropdownField key={key} label={getFieldLabel('thinking')} items={levels} value={params.thinking || levels[0]} onChange={(val) => updateParam('thinking', val)} />;
+      }
+      if (key === 'temperature') {
+        const tempVal = Number.isFinite(Number(params.temperature)) ? Number(params.temperature) : (config.default_temperature ?? 1.0);
+        return (
+          <div key={key} className="ws-field-group">
+            <label className="ws-field-label" htmlFor="ws-temp-slider">{getFieldLabel('temperature')}</label>
+            <div className="ws-slider-row">
+              <input
+                id="ws-temp-slider"
+                type="range"
+                className="ws-range-slider"
+                min="0"
+                max="2"
+                step="0.1"
+                value={tempVal}
+                onChange={(e) => updateParam('temperature', parseFloat(e.target.value))}
+              />
+              <span className="ws-slider-value">{tempVal.toFixed(1)}</span>
+            </div>
+          </div>
+        );
       }
       if (key === 'api_key') {
         return (
@@ -655,7 +690,7 @@
 
       if (!trimmed) {
         lastCheckedKeyRef.current = '';
-        setConfig(prev => (prev ? { ...prev, models: baseModels } : prev));
+        setConfig(prev => (prev ? { ...prev, models: baseModels, thinking_models: null } : prev));
         setInputParams(prev => {
           if (prev.model && !baseModels.includes(prev.model)) return { ...prev, model: baseDefault };
           return prev;
@@ -673,16 +708,19 @@
         });
         const models = Array.isArray(res.models) ? res.models : baseModels;
         const resolvedDefault = res.default_model || models[0] || '';
+        const thinkingModels = Array.isArray(res.thinking_models) ? res.thinking_models : null;
 
         document.getElementById('ws-apikey-input')?.classList.remove('stheno-input-danger');
-        setConfig(prev => (prev ? { ...prev, models } : prev));
+        setConfig(prev => (prev ? { ...prev, models, thinking_models: thinkingModels } : prev));
         setInputParams(prev => {
-          if (prev.model && !models.includes(prev.model)) return { ...prev, model: resolvedDefault };
-          return prev;
+          const nextModel = (prev.model && !models.includes(prev.model)) ? resolvedDefault : prev.model;
+          const nextThinking = (thinkingModels && !thinkingModels.includes(nextModel)) ? 'default' : prev.thinking;
+          if (nextModel === prev.model && nextThinking === prev.thinking) return prev;
+          return { ...prev, model: nextModel, thinking: nextThinking };
         });
       } catch (err) {
         document.getElementById('ws-apikey-input')?.classList.add('stheno-input-danger');
-        setConfig(prev => (prev ? { ...prev, models: baseModels } : prev));
+        setConfig(prev => (prev ? { ...prev, models: baseModels, thinking_models: null } : prev));
         setInputParams(prev => {
           if (prev.model && !baseModels.includes(prev.model)) return { ...prev, model: baseDefault };
           return prev;
@@ -820,6 +858,8 @@
             });
           }
           defaults.model = cfg.default_model || baseModels[0] || '';
+          defaults.temperature = cfg.default_temperature ?? 1.0;
+          defaults.thinking = (cfg.thinking_levels && cfg.thinking_levels[0]) || 'default';
 
           const mergedParams = { ...defaults, ...(savedState?.inputParams || {}) };
           // Если в sessionStorage сохранён несуществующий вариант при старте без ключа — сбрасываем на дефолт
@@ -1040,6 +1080,8 @@
             api_key: inputParams.apiKey || '',
             model: inputParams.model || '',
             agenda: inputParams.agenda || '',
+            temperature: Number(inputParams.temperature ?? config.default_temperature ?? 1.0),
+            thinking: inputParams.thinking || 'default',
             params: dynamicParams
           })
         });

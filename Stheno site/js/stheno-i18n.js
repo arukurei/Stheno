@@ -91,6 +91,8 @@
         'param.style': 'Style',
         'param.tone': 'Tone',
         'param.view': 'View',
+        'param.temperature': 'Temperature',
+        'param.thinking': 'Thinking',
 
         'stheno.new_chat': 'New',
         'stheno.history_title': 'History',
@@ -249,6 +251,8 @@
         'param.style': 'Стиль',
         'param.tone': 'Тон',
         'param.view': 'Ракурс',
+        'param.temperature': 'Температура',
+        'param.thinking': 'Мислення',
 
         'stheno.new_chat': 'Новий',
         'stheno.history_title': 'Історія',

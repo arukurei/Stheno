@@ -12,6 +12,8 @@ sidebar_layout:
   top:
     - model
     - api_key
+    - thinking
+    - temperature
   params:
     - lang
     - style
@@ -189,5 +191,6 @@ input_schema:
   pinned_files: []
   model: auto
   temperature: 1.0
+  thinking: default
   # Чтобы добавить новый параметр (например, pov) — опиши его выше в блоке params:
   # и добавь его имя в sidebar_layout.params (если нужен выпадающий список в вебе).

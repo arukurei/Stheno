@@ -99,6 +99,7 @@ class GenerateRequest(BaseModel):
     model: str = ""
     agenda: str = ""
     temperature: float = Field(default_factory=prompts.get_default_temperature)
+    thinking: str = "default"
     params: dict[str, Any] = Field(default_factory=dict)
 #endregion
 
@@ -168,19 +169,20 @@ def get_config():
     registry = copy.deepcopy(prompts.read_prompts_registry())
 
     for param_key, cfg in registry.get("params", {}).items():
-        if isinstance(cfg, dict):
-            cfg["options"] = prompts.get_available_options(param_key)
+        if isinstance(cfg, dict): cfg["options"] = prompts.get_available_options(param_key)
 
     registry["models"] = prompts.get_base_models()
     registry["default_model"] = prompts.get_default_model()
+    registry["default_temperature"] = prompts.get_default_temperature()
+    registry["thinking_levels"] = gemini.get_thinking_levels()
     return registry
 
 
 @app.post("/api/models")
 def fetch_user_models(req: ModelsRequest):
     """Проверяет переданный BYOK-ключ пользователя и возвращает доступные текстовые модели."""
-    models, resolved_default = gemini.fetch_models(req.api_key)
-    return {"models": models, "default_model": resolved_default}
+    models, resolved_default, thinking_models = gemini.fetch_models(req.api_key)
+    return {"models": models, "default_model": resolved_default, "thinking_models": thinking_models}
 
 
 @app.get("/api/vault/tree")
@@ -330,6 +332,7 @@ def start_generation(req: GenerateRequest):
         "model": req.model,
         "agenda": req.agenda,
         "temperature": req.temperature,
+        "thinking": req.thinking,
         "pinned_files": [],
         **req.params,
         }

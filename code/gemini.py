@@ -37,6 +37,26 @@ MAX_RETRIES = 2
 BASE_DELAY = 1.5
 NON_TEXT_MODEL_MARKERS = ("embedding", "imagen", "veo", "tts", "aqa", "robotics", "computer-use", "image")
 
+SAFETY_OFF_SETTINGS = [
+    genai_types.SafetySetting(category=cat, threshold=genai_types.HarmBlockThreshold.BLOCK_NONE)
+    for cat in (
+        genai_types.HarmCategory.HARM_CATEGORY_HARASSMENT,
+        genai_types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+        genai_types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+        genai_types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+    )
+]
+
+
+def get_thinking_levels() -> list[str]:
+    """Читает доступные уровни ThinkingLevel прямо из google-genai SDK (+ 'default')."""
+    levels = ["default"]
+    thinking_enum = getattr(genai_types, "ThinkingLevel", None)
+    if thinking_enum:
+        for member in thinking_enum:
+            if "UNSPECIFIED" not in member.name: levels.append(member.name.lower())
+    return levels
+
 
 def _error_has_marker(error: Exception, markers: tuple[str, ...]) -> bool:
     text = str(error).lower()
@@ -83,13 +103,14 @@ def read_settings(meta: dict | None = None, ctx: vault.VaultContext | None = Non
     try:                            temperature = float(temp_raw) if temp_raw is not None and str(temp_raw).strip() else prompts.get_default_temperature()
     except (TypeError, ValueError): temperature = prompts.get_default_temperature()
 
-    return {"api_key": api_key, "model": model, "temperature": temperature}
+    thinking = str(meta.get("thinking") or "default").strip().lower() or "default"
+    return {"api_key": api_key, "model": model, "temperature": temperature, "thinking": thinking}
 
 
 #region blue Models
 def refresh_models(api_key: str, ctx: vault.VaultContext) -> list[str]:
-    """CLI-операция: обновляет config.md и заменяет невалидные модели в input_1..3.md на дефолтную (или первую из списка)"""
-    names, resolved_default = fetch_models(api_key)
+    """CLI-операция: обновляет config.md и заменяет несуществующие модели в input_1..3.md на дефолтную (или первую из списка)"""
+    names, resolved_default, _ = fetch_models(api_key)
     vault.update_config_models(ctx, names)
 
     for slot_path in ctx.input_files.values():
@@ -100,20 +121,31 @@ def refresh_models(api_key: str, ctx: vault.VaultContext) -> list[str]:
     return names
 
 
-def fetch_models(api_key: str) -> tuple[list[str], str]:
-    """Валидирует ключ, тянет список, отсекает нетекстовые модели и возвращает """
+def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
     clean_key = (api_key or "").strip()
     if not clean_key: raise ApiKeyInvalidError("empty api key")
     try:
         client = get_client(clean_key)
-        raw_names = [m.name.replace("models/", "") for m in client.models.list()]
+        raw_models = list(client.models.list())
     except Exception as e:
         if _error_has_marker(e, API_KEY_ERROR_MARKERS): raise ApiKeyInvalidError(str(e)) from e
         raise
 
+    raw_names = [m.name.replace("models/", "") for m in raw_models]
     models = filter_text_models(raw_names)
     if not models: raise RuntimeError("Google API вернул пустой список текстовых моделей Gemini.")
-    return models, models[0]
+
+    has_thinking_meta = any(getattr(m, "thinking", None) is not None for m in raw_models)
+    if has_thinking_meta:
+        allowed_set = set(models)
+        thinking_models = [
+            m.name.replace("models/", "") for m in raw_models
+            if m.name.replace("models/", "") in allowed_set and getattr(m, "thinking", False) is True
+        ]
+    else:
+        thinking_models = list(models)
+
+    return models, models[0], thinking_models
 
 
 def filter_text_models(raw_names: list[str]) -> list[str]:
@@ -221,8 +253,23 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
 
     try:
         start_time = time.perf_counter()
-        response = _generate_with_retry(client, model=settings_dict["model"], contents=contents,
-            config=genai_types.GenerateContentConfig(system_instruction=system_instruction, temperature=settings_dict["temperature"],))
+        config_kwargs = {
+            "system_instruction": system_instruction,
+            "temperature": settings_dict["temperature"],
+            "safety_settings": SAFETY_OFF_SETTINGS,
+            }
+        thinking = str(settings_dict.get("thinking") or "default").strip().lower()
+        if thinking != "default" and hasattr(genai_types, "ThinkingConfig"):
+            thinking_enum = getattr(genai_types, "ThinkingLevel", None)
+            level_val = getattr(thinking_enum, thinking.upper(), thinking.upper()) if thinking_enum else thinking.upper()
+            config_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_level=level_val)
+
+        response = _generate_with_retry(
+            client,
+            model=settings_dict["model"],
+            contents=contents,
+            config=genai_types.GenerateContentConfig(**config_kwargs),
+            )
         latency_ms = int((time.perf_counter() - start_time) * 1000)
         try:
             text = (response.text or "").strip()

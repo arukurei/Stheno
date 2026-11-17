@@ -1268,6 +1268,34 @@ body.is-tree-dragging {
   gap: 0.65rem;
 }
 
-.vault-disk-status {
-  padding-top: 0.2rem;
+/* --- TEMPERATURE SLIDER --- */
+.ws-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  height: 38px;
+  padding: 0 0.85rem 0 1rem;
+  background-color: var(--btn-secondary-bg);
+  border: 1.5px solid var(--btn-dark-border);
+  border-radius: 12px;
+  box-sizing: border-box;
 }
+
+.ws-range-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 4px;
+  accent-color: var(--heading-1);
+  cursor: pointer;
+}
+
+.ws-slider-value {
+  min-width: 2.2rem;
+  text-align: right;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-disk-status { padding-top: 0.2rem; }
