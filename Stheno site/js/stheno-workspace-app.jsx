@@ -373,9 +373,10 @@
         <div className="ws-editor-viewport has-file-open">
           <div className="ws-active-document-view" style={{display: 'flex'}}>
             <div className="ws-chat-thread-card">
-              {messages.map((m, idx) => (
-                m.isLoading ? (
-                  <div key={idx} className="chat-bubble chat-bubble-stheno">
+              {messages.map((m, idx) => {
+                const bubbleKey = m.id ?? idx;
+                return m.isLoading ? (
+                  <div key={bubbleKey} className="chat-bubble chat-bubble-stheno">
                     <span className="bubble-sender-name">Stheno</span>
                     <div className="chat-bubble-loader">
                       <span>{t('chat.thinking')}</span>
@@ -383,12 +384,12 @@
                     </div>
                   </div>
                 ) : (
-                  <div key={idx} className={`chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-stheno'}`}>
+                  <div key={bubbleKey} className={`chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-stheno'}`}>
                     <span className="bubble-sender-name">{m.role === 'user' ? t('chat.you') : 'Stheno'}</span>
                     {m.text}
                   </div>
-                )
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -541,7 +542,7 @@
   };
 
   /** Renders right parameters sidebar dynamically driven by sidebar_layout */
-  const RightSidebar = ({ config, diskQuota, params, setParams, onApiKeyChange, onApiKeyCommit }) => {
+  const RightSidebar = ({ config, diskQuota, params, setParams, isApiKeyError, onApiKeyChange, onApiKeyCommit }) => {
     const layout = config.sidebar_layout || { top: [], params: [], footer: [] };
     const updateParam = (key, val) => setParams(prev => {
       const next = { ...prev, [key]: val };
@@ -571,6 +572,7 @@
       }
       if (key === 'temperature') {
         const tempVal = Number.isFinite(Number(params.temperature)) ? Number(params.temperature) : (config.default_temperature ?? 1.0);
+        const displayVal = Number.isInteger(tempVal) ? tempVal.toFixed(0) : tempVal.toFixed(1);
         return (
           <div key={key} className="ws-field-group">
             <label className="ws-field-label" htmlFor="ws-temp-slider">{getFieldLabel('temperature')}</label>
@@ -585,7 +587,7 @@
                 value={tempVal}
                 onChange={(e) => updateParam('temperature', parseFloat(e.target.value))}
               />
-              <span className="ws-slider-value">{tempVal.toFixed(1)}</span>
+              <span className="ws-slider-badge">{displayVal}</span>
             </div>
           </div>
         );
@@ -596,14 +598,11 @@
             key={key}
             type="password"
             id="ws-apikey-input"
-            className="stheno-input ws-apikey-input"
+            className={`stheno-input ws-apikey-input ${isApiKeyError ? 'stheno-input-danger' : ''}`}
             placeholder={t('params.apikey_placeholder')}
             data-lpignore="true"
             value={params.apiKey}
-            onChange={(e) => {
-              e.target.classList.remove('stheno-input-danger');
-              onApiKeyChange(e.target.value);
-            }}
+            onChange={(e) => onApiKeyChange(e.target.value)}
             onBlur={(e) => onApiKeyCommit(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') onApiKeyCommit(e.currentTarget.value); }}
           />
@@ -669,12 +668,14 @@
     const [activeGenerations, setActiveGenerations] = useState({});
     const [pendingJobs, setPendingJobs] = useState({});
     const [optimisticChat, setOptimisticChat] = useState(null);
+    const [isApiKeyError, setIsApiKeyError] = useState(false);
     const [ctxMenu, setCtxMenu] = useState({ visible: false, x: 0, y: 0, targetId: null, type: null, label: '' });
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
     const [nameModal, setNameModal] = useState({ open: false, mode: '', targetId: '', targetFolder: '', value: '' });
 
     const vaultName = window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1';
     const saveTimerRef = useRef(null);
+    const pendingSaveRef = useRef(null);
     const keyDebounceRef = useRef(null);
     const lastCheckedKeyRef = useRef('');
     const baseModelsRef = useRef([]);
@@ -690,6 +691,7 @@
 
       if (!trimmed) {
         lastCheckedKeyRef.current = '';
+        setIsApiKeyError(false);
         setConfig(prev => (prev ? { ...prev, models: baseModels, thinking_models: null } : prev));
         setInputParams(prev => {
           if (prev.model && !baseModels.includes(prev.model)) return { ...prev, model: baseDefault };
@@ -710,7 +712,7 @@
         const resolvedDefault = res.default_model || models[0] || '';
         const thinkingModels = Array.isArray(res.thinking_models) ? res.thinking_models : null;
 
-        document.getElementById('ws-apikey-input')?.classList.remove('stheno-input-danger');
+        setIsApiKeyError(false);
         setConfig(prev => (prev ? { ...prev, models, thinking_models: thinkingModels } : prev));
         setInputParams(prev => {
           const nextModel = (prev.model && !models.includes(prev.model)) ? resolvedDefault : prev.model;
@@ -719,7 +721,7 @@
           return { ...prev, model: nextModel, thinking: nextThinking };
         });
       } catch (err) {
-        document.getElementById('ws-apikey-input')?.classList.add('stheno-input-danger');
+        setIsApiKeyError(true);
         setConfig(prev => (prev ? { ...prev, models: baseModels, thinking_models: null } : prev));
         setInputParams(prev => {
           if (prev.model && !baseModels.includes(prev.model)) return { ...prev, model: baseDefault };
@@ -731,6 +733,7 @@
 
     const handleApiKeyChange = useCallback((val) => {
       const trimmed = val.trim();
+      setIsApiKeyError(false);
       setInputParams(prev => ({ ...prev, apiKey: val }));
       if (trimmed) sessionStorage.setItem(API_KEY_STORAGE, trimmed);
       else sessionStorage.removeItem(API_KEY_STORAGE);
@@ -809,9 +812,8 @@
               }
             } else if (sj.status === 'error') {
               if (localInfo.structure === 'chat') setOptimisticChat(null);
-              if (sj.error?.error_id === 1004) {
-                document.getElementById('ws-apikey-input')?.classList.add('stheno-input-danger');
-              }
+              if (localInfo.prompt) setPromptText(cur => (cur.trim() ? cur : localInfo.prompt));
+              if (sj.error?.error_id === 1004) setIsApiKeyError(true);
               showErrorToast(sj.error);
             }
           });
@@ -926,22 +928,34 @@
       }));
     }, []);
 
+    const flushPendingSave = useCallback(async () => {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      const pending = pendingSaveRef.current;
+      if (!pending) return;
+      pendingSaveRef.current = null;
+
+      try {
+        const res = await apiRequest('/api/vault/file', {
+          method: 'PUT',
+          body: JSON.stringify({ vault: pending.vaultName, id: pending.fileId, content: pending.content })
+        });
+        if (res.diskQuota) setDiskQuota(res.diskQuota);
+      } catch (err) {
+        showErrorToast(err);
+      }
+    }, []);
+
     /** Optimistically updates UI and debounces PUT /api/vault/file to disk */
     const handleFileContentChange = useCallback((fileId, targetFolder, newContent) => {
       setTreeData(prev => ({ ...prev, [targetFolder]: updateNodeContentDeep(prev[targetFolder] || [], fileId, newContent) }));
+      if (pendingSaveRef.current && pendingSaveRef.current.fileId !== fileId) {
+        flushPendingSave();
+      }
       clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(async () => {
-        try {
-          const res = await apiRequest('/api/vault/file', {
-            method: 'PUT',
-            body: JSON.stringify({ vault: vaultName, id: fileId, content: newContent })
-          });
-          if (res.diskQuota) setDiskQuota(res.diskQuota);
-        } catch (err) {
-          showErrorToast(err);
-        }
-      }, 500);
-    }, [vaultName]);
+      pendingSaveRef.current = { vaultName, fileId, content: newContent };
+      saveTimerRef.current = setTimeout(() => { flushPendingSave(); }, 500);
+    }, [vaultName, flushPendingSave]);
 
     /** Creates an empty file on server via POST /api/vault/file */
     const handleAddFile = useCallback(async (parentId, targetFolder, structure) => {
@@ -965,6 +979,7 @@
       if (!val) return;
 
       try {
+        if (nameModal.mode === 'rename') await flushPendingSave();
         if (nameModal.mode === 'folder') {
           const res = await apiRequest('/api/vault/folder', {
             method: 'POST',
@@ -1025,6 +1040,12 @@
     const handleConfirmDelete = async () => {
       setIsDeleteModalOpen(false);
       try {
+        const pId = pendingSaveRef.current?.fileId;
+        if (pId && (pId === ctxMenu.targetId || pId.startsWith(`${ctxMenu.targetId}/`))) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+          pendingSaveRef.current = null;
+        }
         const res = await apiRequest('/api/vault/item', {
           method: 'DELETE',
           body: JSON.stringify({ vault: vaultName, id: ctxMenu.targetId })
@@ -1070,6 +1091,7 @@
       Object.keys(config.params || {}).forEach(k => {if (inputParams[k] !== undefined) dynamicParams[k] = inputParams[k];});
 
       try {
+        await flushPendingSave();
         const res = await apiRequest('/api/generate', {
           method: 'POST',
           body: JSON.stringify({
@@ -1089,23 +1111,23 @@
         if (res.lock_key) { setActiveGenerations(prev => ({ ...prev, [res.lock_key]: true })); }
         setPendingJobs(prev => ({
           ...prev,
-          [res.job_id]: { targetFolder, structure, hadCurrent: Boolean(currentParam) }
+          [res.job_id]: { targetFolder, structure, hadCurrent: Boolean(currentParam), prompt: prevPrompt }
         }));
       } catch (err) {
         setPromptText(prevPrompt);
         if (structure === 'chat') setOptimisticChat(null);
         if (err.errorType === 'ApiKeyMissingError' || err.errorType === 'ApiKeyInvalidError') {
-          const el = document.getElementById('ws-apikey-input');
-          el?.classList.add('stheno-input-danger');
-          el?.focus();
+          setIsApiKeyError(true);
+          document.getElementById('ws-apikey-input')?.focus();
         }
         showErrorToast(err);
       }
-    }, [config, activeCtx, promptText, vaultName, inputParams]);
+    }, [config, activeCtx, promptText, vaultName, inputParams, flushPendingSave]);
 
     /** Moves a wiki file or folder to another folder/root via POST /api/vault/move */
     const handleMoveItem = useCallback(async (sourceId, targetParentId) => {
       try {
+        await flushPendingSave();
         const res = await apiRequest('/api/vault/move', {
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, id: sourceId, target_parent_id: targetParentId })
@@ -1182,6 +1204,7 @@
           diskQuota={diskQuota}
           params={inputParams}
           setParams={setInputParams}
+          isApiKeyError={isApiKeyError}
           onApiKeyChange={handleApiKeyChange}
           onApiKeyCommit={handleApiKeyCommit}
         />

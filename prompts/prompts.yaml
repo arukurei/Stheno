@@ -1,4 +1,5 @@
 models:
+  - gemini-flash-lite-latest
   - gemini-flash-latest
   - gemini-pro-latest
 
@@ -12,13 +13,13 @@ sidebar_layout:
   top:
     - model
     - api_key
-    - thinking
-    - temperature
   params:
     - lang
     - style
     - tone
     - view
+    - thinking
+    - temperature
   footer:
     - agenda
     - disk_quota
