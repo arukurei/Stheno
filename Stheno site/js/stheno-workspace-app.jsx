@@ -719,7 +719,7 @@
     /** Fetches current file tree and disk quota from backend */
     const refreshTreeFromServer = useCallback(async () => {
       try {
-        const res = await apiRequest(`/api/vault/tree?vault_param=${encodeURIComponent(vaultName)}`);
+        const res = await apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`);
         setTreeData(res.treeData || {});
         if (res.diskQuota) setDiskQuota(res.diskQuota);
       } catch (err) {
@@ -794,7 +794,7 @@
         try {
           const [cfg, treeRes] = await Promise.all([
             apiRequest('/api/config'),
-            apiRequest(`/api/vault/tree?vault_param=${encodeURIComponent(vaultName)}`)
+            apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`)
           ]);
 
           setTreeData(treeRes.treeData || {});

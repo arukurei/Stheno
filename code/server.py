@@ -126,10 +126,12 @@ def _next_toast_duration_ms() -> int:
 
 def _ensure_not_locked(ctx: vault.VaultContext, rel_path: str) -> None:
     """Запрещает изменять или удалять файл/папку, пока по ним идёт генерация (1005)."""
-    root_folder = rel_path.split("/")[0]
+    clean_rel = rel_path.strip("/")
+    root_folder = clean_rel.split("/")[0]
     for item in locks.get_active_locks(str(ctx.vault_path)):
         ak = item["target_key"]
-        if ak == f"file:{rel_path}" or ak.startswith(f"file:{rel_path}/") or ak == f"folder:{root_folder}": raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
+        if ak == f"file:{clean_rel}" or ak.startswith(f"file:{clean_rel}/") or ak == f"folder:{root_folder}":
+            raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
 
 
 def _web_generation_worker(job_id: str, ctx: vault.VaultContext, plan: dict) -> None:
@@ -142,18 +144,20 @@ def _web_generation_worker(job_id: str, ctx: vault.VaultContext, plan: dict) -> 
                 "output_type": result["output_type"],
                 "output_path": result["output_path"],
                 "draft_id": result["draft_id"],
-                "toast_duration": _next_toast_duration_ms()
+                "toast_duration": _next_toast_duration_ms(),
+                "finished_at": time.monotonic()
                 })
     except SthenoError as e:
         err_dict = e.to_dict()
         err_dict["toast_duration"] = _next_toast_duration_ms()
         with WEB_JOBS_LOCK:
-            WEB_JOBS[job_id].update({"status": "error", "error": err_dict})
+            WEB_JOBS[job_id].update({"status": "error", "error": err_dict, "finished_at": time.monotonic()})
     except Exception as e:
         with WEB_JOBS_LOCK:
             WEB_JOBS[job_id].update({
                 "status": "error",
-                "error": {"message": str(e), "status_code": 500, "toast_duration": _next_toast_duration_ms()}
+                "error": {"message": str(e), "status_code": 500, "toast_duration": _next_toast_duration_ms()},
+                "finished_at": time.monotonic()
                 })
 
 
@@ -180,9 +184,9 @@ def fetch_user_models(req: ModelsRequest):
 
 
 @app.get("/api/vault/tree")
-def get_vault_tree(vault_name: str = "Vault_1", vault_param: str | None = None):
+def get_vault_tree(vault_name: str = "Vault_1"):
     """Сканирует реальную песочницу волта и возвращает дерево файлов + квоту диска."""
-    ctx = web_vault.resolve_web_vault(vault_param or vault_name)
+    ctx = web_vault.resolve_web_vault(vault_name)
     return {"vault": ctx.vault_path.name, "treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx)}
 
 
@@ -190,6 +194,8 @@ def get_vault_tree(vault_name: str = "Vault_1", vault_param: str | None = None):
 def save_file_content(req: FileSaveRequest):
     """Сохраняет ручные изменения текста документа из редактора на диск."""
     ctx = web_vault.resolve_web_vault(req.vault)
+    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
     web_vault.save_manual_file_content(ctx, req.id, req.content)
     return {"status": "ok", "diskQuota": _build_quota_payload(ctx)}
 
@@ -216,7 +222,7 @@ def create_folder(req: CreateFolderRequest):
 
     new_dir = (base_dir / safe_name).resolve()
     if not ctx.is_inside_vault(new_dir): raise ValidationError("Недопустимый путь папки.", code=1014)
-    if new_dir.exists(): raise NameCollisionError(safe_name, str(new_dir))
+    if new_dir.exists(): raise NameCollisionError(safe_name, new_dir.relative_to(ctx.vault_path).as_posix())
 
     new_dir.mkdir(parents=True, exist_ok=True)
     return {"id": new_dir.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
@@ -233,7 +239,7 @@ def rename_item(req: RenameItemRequest):
     safe_name = vault.sanitize_item_name(req.new_name)
     if not safe_name: raise ValidationError("Новое имя не может быть пустым.", code=1007)
 
-    new_name_full = f"{safe_name}.md" if (target.is_file() and not safe_name.endswith(".md")) else safe_name
+    new_name_full = f"{safe_name}.md" if (target.is_file() and not safe_name.lower().endswith(".md")) else safe_name
     dest = target.parent / new_name_full
     if dest.exists(): raise NameCollisionError(new_name_full, dest.relative_to(ctx.vault_path).as_posix())
 
@@ -273,7 +279,7 @@ def copy_item(req: ItemActionRequest):
     # Дубликат не должен наследовать статус канона, чтобы не создавать два канона в одной папке
     if dest.suffix.lower() == ".md":
         meta, body = vault.read_frontmatter(dest)
-        if "_yaml_error" not in meta and meta.get("canon") is True:
+        if "_yaml_error" not in meta and vault.is_canon(meta):
             meta["canon"] = False
             vault.write_with_frontmatter(dest, meta, body)
 
@@ -301,6 +307,7 @@ def canonize_item(req: ItemActionRequest):
     target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Канонизировать можно только файл.", code=1012)
+    _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
 
     saved_file = vault.canonize_file(ctx, target, toggle=True)
 
@@ -358,7 +365,14 @@ def get_vault_status(vault_name: str = "Vault_1"):
     ctx = web_vault.resolve_web_vault(vault_name)
     active_locks = locks.get_active_locks(str(ctx.vault_path))
 
+    now = time.monotonic()
     with WEB_JOBS_LOCK:
+        stale_ids = [
+            jid for jid, info in WEB_JOBS.items()
+            if info.get("status") != "running" and (now - info.get("finished_at", 0.0)) > 600.0
+            ]
+        for jid in stale_ids: del WEB_JOBS[jid]
+
         vault_jobs = {
             jid: dict(info)
             for jid, info in WEB_JOBS.items()
