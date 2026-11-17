@@ -4,17 +4,18 @@ from functools import lru_cache
 import yaml
 
 
-# region blue Regex & Constants
+#region blue Regex & Constants
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?\n)---\s*\n?(.*)$", re.DOTALL)
 FOCUS_TEXT_RE = re.compile(r"==(.*?)==", re.DOTALL)
-FOCUS_CALLOUT_RE = re.compile(r'(> \[!FOCUS\](?:[^\n]*)\n(?:>.*(?:\n|$))*)', re.MULTILINE)
-CALLOUT_RE = re.compile(r'(> \[!([A-Za-z0-9_-]+)\][^\n]*\n(?:>.*(?:\n|$))*)', re.MULTILINE)
+FOCUS_CALLOUT_RE = re.compile(r'(> \[!FOCUS\][^\n]*(?:\n|$)(?:>.*(?:\n|$))*)', re.MULTILINE)
+CALLOUT_RE = re.compile(r'(> \[!([A-Za-z0-9_-]+)\][^\n]*(?:\n|$)(?:>.*(?:\n|$))*)', re.MULTILINE)
 PROMPT_VERSION_RE = re.compile(r"^<!--\s*prompt_version:\s*(\S+)\s*-->\n?")
 CLEAN_SCRATCHPAD_RE = re.compile(r"<(analysis|thought|scratchpad)>.*?</\1>", re.DOTALL | re.IGNORECASE)
+SLOT_UNPACK_RE = re.compile(r"<<<SLOT_(\d+)>>>(.*?)<<<END_SLOT_\1>>>", re.DOTALL)
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 PROMPTS_YAML_FILE = PROMPTS_DIR / "prompts.yaml"
-# endregion blue
+#endregion blue
 
 
 def parse_frontmatter(text: str) -> tuple[dict, str]:
@@ -30,7 +31,7 @@ def parse_frontmatter(text: str) -> tuple[dict, str]:
     return meta, body.strip("\n")
 
 
-# region blue Prompts Management
+#region blue Prompts Management
 @lru_cache(maxsize=1)
 def read_prompts_registry() -> dict:
     """Читаем prompts.yaml. Кэшируется в памяти через lru_cache."""
@@ -82,7 +83,7 @@ def get_available_options(param_key: str) -> list[str]:
     folder_name = str(cfg.get("dir") or "").strip()
     if folder_name:
         folder = PROMPTS_DIR / folder_name
-        if folder.is_dir(): return [p.stem for p in sorted(folder.glob("*.md"))]
+        if folder.is_dir(): return [p.stem for p in sorted(folder.iterdir()) if p.is_file() and p.suffix.lower() == ".md"]
     return []
 
 
@@ -145,10 +146,10 @@ def load_prompt_recipe(mode: str, params: dict | None = None):
     meta = {k: v for k, v in mode_entry.items() if k != "file"}
     if isinstance(file_meta, dict) and "_yaml_error" not in file_meta: meta.update(file_meta)
     return meta, instruction.strip(), prompt_version
-# endregion blue
+#endregion blue
 
 
-# region peach Focus & Slots
+#region peach Focus & Slots
 def extract_focus_slots(raw_text: str, focus_type: str = "text") -> tuple[str, list[dict]]:
     is_text_focus = (focus_type == "text")
     pattern = FOCUS_TEXT_RE if is_text_focus else FOCUS_CALLOUT_RE
@@ -166,12 +167,7 @@ def extract_focus_slots(raw_text: str, focus_type: str = "text") -> tuple[str, l
         placeholder = f"__STHENO_SLOT_{slot_id}__"
         template_parts.append(placeholder)
 
-        slots.append({
-            "id": slot_id,
-            "placeholder": placeholder,
-            "original_full": full_match,
-            "content": content.strip()
-            })
+        slots.append({"id": slot_id, "placeholder": placeholder, "content": content.strip()})
         last_idx = end
         slot_id += 1
 
@@ -187,17 +183,15 @@ def pack_slots_for_llm(slots: list[dict]) -> str:
 
 
 def unpack_slots_and_patch(clean_template: str, llm_response: str, slots: list[dict]) -> str:
-    slot_pattern = re.compile(r"<<<SLOT_(\d+)>>>(.*?)<<<END_SLOT_\1>>>", re.DOTALL)
     replacements = {}
 
-    for match in slot_pattern.finditer(llm_response):
+    for match in SLOT_UNPACK_RE.finditer(llm_response):
         s_id = int(match.group(1))
         raw_content = match.group(2)
         clean_content = CLEAN_SCRATCHPAD_RE.sub("", raw_content).strip()
         replacements[s_id] = clean_content
 
-    if not replacements and len(slots) == 1:
-        replacements[slots[0]["id"]] = CLEAN_SCRATCHPAD_RE.sub("", llm_response).strip()
+    if not replacements and len(slots) == 1: replacements[slots[0]["id"]] = CLEAN_SCRATCHPAD_RE.sub("", llm_response).strip()
 
     result_text = clean_template
     for s in slots:
@@ -211,4 +205,4 @@ def to_callout(tag: str, title: str, text: str) -> str:
     lines = [f"> [!{tag.upper()}] {title}".rstrip()]
     for line in text.strip().splitlines(): lines.append(f"> {line}" if line else ">")
     return "\n".join(lines)
-# endregion peach
+#endregion peach
