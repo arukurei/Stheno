@@ -24,7 +24,7 @@ from errors import (
 )
 
 
-# region blue CLI Slot Execution & Progress Stack
+#region blue CLI Slot Execution & Progress Stack
 class SlotState:
     def __init__(self, slot_id: int) -> None:
         self.slot_id = slot_id
@@ -90,17 +90,13 @@ class SlotExecutionManager:
 
             for s in active_slots:
                 if s.is_active:
-                    slot_tag = f"[{COLORS['mauve']}][{s.slot_id}][/{COLORS['mauve']}]"
+                    color = COLORS["mauve"]
+                    msg = f"⏳ {s.message}"
                     warn = f" [{COLORS['yellow']}][⚠ {s.transient_warning}][/{COLORS['yellow']}]" if s.transient_warning else ""
-                    text = f"[{COLORS['mauve']}]⏳ {s.message}[/{COLORS['mauve']}]{warn}"
-                elif s.status == "SUCCESS":
-                    slot_tag = f"[{COLORS['green']}][{s.slot_id}][/{COLORS['green']}]"
-                    text = f"[{COLORS['green']}]{s.message}[/{COLORS['green']}]"
-                else:  # ERROR
-                    slot_tag = f"[{COLORS['red']}][{s.slot_id}][/{COLORS['red']}]"
-                    text = f"[{COLORS['red']}]{s.message}[/{COLORS['red']}]"
-
-                table.add_row(slot_tag, text)
+                else:
+                    color = COLORS["green"] if s.status == "SUCCESS" else COLORS["red"]
+                    msg, warn = s.message, ""
+                table.add_row(f"[{color}][{s.slot_id}][/{color}]", f"[{color}]{msg}[/{color}]{warn}")
 
             return ui.draw_box(table, border_color=COLORS["peach"], title=f"[bold {COLORS['peach']}]Стек задач[/bold {COLORS['peach']}]")
 
@@ -110,10 +106,10 @@ class SlotExecutionManager:
 
 
 TASK_MANAGER = SlotExecutionManager(max_workers=3)
-# endregion blue
+#endregion blue
 
 
-# region mauve Core Generation Pipeline (CLI + Web)
+#region mauve Core Generation Pipeline (CLI + Web)
 def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str, allow_env: bool = False) -> dict:
     """
     Валидирует параметры генерации, загружает промпт-рецепт и вычисляет ключ блокировки
@@ -151,9 +147,7 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
     focus_slots = []
     focus_type = mode_settings.get("focus_type", "text")
 
-    needs_cur = bool(
-        current_path and current_path.exists() and current_path.suffix == ".md"
-        and ("current" in required_context or has_focus_context or (new_if_empty and output_type != "chat")))
+    needs_cur = bool(current_path and current_path.exists() and current_path.suffix.lower() == ".md" and ("current" in required_context or has_focus_context or (new_if_empty and output_type != "chat")))
     if needs_cur:
         _, cur_raw = vault.read_frontmatter(current_path)
         clean_template = cur_raw
@@ -165,12 +159,7 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
             raise FocusMarkersNotFoundError(current_path.name, marker)
 
     mode_settings["target_folder"] = target_folder
-    target_key, lock_type = locks.resolve_lock_target(
-        ctx=ctx,
-        mode=mode,
-        current_path=current_path,
-        mode_settings=mode_settings,
-        )
+    target_key, lock_type = locks.resolve_lock_target(ctx=ctx, mode=mode, current_path=current_path, mode_settings=mode_settings)
 
     return {
         "settings_dict": settings_dict,
@@ -187,7 +176,6 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
         "cur_raw": cur_raw,
         "clean_template": clean_template,
         "focus_slots": focus_slots,
-        "has_focus_context": has_focus_context,
         "required_context": required_context,
         "target_key": target_key,
         "lock_type": lock_type,
@@ -210,12 +198,11 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list
     history_text = (
         current_path.read_text(encoding="utf-8")
         if ("history" in required_context and current_path and current_path.exists())
-        else None
-        )
+        else None)
 
     active_blocks = []
     if "current" in required_context and plan["clean_template"]:
-        label = str(current_path.relative_to(ctx.vault_path)) if current_path else "current"
+        label = current_path.relative_to(ctx.vault_path).as_posix() if current_path else "current"
         active_blocks.append(f"### ОКРУЖЕНИЕ СЦЕНЫ ({label}):\n{plan['clean_template']}")
 
     if plan["agenda"]: active_blocks.append(f"### ПОДТЕКСТ И ЦЕЛИ (AGENDA):\n{plan['agenda']}")
@@ -226,9 +213,9 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list
         for p in vault.gather_pinned_files(ctx, {"pinned_files": plan["pinned_files"]}):
             if p.suffix.lower() in vault.IMAGE_EXTS and p not in media_paths:
                 media_paths.append(p)
-            elif p.suffix in (".md", ".txt"):
+            elif p.suffix.lower() in (".md", ".txt"):
                 _, p_body = vault.read_frontmatter(p)
-                active_blocks.append(f"### Файл: {p.relative_to(ctx.vault_path)}\n{p_body}")
+                active_blocks.append(f"### Файл: {p.relative_to(ctx.vault_path).as_posix()}\n{p_body}")
 
     return "\n\n".join(bg_blocks), "\n\n".join(active_blocks), media_paths, history_text
 
@@ -251,22 +238,16 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
 
         return chat_file.relative_to(ctx.vault_path).as_posix(), None
 
-    if output_type == "audit":
-        ctx.logs_dir.mkdir(parents=True, exist_ok=True)
-        report_file = ctx.logs_dir / f"AUDIT_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
-        report_file.write_text(f"# Отчет аудита ({datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n{ai_text}", encoding="utf-8")
-        return report_file.relative_to(ctx.vault_path).as_posix(), None
-
     target_dir = vault.determine_draft_target_dir(
         ctx=ctx,
         structure=plan["structure"],
         target_folder=target_folder,
         new_if_empty=plan["new_if_empty"],
-        current_path=current_path,
+        current_path=current_path
         )
-    if plan["has_focus_context"] and plan["focus_slots"]: final_text = prompts.unpack_slots_and_patch(plan["clean_template"], ai_text, plan["focus_slots"])
-    elif plan["new_if_empty"] and current_path:           final_text = f"{plan['cur_raw'].strip()}\n\n{ai_text.strip()}"
-    else:                                                 final_text = ai_text.strip()
+    if plan["focus_slots"]:                     final_text = prompts.unpack_slots_and_patch(plan["clean_template"], ai_text, plan["focus_slots"])
+    elif plan["new_if_empty"] and current_path: final_text = f"{plan['cur_raw'].strip()}\n\n{ai_text.strip()}"
+    else:                                       final_text = ai_text.strip()
 
     draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, plan["mode"])
     return draft_path.relative_to(ctx.vault_path).as_posix(), draft_path.stem.split("_")[-1]
@@ -327,19 +308,18 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
             vault.log_generation(ctx, log_entry)
 
     return {"output_type": output_type, "output_path": output_path_str, "draft_id": draft_id}
-# endregion mauve
+#endregion mauve
 
 
-# region green CLI Worker
+#region green CLI Worker
 def _run_slot_worker(ctx: vault.VaultContext, slot_num: int, meta: dict, body: str) -> None:
     """Фоновый CLI-воркер: запускает пайплайн для слота input_N.md и обновляет стек задач."""
     try:
         plan = prepare_generation_plan(ctx, meta, body, allow_env=True)
         res = execute_generation(ctx, plan)
 
-        if res["output_type"] == "chat":    msg = f"✔ Ответ: {res['output_path']}"
-        elif res["output_type"] == "audit": msg = f"✔ Отчет сформирован: {res['output_path']}"
-        else:                               msg = f"✔ Черновик: {res['output_path']} (/star {res['draft_id']})"
+        if res["output_type"] == "chat": msg = f"✔ Ответ: {res['output_path']}"
+        else:                            msg = f"✔ Черновик: {res['output_path']} (/star {res['draft_id']})"
 
         TASK_MANAGER.mark_finished(slot_num, "SUCCESS", msg)
     except ResourceLockedError as e:
@@ -365,4 +345,4 @@ def run_slot_task(ctx: vault.VaultContext, slot_num: int) -> bool:
     TASK_MANAGER.mark_running(slot_num, f"Генерация ({mode} | {model})")
     TASK_MANAGER.submit(_run_slot_worker, ctx, slot_num, meta, body)
     return True
-# endregion green
+#endregion green
