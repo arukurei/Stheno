@@ -176,9 +176,9 @@ def _find_canon_in_dir(folder: Path) -> Path | None:
     if not folder.is_dir(): return None
     candidates = [p for p in folder.iterdir()
                   if p.is_file() and p.suffix.lower() == ".md" and not p.name.startswith(".")]
-    for p in sorted(candidates, key=lambda p: _natural_key(p, folder), reverse=True):
+    for p in sorted(candidates, key=lambda p: natural_key(p, folder), reverse=True):
         meta, _ = read_frontmatter(p)
-        if _is_canon(meta): return p
+        if is_canon(meta): return p
     return None
 
 
@@ -189,12 +189,12 @@ def read_folder_canon(ctx: VaultContext, folder: Path, exts=(".md",), exclude_pa
     exts_lower = {e.lower() for e in exts}
 
     chunks = []
-    for p in sorted(folder.rglob("*"), key=lambda p: _natural_key(p, folder)):
-        if not _is_visible_file(ctx, p) or p.suffix.lower() not in exts_lower: continue
+    for p in sorted(folder.rglob("*"), key=lambda p: natural_key(p, folder)):
+        if not is_visible_file(ctx, p) or p.suffix.lower() not in exts_lower: continue
         if resolved_exclude and p.resolve() == resolved_exclude: continue
 
         meta, body = read_frontmatter(p)
-        if not _is_canon(meta): continue
+        if not is_canon(meta): continue
 
         rel = p.relative_to(ctx.vault_path).as_posix()
         chunks.append(f"--- Файл [{rel}] ---\n{body}\n")
@@ -230,7 +230,7 @@ def resolve_file_from_ref(ctx: VaultContext, ref_str: str) -> Path | None:
         wanted_names.add(f"{target_name}.md".lower())
 
     for p in sorted(ctx.vault_path.rglob("*")):
-        if _is_visible_file(ctx, p) and p.name.lower() in wanted_names: return p
+        if is_visible_file(ctx, p) and p.name.lower() in wanted_names: return p
 
     return None
 
@@ -267,7 +267,7 @@ def resolve_next_chat_path(ctx: VaultContext, target_folder: str = "stheno") -> 
 
 
 def get_all_drafts(ctx: VaultContext) -> list[Path]:
-    drafts = [p for p in ctx.vault_path.rglob("draft_*.md") if DRAFT_FILENAME_RE.match(p.name) and _is_visible_file(ctx, p)]
+    drafts = [p for p in ctx.vault_path.rglob("draft_*.md") if DRAFT_FILENAME_RE.match(p.name) and is_visible_file(ctx, p)]
     return sorted(drafts, key=lambda p: int(DRAFT_FILENAME_RE.match(p.name).group(1)))
 
 
@@ -321,14 +321,14 @@ def write_in_place_draft(ctx: VaultContext, target_dir: Path, text: str, mode: s
 
 def find_draft_by_id(ctx: VaultContext, draft_id: int) -> Path | None:
     for p in ctx.vault_path.rglob(f"draft_{draft_id}.md"):
-        if _is_visible_file(ctx, p): return p
+        if is_visible_file(ctx, p): return p
     return None
 
 
 def _disable_canon(path: Path) -> None:
     """Снимает флаг canon: true с файла, если он активен и frontmatter валиден."""
     meta, body = read_frontmatter(path)
-    if "_yaml_error" not in meta and _is_canon(meta):
+    if "_yaml_error" not in meta and is_canon(meta):
         meta["canon"] = False
         write_with_frontmatter(path, meta, body)
 
@@ -343,7 +343,7 @@ def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> 
     meta, body = read_frontmatter(target_path)
     if "_yaml_error" in meta: raise InvalidFrontmatterError(target_path.name, str(meta["_yaml_error"]))
 
-    next_canon = (not _is_canon(meta)) if toggle else True
+    next_canon = (not is_canon(meta)) if toggle else True
     if not next_canon:
         meta["canon"] = False
         write_with_frontmatter(target_path, meta, body)
