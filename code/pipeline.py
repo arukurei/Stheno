@@ -142,7 +142,7 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
 
     required_context = prompt_meta.get("context", [])
     has_focus_context = "focus" in required_context
-    current_path = vault.resolve_current_path(ctx, meta)
+    current_path = vault.resolve_file_from_ref(ctx, meta.get("current"))
 
     if (not new_if_empty or has_focus_context) and (not current_path or not current_path.exists()): raise CurrentRequiredError(mode)
 
@@ -204,8 +204,8 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list
     exclude_cur = current_path if ("current" in required_context or "history" in required_context) else None
 
     bg_blocks = []
-    if "chapters" in required_context: bg_blocks.append(f"### КАНОНИЧЕСКИЕ ГЛАВЫ:\n{vault.read_canon_folder_as_text(ctx, ctx.chapters_dir, exclude_path=exclude_cur)}")
-    if "lore" in required_context:     bg_blocks.append(f"### КАНОНИЧЕСКИЙ ЛОР:\n{vault.read_canon_folder_as_text(ctx, ctx.lore_dir, exclude_path=exclude_cur)}")
+    if "chapters" in required_context: bg_blocks.append(f"### КАНОНИЧЕСКИЕ ГЛАВЫ:\n{vault.read_folder_canon(ctx, ctx.chapters_dir, exclude_path=exclude_cur)}")
+    if "lore" in required_context:     bg_blocks.append(f"### КАНОНИЧЕСКИЙ ЛОР:\n{vault.read_folder_canon(ctx, ctx.lore_dir, exclude_path=exclude_cur)}")
 
     history_text = (
         current_path.read_text(encoding="utf-8")

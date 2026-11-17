@@ -134,8 +134,9 @@ class ItemNotFoundError(ResourceStateError):
 
 class StorageLimitExceededError(ResourceStateError):
     def __init__(self, current_size_bytes: int, limit_bytes: int) -> None:
+        limit_mb = round(limit_bytes / (1024 * 1024))
         super().__init__(
-            message="Превышен лимит дискового пространства аккаунта (10 МБ).",
+            message=f"Превышен лимит дискового пространства аккаунта ({limit_mb} МБ).",
             status_code=413,
             details={"current_size_bytes": current_size_bytes, "limit_bytes": limit_bytes},
             code=1008)

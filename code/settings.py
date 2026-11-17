@@ -7,6 +7,7 @@ DEFAULT_VAULT_PATH = r"/home/alkrei/Документы/Обсидиан/Stheno"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = PROJECT_ROOT / ".env"
 WEB_VAULTS_DIR = PROJECT_ROOT / "web_vaults"
+WEB_STORAGE_LIMIT_MB = 10
 
 ALWAYS_ALLOWED = {"/setup", "/key", "/help", "/?", "/exit"}
 

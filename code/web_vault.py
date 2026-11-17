@@ -40,18 +40,14 @@ def resolve_safe_vault_subpath(ctx: vault.VaultContext, rel_path: str) -> Path:
 def get_vault_size_bytes(ctx: vault.VaultContext) -> int:
     """Подсчитывает вес файлов пользователя в байтах (не учитывая системные логи logs/ и скрытые файлы)."""
     if not ctx.vault_path.exists(): return 0
-    total = 0
-    for p in ctx.vault_path.rglob("*"):
-        if not p.is_file() or p.name.startswith("."): continue
-        if ctx.logs_dir in p.parents: continue
-        total += p.stat().st_size
-    return total
+    return sum(p.stat().st_size for p in ctx.vault_path.rglob("*") if vault.is_visible_file(ctx, p))
 
 
 def ensure_storage_quota(ctx: vault.VaultContext, extra_bytes: int = 0) -> None:
     """Проверяет квоту хранилища и выбрасывает StorageLimitExceededError при превышении."""
+    limit_bytes = settings.WEB_STORAGE_LIMIT_MB * 1024 * 1024
     current_bytes = get_vault_size_bytes(ctx)
-    if current_bytes + max(0, extra_bytes) > STORAGE_LIMIT_BYTES: raise StorageLimitExceededError(current_bytes, STORAGE_LIMIT_BYTES)
+    if current_bytes + max(0, extra_bytes) > limit_bytes: raise StorageLimitExceededError(current_bytes, limit_bytes)
 
 
 def parse_chat_messages(md_text: str) -> list[dict]:
@@ -65,11 +61,7 @@ def parse_chat_messages(md_text: str) -> list[dict]:
         lines = full_block.splitlines()[1:]  # Отбрасываем заголовок > [!TAG]
         cleaned_lines = [line[2:] if line.startswith("> ") else ("" if line == ">" else line.lstrip(">")) for line in lines]
         text = "\n".join(cleaned_lines).strip()
-        messages.append({
-            "id": idx,
-            "role": "user" if tag == "YOU" else "stheno",
-            "text": text
-            })
+        messages.append({"id": idx,"role": "user" if tag == "YOU" else "stheno","text": text})
     return messages
 
 
@@ -77,14 +69,8 @@ def _scan_dir_nodes(ctx: vault.VaultContext, folder: Path) -> list[dict]:
     """Рекурсивно строит список узлов папок и .md файлов для дерева фронтенда."""
     if not folder.exists(): return []
 
-    def _sort_key(p: Path):
-        is_file = p.is_file()
-        # Числовые папки глав сортируем численно, остальные по алфавиту
-        num_val = int(p.stem) if p.is_dir() and p.stem.isdigit() else 10**9
-        return (is_file, num_val, p.name.lower())
-
     nodes = []
-    for entry in sorted(folder.iterdir(), key=_sort_key):
+    for entry in sorted(folder.iterdir(), key=lambda p: (p.is_file(), vault.natural_key(p, folder))):
         if entry.name.startswith("."): continue
 
         rel_id = entry.relative_to(ctx.vault_path).as_posix()
@@ -102,7 +88,7 @@ def _scan_dir_nodes(ctx: vault.VaultContext, folder: Path) -> list[dict]:
                 "id": rel_id,
                 "type": "file",
                 "name": entry.stem,
-                "isCanon": bool(meta.get("canon") is True),
+                "isCanon": vault.is_canon(meta),
                 "content": body
                 })
     return nodes
@@ -126,9 +112,11 @@ def build_vault_tree(ctx: vault.VaultContext) -> dict[str, list[dict]]:
 
         if structure == "chat":
             chats = []
-            chat_files = sorted(base_dir.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
-            for p in chat_files:
-                if p.name.startswith("."): continue
+            chat_files = [
+                p for p in base_dir.iterdir()
+                if p.is_file() and p.suffix.lower() == ".md" and not p.name.startswith(".")
+                ]
+            for p in sorted(chat_files, key=lambda p: p.stat().st_mtime, reverse=True):
                 _, body = vault.read_frontmatter(p)
                 chats.append({
                     "id": p.relative_to(ctx.vault_path).as_posix(),
@@ -171,7 +159,7 @@ def create_manual_file(ctx: vault.VaultContext, parent_id: str, target_folder: s
 
     is_root = (not parent_id) or (parent_id == f"{target_folder}-root")
     if structure == "sequence" and is_root:
-        nums = [int(d.name) for d in base_dir.iterdir() if d.is_dir() and d.name.isdigit()]
+        nums = [int(d.name) for d in base_dir.iterdir() if d.is_dir() and d.name.isascii() and d.name.isdigit()]
         next_num = max(nums, default=0) + 1
         target_dir = base_dir / str(next_num)
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -202,6 +190,7 @@ def move_vault_item(ctx: vault.VaultContext, source_rel: str, target_parent_rel:
         dest_dir = section_root
     else:
         dest_candidate = resolve_safe_vault_subpath(ctx, clean_target)
+        if not dest_candidate.exists(): raise ItemNotFoundError(clean_target)
         dest_dir = dest_candidate if dest_candidate.is_dir() else dest_candidate.parent
 
     if dest_dir != section_root and section_root not in dest_dir.parents: raise ValidationError("Перемещение между разными разделами запрещено.", code=1011)

@@ -105,8 +105,7 @@ class GenerateRequest(BaseModel):
 
 def _build_quota_payload(ctx: vault.VaultContext) -> dict:
     used_bytes = web_vault.get_vault_size_bytes(ctx)
-    return {"usedMB": round(used_bytes / (1024 * 1024), 2),
-            "totalMB": web_vault.STORAGE_LIMIT_MB}
+    return {"usedMB": round(used_bytes / (1024 * 1024), 2), "totalMB": settings.WEB_STORAGE_LIMIT_MB}
 
 
 TOAST_BASE_SEC = 3.5

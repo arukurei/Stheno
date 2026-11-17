@@ -4,20 +4,20 @@ from pathlib import Path
 from datetime import datetime
 import yaml
 
-import settings
 import prompts
 from errors import PathTraversalSecurityError, InvalidFrontmatterError
 
 
-#region Regex & Constants
-WIKILINK_RE = re.compile(r"\[\[(.*?)(?:\|.*?)?\]\]")
-DRAFT_FILENAME_RE = re.compile(r"^draft_(\d+)\.md$")
+#region green Regex & Constants
+WIKILINK_RE =             re.compile(r"\[\[(.*?)(?:\|.*?)?\]\]")
+DRAFT_FILENAME_RE =       re.compile(r"^draft_(\d+)\.md$")
 FORBIDDEN_NAME_CHARS_RE = re.compile(r'[\\/*?:"<>|#^\[\]]')
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
+KNOWN_REF_EXTS = IMAGE_EXTS | {".md", ".txt"}
 
 def sanitize_item_name(raw_name: str, max_len: int = 100) -> str: return FORBIDDEN_NAME_CHARS_RE.sub("", str(raw_name or "")).strip(" .")[:max_len].strip(" .")
-#endregion
+#endregion green
 
 
 class VaultContext:
@@ -27,7 +27,6 @@ class VaultContext:
         self.input_files: dict[int, Path] = {1: self.vault_path / "input_1.md",
                                              2: self.vault_path / "input_2.md",
                                              3: self.vault_path / "input_3.md"}
-        self.active_model: str = "" # Локальный кэш модели для этого контекста
 
         self.stheno_dir = self.vault_path / "stheno"
         self.config_file = self.vault_path / "config.md"
@@ -74,6 +73,23 @@ def run_setup(ctx: VaultContext) -> list[str]:
     return created
 
 
+def get_default_input_schema() -> dict:
+    """Собирает input_N.md напрямую из input_schema и params в prompts.yaml."""
+    reg = prompts.read_prompts_registry()
+    yaml_schema = reg.get("input_schema")
+    schema = dict(yaml_schema) if isinstance(yaml_schema, dict) else {}
+
+    for param_key, cfg in prompts.get_params_config().items():
+        if param_key not in schema and isinstance(cfg, dict): schema[param_key] = cfg.get("default", "")
+
+    for key, val in list(schema.items()):
+        if val == "auto":
+            opts = prompts.get_available_options(key)
+            if opts: schema[key] = opts[0]
+
+    return schema
+
+
 def sync_vault_config(ctx: VaultContext) -> None:
     cached_models = prompts.get_base_models()
     if ctx.config_file.exists():
@@ -84,9 +100,7 @@ def sync_vault_config(ctx: VaultContext) -> None:
     for param_key in prompts.get_params_config():
         meta[param_key] = prompts.get_available_options(param_key)
     meta["model"] = cached_models
-
-    body = "# Справочник настроек\nОбновляется скриптом автоматически при запуске."
-    write_with_frontmatter(ctx.config_file, meta, body)
+    write_with_frontmatter(ctx.config_file, meta, "")
 #endregion blue
 
 
@@ -136,52 +150,53 @@ def update_config_models(ctx: VaultContext, model_names: list[str]) -> None:
 # endregion peach
 
 
-# region green Migration & Schema
-def get_default_input_schema() -> dict:
-    """Собирает эталонную схему input_N.md напрямую из input_schema и params в prompts.yaml."""
-    reg = prompts.read_prompts_registry()
-    yaml_schema = reg.get("input_schema")
-    schema = dict(yaml_schema) if isinstance(yaml_schema, dict) else {}
-
-    for param_key, cfg in prompts.get_params_config().items():
-        if param_key not in schema and isinstance(cfg, dict):
-            schema[param_key] = cfg.get("default", "")
-
-    for key, val in list(schema.items()):
-        if val == "auto":
-            opts = prompts.get_available_options(key)
-            if opts: schema[key] = opts[0]
-
-    return schema
-# endregion green
+# region blue Reading
+def is_canon(meta: dict) -> bool:
+    val = meta.get("canon")
+    return val is True or (isinstance(val, str) and val.strip().lower() == "true")
 
 
-# region blue Canon Reading & Traversal Security
+def natural_key(path: Path, base: Path):
+    rel_str = path.relative_to(base).as_posix()
+    return [(0, int(part)) if part.isdigit() else (1, part.lower()) for part in re.split(r"(\d+)", rel_str)]
+
+
+def is_visible_file(ctx: VaultContext, path: Path) -> bool:
+    if not path.is_file() or not ctx.is_inside_vault(path): return False
+    rel_parts = path.relative_to(ctx.vault_path).parts
+    return bool(rel_parts) and rel_parts[0] != "logs" and not any(part.startswith(".") for part in rel_parts)
+
+
 def _find_canon_in_dir(folder: Path) -> Path | None:
-    """Возвращает канонический .md файл в указанной папке (если их несколько — последний по имени)."""
+    """
+    Возвращает канонический .md файл в указанной папке (если их несколько — последний по имени).
+    current: 2 — она ищет канонический файл внутри chapters/2/.
+    Когда new создаёт новую главу — она проверяет, есть ли уже канон в chapters/1/, chapters/2/ и т.д., чтобы понять следующий номер.
+    """
     if not folder.is_dir(): return None
-    canon_files = []
-    for p in sorted(folder.glob("*.md")):
-        if p.name.startswith("draft_"): continue
+    candidates = [p for p in folder.iterdir()
+                  if p.is_file() and p.suffix.lower() == ".md" and not p.name.startswith(".")]
+    for p in sorted(candidates, key=lambda p: _natural_key(p, folder), reverse=True):
         meta, _ = read_frontmatter(p)
-        if meta.get("canon") is True: canon_files.append(p)
-    return canon_files[-1] if canon_files else None
+        if _is_canon(meta): return p
+    return None
 
 
-def read_canon_folder_as_text(ctx: VaultContext, folder: Path, exts=(".md",), only_canon: bool = True, exclude_path: Path | None = None) -> str:
-    """Считывает файлы из папки (по умолчанию только с canon: true и без draft_*)."""
+def read_folder_canon(ctx: VaultContext, folder: Path, exts=(".md",), exclude_path: Path | None = None) -> str:
+    """Считывает канонические файлы (canon: true) из папки и всех её подпапок."""
     if not folder.exists(): return ""
     resolved_exclude = exclude_path.resolve() if exclude_path else None
+    exts_lower = {e.lower() for e in exts}
+
     chunks = []
-    for p in sorted(folder.rglob("*")):
-        if not p.is_file() or p.suffix not in exts or p.name == ".gitkeep": continue
+    for p in sorted(folder.rglob("*"), key=lambda p: _natural_key(p, folder)):
+        if not _is_visible_file(ctx, p) or p.suffix.lower() not in exts_lower: continue
         if resolved_exclude and p.resolve() == resolved_exclude: continue
-        if only_canon and p.name.startswith("draft_"): continue
 
         meta, body = read_frontmatter(p)
-        if only_canon and meta.get("canon") is not True: continue
+        if not _is_canon(meta): continue
 
-        rel = p.relative_to(ctx.vault_path)
+        rel = p.relative_to(ctx.vault_path).as_posix()
         chunks.append(f"--- Файл [{rel}] ---\n{body}\n")
     return "\n".join(chunks)
 
@@ -195,47 +210,45 @@ def resolve_file_from_ref(ctx: VaultContext, ref_str: str) -> Path | None:
 
     # 2. Вики-ссылка [[...]] или путь
     m = WIKILINK_RE.search(raw)
-    clean = m.group(1).strip() if m else raw.strip("\"' ")
-    if not clean: return None
+    clean = (m.group(1).strip() if m else raw.strip("\"' ")).lstrip("/\\")
+    if not clean or clean in (".", ".."): return None
 
-    candidate = ctx.vault_path / clean.lstrip("/\\")
+    candidate = ctx.vault_path / clean
     if not ctx.is_inside_vault(candidate): raise PathTraversalSecurityError(clean)
 
     if candidate.is_file(): return candidate
-    if candidate.with_suffix(".md").is_file(): return candidate.with_suffix(".md")
+
+    if candidate.suffix.lower() not in KNOWN_REF_EXTS:
+        md_candidate = Path(f"{candidate}.md")
+        if ctx.is_inside_vault(md_candidate) and md_candidate.is_file(): return md_candidate
 
     target_name = Path(clean).name
-    if not target_name.endswith(".md"): target_name += ".md"
+    if not target_name or target_name in (".", ".."): return None
 
-    for p in ctx.vault_path.rglob(target_name):
-        if p.is_file() and ctx.is_inside_vault(p): return p
+    wanted_names = {target_name.lower()}
+    if Path(target_name).suffix.lower() not in KNOWN_REF_EXTS:
+        wanted_names.add(f"{target_name}.md".lower())
+
+    for p in sorted(ctx.vault_path.rglob("*")):
+        if _is_visible_file(ctx, p) and p.name.lower() in wanted_names: return p
 
     return None
 
 
-def resolve_current_path(ctx: VaultContext, meta: dict) -> Path | None: return resolve_file_from_ref(ctx, meta.get("current"))
-
-
 def gather_pinned_files(ctx: VaultContext, meta: dict) -> list[Path]:
-    pinned = meta.get("pinned_files") or []
+    raw_pinned = meta.get("pinned_files") or []
+    if isinstance(raw_pinned, str): raw_pinned = [raw_pinned]
+    elif not isinstance(raw_pinned, list): return []
+
     paths = []
-    for rel in pinned:
+    for rel in raw_pinned:
         p = resolve_file_from_ref(ctx, rel)
-        if p and p.exists(): paths.append(p)
+        if p and p not in paths: paths.append(p)
     return paths
 # endregion blue
 
 
 # region mauve Draft Management & Routing
-def _get_next_sequence_id(paths: list[Path], pattern: re.Pattern) -> int:
-    """Универсальный вычислитель следующего ID (max + 1) по регулярному выражению."""
-    nums = []
-    for p in paths:
-        m = pattern.match(p.name)
-        if m: nums.append(int(m.group(1)))
-    return max(nums) + 1 if nums else 1
-
-
 def _next_dated_path(target_dir: Path) -> Path:
     """Формирует имя файла по дате DD.MM.YYYY.md (при повторах — DD.MM.YYYY (1).md, (2)...)."""
     base_date = datetime.now().strftime("%d.%m.%Y")
@@ -248,25 +261,21 @@ def _next_dated_path(target_dir: Path) -> Path:
 
 
 def resolve_next_chat_path(ctx: VaultContext, target_folder: str = "stheno") -> Path:
-    """Вычисляет путь к новому файлу диалога по дате в целевой чат-папке."""
     chat_dir = (ctx.vault_path / target_folder) if target_folder else ctx.stheno_dir
     chat_dir.mkdir(parents=True, exist_ok=True)
     return _next_dated_path(chat_dir)
 
 
 def get_all_drafts(ctx: VaultContext) -> list[Path]:
-    drafts = [p for p in ctx.vault_path.rglob("draft_*.md") if DRAFT_FILENAME_RE.match(p.name) and ctx.is_inside_vault(p)]
+    drafts = [p for p in ctx.vault_path.rglob("draft_*.md") if DRAFT_FILENAME_RE.match(p.name) and _is_visible_file(ctx, p)]
     return sorted(drafts, key=lambda p: int(DRAFT_FILENAME_RE.match(p.name).group(1)))
-
-
-def get_next_global_draft_num(ctx: VaultContext) -> int: return _get_next_sequence_id(get_all_drafts(ctx), DRAFT_FILENAME_RE)
 
 
 def resolve_next_sequence_dir(base_dir: Path) -> Path:
     """Вычисляет следующую нумерованную папку в структуре sequence (1, 2, 3...)."""
     base_dir.mkdir(parents=True, exist_ok=True)
-    valid_dirs = [d for d in base_dir.iterdir() if d.is_dir() and _find_canon_in_dir(d) is not None]
-    next_num = _get_next_sequence_id(valid_dirs, re.compile(r"^(\d+)$"))
+    valid_dirs = [d for d in base_dir.iterdir() if d.is_dir() and d.name.isascii() and d.name.isdigit() and _find_canon_in_dir(d) is not None]
+    next_num = max((int(d.name) for d in valid_dirs), default=0) + 1
     target = base_dir / str(next_num)
     target.mkdir(parents=True, exist_ok=True)
     return target
@@ -277,21 +286,15 @@ def determine_draft_target_dir(ctx: VaultContext, structure: str, target_folder:
     if current_path and current_path.exists(): return current_path.parent
 
     base_dir = (ctx.vault_path / target_folder) if target_folder else (ctx.vault_path / "misc")
+    if structure == "sequence" and new_if_empty: return resolve_next_sequence_dir(base_dir)
 
-    if structure == "sequence":
-        return resolve_next_sequence_dir(base_dir) if new_if_empty else base_dir
-    elif structure in ("wiki", "chat"):
-        base_dir.mkdir(parents=True, exist_ok=True)
-        return base_dir
-
+    base_dir.mkdir(parents=True, exist_ok=True)
     return base_dir
 
 
 def get_structure_for_path(ctx: VaultContext, target_path: Path) -> str:
-    try:
-        rel_parts = target_path.resolve().relative_to(ctx.vault_path).parts
-    except (ValueError, RuntimeError):
-        return "sequence"
+    try: rel_parts = target_path.resolve().relative_to(ctx.vault_path).parts
+    except (ValueError, RuntimeError): return "sequence"
 
     if not rel_parts: return "sequence"
     root_folder = rel_parts[0]
@@ -299,7 +302,7 @@ def get_structure_for_path(ctx: VaultContext, target_path: Path) -> str:
     registry = prompts.read_prompts_registry()
     for mode_key, mode_cfg in registry.get("modes", {}).items():
         if not isinstance(mode_cfg, dict) or mode_cfg.get("parent"): continue
-        tf = mode_cfg.get("target_folder") or mode_cfg.get("settings", {}).get("target_folder")
+        tf = mode_cfg.get("target_folder") or (mode_cfg.get("settings") or {}).get("target_folder")
         if tf == root_folder: return mode_cfg.get("structure") or ("chat" if mode_key == "stheno" else "sequence")
 
     return "wiki" if root_folder == "lore" else "sequence"
@@ -308,30 +311,24 @@ def get_structure_for_path(ctx: VaultContext, target_path: Path) -> str:
 def write_in_place_draft(ctx: VaultContext, target_dir: Path, text: str, mode: str) -> Path:
     """Записывает черновик с canon: false для последующей проверки и /star."""
     target_dir.mkdir(parents=True, exist_ok=True)
-    draft_num = get_next_global_draft_num(ctx)
+    draft_num = max((int(DRAFT_FILENAME_RE.match(p.name).group(1)) for p in get_all_drafts(ctx)), default=0) + 1
     draft_path = target_dir / f"draft_{draft_num}.md"
 
-    meta = {
-        "draft_id": draft_num,
-        "mode": mode,
-        "canon": False,
-        "generated_at": datetime.now().isoformat(timespec="seconds")
-        }
+    meta = {"draft_id": draft_num,"mode": mode,"canon": False,"generated_at": datetime.now().isoformat(timespec="seconds")}
     write_with_frontmatter(draft_path, meta, text.strip())
     return draft_path
 
 
 def find_draft_by_id(ctx: VaultContext, draft_id: int) -> Path | None:
-    target_name = f"draft_{draft_id}.md"
-    for p in ctx.vault_path.rglob(target_name):
-        if p.is_file() and ctx.is_inside_vault(p): return p
+    for p in ctx.vault_path.rglob(f"draft_{draft_id}.md"):
+        if _is_visible_file(ctx, p): return p
     return None
 
 
 def _disable_canon(path: Path) -> None:
     """Снимает флаг canon: true с файла, если он активен и frontmatter валиден."""
     meta, body = read_frontmatter(path)
-    if "_yaml_error" not in meta and meta.get("canon") is True:
+    if "_yaml_error" not in meta and _is_canon(meta):
         meta["canon"] = False
         write_with_frontmatter(path, meta, body)
 
@@ -346,7 +343,7 @@ def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> 
     meta, body = read_frontmatter(target_path)
     if "_yaml_error" in meta: raise InvalidFrontmatterError(target_path.name, str(meta["_yaml_error"]))
 
-    next_canon = (meta.get("canon") is not True) if toggle else True
+    next_canon = (not _is_canon(meta)) if toggle else True
     if not next_canon:
         meta["canon"] = False
         write_with_frontmatter(target_path, meta, body)
@@ -354,10 +351,11 @@ def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> 
 
     parent = target_path.parent
     structure = get_structure_for_path(ctx, target_path)
+    md_files = [p for p in parent.iterdir() if p.is_file() and p.suffix.lower() == ".md"]
 
     # В главах (sequence) гасим канон на всех остальных файлах этой папки
     if structure == "sequence":
-        for old_file in parent.glob("*.md"):
+        for old_file in md_files:
             if old_file != target_path: _disable_canon(old_file)
 
     # Переименовываем только нетронутые системные файлы draft_N.md
@@ -371,7 +369,10 @@ def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> 
         final_meta = {"canon": True, "updated_at": datetime.now().isoformat(timespec="seconds")}
     else:
         # Структура SEQUENCE: вычисляем следующую версию строго по файлам v<число>.md
-        version_nums = [int(p.stem[1:]) for p in parent.glob("v*.md") if p.stem[1:].isdigit()]
+        version_nums = [
+            int(p.stem[1:]) for p in md_files
+            if p.stem.startswith("v") and p.stem[1:].isascii() and p.stem[1:].isdigit()
+            ]
         next_v = max(version_nums) + 1 if version_nums else 1
         final_file = parent / f"v{next_v}.md"
         final_meta = {"canon": True, "created_at": datetime.now().isoformat(timespec="seconds"), "version": next_v}
@@ -381,15 +382,11 @@ def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> 
     return final_file
 
 
-def save_draft_to_canon(ctx: VaultContext, draft_path: Path) -> Path: return canonize_file(ctx, draft_path, toggle=False)
-
-
 def log_generation(ctx: VaultContext, log_data: dict) -> None:
     try:
         ctx.logs_dir.mkdir(parents=True, exist_ok=True)
         log_file = ctx.logs_dir / "generation_log.jsonl"
         with open(log_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(log_data, ensure_ascii=False) + "\n")
-    except Exception:
-        pass
+    except Exception: pass
 # endregion mauve

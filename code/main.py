@@ -55,7 +55,7 @@ def cmd_star(ctx: vault.VaultContext, args: list[str]):
     draft_path = vault.find_draft_by_id(ctx, draft_id)
     if not draft_path or not draft_path.exists(): set_message(f"Черновик draft_{draft_id}.md не найден", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]"); return
 
-    try: saved_file = vault.save_draft_to_canon(ctx, draft_path)
+    try: saved_file = vault.canonize_file(ctx, draft_path, toggle=False)
     except Exception as e: set_message(f"Ошибка сохранения:\n[muted]└─ {escape(str(e))}[/muted]", border_color=COLORS["red"], title="[bold red]✖ Ошибка[/bold red]"); return
     rel_saved = saved_file.relative_to(ctx.vault_path)
 
