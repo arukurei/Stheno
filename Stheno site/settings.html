@@ -8,8 +8,9 @@
   <link rel="stylesheet" href="css/stheno-core.css">
 
   <script src="js/stheno-i18n.js" defer></script>
+  <script src="js/stheno-toast.js" defer></script>
+  <script src="js/stheno-auth.js" defer></script>
   <script src="js/stheno-nav.js" defer></script>
-  <script src="js/stheno-tree-data.js" defer></script>
   <script src="js/stheno-footer.js" defer></script>
   <script src="js/stheno-shimmer.js" defer></script>
 </head>
@@ -21,8 +22,13 @@
 
       <form class="auth-form" action="/api/settings" method="POST">
         <a href="#change-password" class="stheno-btn stheno-btn-secondary" data-i18n="settings.change_password">change password</a>
+        <input type="password" name="password" class="stheno-input" placeholder="password" autocomplete="new-password" data-i18n-placeholder="register.password_ph" hidden>
+
         <a href="#change-email" class="stheno-btn stheno-btn-secondary" data-i18n="settings.change_email">change email</a>
+        <input type="email" name="email" class="stheno-input" placeholder="email" autocomplete="email" data-i18n-placeholder="register.email_ph" hidden>
+
         <a href="#change-username" class="stheno-btn stheno-btn-secondary" data-i18n="settings.change_username">change username</a>
+        <input type="text" name="username" class="stheno-input" placeholder="username" autocomplete="username" data-i18n-placeholder="register.username_ph" hidden>
 
         <a href="delete-account.html" class="stheno-btn stheno-btn-primary" data-i18n="settings.delete_account">Delete Account</a>
 

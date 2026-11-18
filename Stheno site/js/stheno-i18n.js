@@ -141,6 +141,7 @@
         'toast.deleted': 'Item deleted.',
         'toast.canonized': 'Canon status updated.',
         'toast.created': 'Created successfully.',
+        'toast.settings_saved': 'Settings saved.',
 
         // ---------------------------------------------------------------------
         // 7. ERROR IDS (1001-1009 — пользовательские; 1010+ выводятся номером)
@@ -159,7 +160,13 @@
         'err.1016': 'Generation was blocked by the model safety filter.',
         'err.1017': 'Selected model is unavailable. Please choose another model.',
         'err.1018': 'Generation failed. Check server logs for details.',
-        'err.1019': 'Generation model is not selected.'
+        'err.1019': 'Generation model is not selected.',
+        'err.1020': 'Username must be at least 2 characters.',
+        'err.1021': 'Invalid email address.',
+        'err.1022': 'Password must be at least 4 characters.',
+        'err.1023': 'Please enter login/email and password.',
+        'err.1024': 'Invalid login or password.',
+        'err.1025': 'Type "delete" to confirm.'
       }
     },
 
@@ -301,6 +308,7 @@
         'toast.deleted': 'Елемент видалено.',
         'toast.canonized': 'Статус канону змінено.',
         'toast.created': 'Успішно створено.',
+        'toast.settings_saved': 'Налаштування збережено.',
 
         // ---------------------------------------------------------------------
         // 7. ERROR IDS (1001-1009 — користувацькі; 1010+ виводяться номером)
@@ -319,7 +327,13 @@
         'err.1016': 'Генерацію заблоковано фільтром безпеки моделі.',
         'err.1017': 'Обрана модель недоступна. Оберіть іншу модель праворуч.',
         'err.1018': 'Помилка генерації. Деталі у логах сервера.',
-        'err.1019': 'Не обрано модель для генерації.'
+        'err.1019': 'Не обрано модель для генерації.',
+        'err.1020': 'Ім’я користувача має містити щонайменше 2 символи.',
+        'err.1021': 'Некоректний email.',
+        'err.1022': 'Пароль має містити щонайменше 4 символи.',
+        'err.1023': 'Введіть логін/email та пароль.',
+        'err.1024': 'Невірний логін або пароль.',
+        'err.1025': 'Введіть "delete" для підтвердження.'
       }
     }
   };
