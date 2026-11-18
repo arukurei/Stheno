@@ -11,20 +11,62 @@ STORAGE_LIMIT_MB = 10
 STORAGE_LIMIT_BYTES = STORAGE_LIMIT_MB * 1024 * 1024
 
 
-def resolve_web_vault(vault_name: str) -> vault.VaultContext:
-    """
-    Возвращает VaultContext для тестовой веб-песочницы web_vaults/.
-    Защищает от path traversal и автоматически инициализирует структуру волта.
-    """
-    raw = str(vault_name or "Vault_1").strip().strip("\"'")
-    safe_name = re.sub(r'[\\/*?:"<>|]', "_", raw).strip(". ") or "Vault_1"
-    target_path = (settings.WEB_VAULTS_DIR / safe_name).resolve()
+def sanitize_vault_name(raw_name: str, fallback: str = "Vault_1") -> str:
+    raw = str(raw_name or fallback).strip().strip("\"'")
+    return re.sub(r'[\\/*?:"<>|]', "_", raw).strip(". ") or fallback
 
-    if settings.WEB_VAULTS_DIR.resolve() not in target_path.parents: raise PathTraversalSecurityError(raw)
+
+def get_user_vaults_root(user_id: int | None = None) -> Path:
+    base = settings.WEB_VAULTS_DIR.resolve()
+    if user_id is None: return base
+    user_dir = (base / f"u_{int(user_id)}").resolve()
+    user_dir.mkdir(parents=True, exist_ok=True)
+    return user_dir
+
+
+def resolve_web_vault(vault_name: str, user_id: int | None = None, create: bool = True) -> vault.VaultContext:
+    """
+    Возвращает VaultContext внутри папки пользователя web_vaults/u_<user_id>/.
+    Защищает от path traversal и при create=True автоматически инициализирует волт.
+    """
+    base_dir = get_user_vaults_root(user_id)
+    safe_name = sanitize_vault_name(vault_name)
+    target_path = (base_dir / safe_name).resolve()
+
+    if base_dir not in target_path.parents: raise PathTraversalSecurityError(vault_name)
 
     ctx = vault.VaultContext(target_path)
-    if not vault.is_vault_ready(ctx): vault.run_setup(ctx)
+    if create and not vault.is_vault_ready(ctx): vault.run_setup(ctx)
     return ctx
+
+
+def get_user_used_bytes(user_id: int) -> int:
+    """Суммирует вес файлов по всем волтам пользователя."""
+    user_root = get_user_vaults_root(user_id)
+    total = 0
+    for entry in user_root.iterdir():
+        if entry.is_dir() and not entry.name.startswith("."): total += get_vault_size_bytes(vault.VaultContext(entry))
+    return total
+
+
+def list_user_vaults(user_id: int) -> list[dict]:
+    """Возвращает список волтов пользователя с количеством файлов, размером и датой."""
+    user_root = get_user_vaults_root(user_id)
+    vaults_info = []
+    for entry in sorted(user_root.iterdir(), key=lambda p: p.name.lower()):
+        if not entry.is_dir() or entry.name.startswith("."): continue
+        vctx = vault.VaultContext(entry)
+        files = [p for p in entry.rglob("*") if vault.is_visible_file(vctx, p)]
+        size_bytes = sum(p.stat().st_size for p in files)
+        last_mtime = max((p.stat().st_mtime for p in files), default=entry.stat().st_mtime)
+        vaults_info.append({
+            "name": entry.name,
+            "files": len(files),
+            "sizeBytes": size_bytes,
+            "sizeMB": round(size_bytes / (1024 * 1024), 2),
+            "modified": int(last_mtime),
+            })
+    return vaults_info
 
 
 def resolve_safe_vault_subpath(ctx: vault.VaultContext, rel_path: str) -> Path:
@@ -44,9 +86,11 @@ def get_vault_size_bytes(ctx: vault.VaultContext) -> int:
 
 
 def ensure_storage_quota(ctx: vault.VaultContext, extra_bytes: int = 0) -> None:
-    """Проверяет квоту хранилища и выбрасывает StorageLimitExceededError при превышении."""
+    """Проверяет квоту аккаунта (по всем волтам пользователя, если волт внутри u_<id>)."""
     limit_bytes = settings.WEB_STORAGE_LIMIT_MB * 1024 * 1024
-    current_bytes = get_vault_size_bytes(ctx)
+    parent = ctx.vault_path.parent
+    if parent.name.startswith("u_") and parent.name[2:].isdigit(): current_bytes = get_user_used_bytes(int(parent.name[2:]))
+    else: current_bytes = get_vault_size_bytes(ctx)
     if current_bytes + max(0, extra_bytes) > limit_bytes: raise StorageLimitExceededError(current_bytes, limit_bytes)
 
 
