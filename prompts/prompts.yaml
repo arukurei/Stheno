@@ -146,6 +146,7 @@ modes:
     settings:
       new_if_empty: true
       lock_type: "file"
+      scroll_to_bottom: false
     ui:
       label: "lore"
       accent_color: "var(--heading-5)"

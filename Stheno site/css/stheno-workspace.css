@@ -784,18 +784,28 @@ body.is-tree-dragging {
   stroke-linejoin: round;
 }
 
+.chat-bubble.is-editing {
+  width: 82%;
+}
+
 .bubble-edit-area {
   width: 100%;
-  min-height: 70px;
+  min-height: 44px;
   background-color: var(--input-bg);
   border: 1.5px solid var(--surface-border);
-  border-radius: 8px;
+  border-radius: 10px;
   color: var(--text-primary);
   font-family: inherit;
   font-size: 0.95rem;
-  padding: 0.5rem;
-  resize: vertical;
+  line-height: 1.5;
+  padding: 0.65rem 0.75rem;
+  outline: none;
+  resize: none;
+  overflow: hidden;
   box-sizing: border-box;
+}
+.bubble-edit-area:focus {
+  border-color: var(--heading-1);
 }
 .bubble-edit-actions {
   display: flex;

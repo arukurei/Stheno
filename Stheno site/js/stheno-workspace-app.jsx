@@ -104,6 +104,16 @@
     return [];
   };
 
+  /** Serializes chat messages back to Obsidian callout format (> [!YOU] / > [!STHENO]) */
+  const serializeChatMessages = (msgs) => {
+    const toCallout = (tag, title, text) => {
+      const header = `> [!${tag}] ${title}`;
+      const bodyLines = String(text || '').trim().split(/\r?\n/).map(line => (line ? `> ${line}` : '>'));
+      return [header, ...bodyLines].join('\n');
+    };
+    return msgs.map(m => toCallout(m.role === 'user' ? 'YOU' : 'STHENO', m.role === 'user' ? 'Вы' : 'Сфено', m.text)).join('\n\n') + (msgs.length ? '\n\n' : '');
+  };
+
   /** Resolves active mode settings, structure, UI theme, and fallback values */
   const resolveModeContext = (config, activeCtx) => {
     const modes = config?.modes || {};
@@ -113,6 +123,7 @@
     const targetFolder = rootMode.target_folder || rootMode.settings?.target_folder || "chapters";
     const structure = rootMode.structure || (activeCtx.rootModeKey === 'stheno' ? 'chat' : 'sequence');
     const newIfEmpty = Boolean(activeMode.settings?.new_if_empty ?? rootMode.settings?.new_if_empty);
+    const scrollToBottom = Boolean(activeMode.settings?.scroll_to_bottom ?? rootMode.settings?.scroll_to_bottom ?? true);
 
     const defaultUi = config?.default_ui || { accent_color: "var(--accent-1)", accent_bg: "var(--accent-1-soft)" };
     const rawUi = activeMode.ui || {};
@@ -125,7 +136,7 @@
     const rawActive = activeCtx.activeFiles[targetFolder];
     const activeFileId = structure === 'chat' ? (rawActive || 'new') : (rawActive || null);
 
-    return { rootMode, activeMode, targetFolder, structure, newIfEmpty, ui, activeFileId };
+    return { rootMode, activeMode, targetFolder, structure, newIfEmpty, scrollToBottom, ui, activeFileId };
   };
 
   // ==========================================
@@ -247,17 +258,28 @@
   // 3. MARKDOWN EDITOR
   // ==========================================
   /** Renders controlled markdown textarea locked as readOnly during generation */
-  const MarkdownContentEditor = ({ fileContent, isEditorBlocked, onContentChange }) => (
-    <div className="ws-md-editor-card">
-      <textarea
-        className="ws-md-textarea"
-        value={fileContent}
-        readOnly={isEditorBlocked}
-        onChange={(e) => onContentChange(e.target.value)}
-        placeholder="# Markdown..."
-      />
-    </div>
-  );
+  const MarkdownContentEditor = ({ fileId, fileContent, isEditorBlocked, scrollToBottom, onContentChange }) => {
+    const textareaRef = useRef(null);
+
+    useEffect(() => {
+      if (!scrollToBottom || !textareaRef.current) return;
+      const el = textareaRef.current;
+      requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+    }, [fileId, scrollToBottom]);
+
+    return (
+      <div className="ws-md-editor-card">
+        <textarea
+          ref={textareaRef}
+          className="ws-md-textarea"
+          value={fileContent}
+          readOnly={isEditorBlocked}
+          onChange={(e) => onContentChange(e.target.value)}
+          placeholder="# Markdown..."
+        />
+      </div>
+    );
+  };
 
   // ==========================================
   // 4. WORKSPACE PANELS
@@ -358,35 +380,128 @@
   };
 
   /** Renders center workspace area: chat thread, empty state, or markdown editor */
-  const CenterViewport = ({ config, activeCtx, treeData, optimisticChat, activeGenerations, onFileContentChange, onCreateNewFile }) => {
-    const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
+  const CenterViewport = ({ config, activeCtx, treeData, optimisticChat, activeGenerations, onFileContentChange, onCreateNewFile, onSaveChatMessages, onRegenerateMessage }) => {
+    const { targetFolder, structure, scrollToBottom, activeFileId } = resolveModeContext(config, activeCtx);
     const isGeneratingInThisFile = Boolean(activeGenerations[`file:${activeFileId}`]);
+    const chatScrollRef = useRef(null);
+    const editAreaRef = useRef(null);
+    const [editingIdx, setEditingIdx] = useState(null);
+    const [editingText, setEditingText] = useState('');
+    const [copiedIdx, setCopiedIdx] = useState(null);
+
+    const resizeEditArea = (el) => {
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight + 4}px`;
+    };
+
+    const currentChat = structure === 'chat' ? (treeData[targetFolder] || []).find(c => c.id === activeFileId) : null;
+    const baseMessages = currentChat?.messages || [];
+    const showOptimistic = optimisticChat && (optimisticChat.chatId === activeFileId);
+    const chatMessages = showOptimistic ? [...baseMessages, ...optimisticChat.messages] : baseMessages;
+    const isChatBusy = isGeneratingInThisFile || Boolean(activeGenerations[`chat:${activeFileId}`]) || Boolean(showOptimistic);
+
+    useEffect(() => {
+      setEditingIdx(null);
+      setEditingText('');
+      setCopiedIdx(null);
+    }, [activeFileId]);
+
+    useEffect(() => {
+      if (editingIdx !== null && editAreaRef.current) {
+        resizeEditArea(editAreaRef.current);
+      }
+    }, [editingIdx]);
+
+    useEffect(() => {
+      if (structure !== 'chat' || !scrollToBottom || !chatScrollRef.current) return;
+      const el = chatScrollRef.current;
+      requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+    }, [structure, activeFileId, chatMessages.length, scrollToBottom]);
+
+    const handleCopyBubble = (idx, text) => {
+      navigator.clipboard?.writeText(text || '');
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx(cur => (cur === idx ? null : cur)), 1200);
+    };
+
+    const handleSaveEdit = async (idx) => {
+      const nextText = editingText.trim();
+      if (!nextText) return;
+      const nextMsgs = baseMessages.map((msg, i) => (i === idx ? { ...msg, text: nextText } : msg));
+      setEditingIdx(null);
+      await onSaveChatMessages(activeFileId, targetFolder, nextMsgs);
+    };
+
+    const handleDeleteBubble = async (idx) => {
+      const nextMsgs = baseMessages.filter((_, i) => i !== idx);
+      await onSaveChatMessages(activeFileId, targetFolder, nextMsgs);
+    };
 
     if (structure === 'chat') {
-      const currentChat = (treeData[targetFolder] || []).find(c => c.id === activeFileId);
-      // Якщо стартував новий чат або триває генерація — додаємо оптимістичні повідомлення
-      const baseMessages = currentChat?.messages || [];
-      const showOptimistic = optimisticChat && (optimisticChat.chatId === activeFileId);
-      const messages = showOptimistic ? [...baseMessages, ...optimisticChat.messages] : baseMessages;
-
       return (
         <div className="ws-editor-viewport has-file-open">
           <div className="ws-active-document-view" style={{display: 'flex'}}>
-            <div className="ws-chat-thread-card">
-              {messages.map((m, idx) => {
+            <div className="ws-chat-thread-card" ref={chatScrollRef}>
+              {chatMessages.map((m, idx) => {
                 const bubbleKey = m.id ?? idx;
-                return m.isLoading ? (
-                  <div key={bubbleKey} className="chat-bubble chat-bubble-stheno">
-                    <span className="bubble-sender-name">Stheno</span>
-                    <div className="chat-bubble-loader">
-                      <span>{t('chat.thinking')}</span>
-                      <div className="loader-dot"/><div className="loader-dot"/><div className="loader-dot"/>
+                if (m.isLoading) {
+                  return (
+                    <div key={bubbleKey} className="chat-bubble chat-bubble-stheno">
+                      <span className="bubble-sender-name">Stheno</span>
+                      <div className="chat-bubble-loader">
+                        <span>{t('chat.thinking')}</span>
+                        <div className="loader-dot"/><div className="loader-dot"/><div className="loader-dot"/>
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <div key={bubbleKey} className={`chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-stheno'}`}>
+                  );
+                }
+
+                const isEditing = editingIdx === idx;
+                const canRegen = m.role === 'stheno' && idx > 0 && baseMessages[idx - 1]?.role === 'user';
+
+                return (
+                  <div key={bubbleKey} className={`chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-stheno'} ${isEditing ? 'is-editing' : ''}`}>
+                    {!isChatBusy && !isEditing && activeFileId !== 'new' && (
+                      <div className="chat-bubble-actions">
+                        <button type="button" className="bubble-tool-btn" title={t('ctx.edit')} onClick={() => { setEditingIdx(idx); setEditingText(m.text); }}>
+                          <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                        </button>
+                        {canRegen && (
+                          <button type="button" className="bubble-tool-btn" title={t('ctx.regenerate')} onClick={() => onRegenerateMessage(activeFileId, targetFolder, baseMessages, idx)}>
+                            <svg viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>
+                          </button>
+                        )}
+                        <button type="button" className="bubble-tool-btn" title={t('ctx.copy')} onClick={() => handleCopyBubble(idx, m.text)}>
+                          {copiedIdx === idx ? (
+                            <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                          ) : (
+                            <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                          )}
+                        </button>
+                        <button type="button" className="bubble-tool-btn btn-trash" title={t('ctx.delete')} onClick={() => handleDeleteBubble(idx)}>
+                          <svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                        </button>
+                      </div>
+                    )}
+
                     <span className="bubble-sender-name">{m.role === 'user' ? t('chat.you') : 'Stheno'}</span>
-                    {m.text}
+
+                    {isEditing ? (
+                      <>
+                        <textarea
+                          ref={editAreaRef}
+                          className="bubble-edit-area"
+                          value={editingText}
+                          onChange={(e) => { setEditingText(e.target.value); resizeEditArea(e.target); }}
+                          autoFocus
+                        />
+                        <div className="bubble-edit-actions">
+                          <button type="button" className="stheno-btn stheno-btn-secondary" style={{height: 30, padding: '0 10px', fontSize: '0.82rem'}} onClick={() => setEditingIdx(null)}>{t('common.cancel')}</button>
+                          <button type="button" className="stheno-btn stheno-btn-primary" style={{height: 30, padding: '0 10px', fontSize: '0.82rem'}} onClick={() => handleSaveEdit(idx)}>{t('common.save')}</button>
+                        </div>
+                      </>
+                    ) : m.text}
                   </div>
                 );
               })}
@@ -425,8 +540,10 @@
       <div className="ws-editor-viewport has-file-open">
         <div className="ws-active-document-view" style={{display: 'flex'}}>
           <MarkdownContentEditor
+            fileId={activeFileId}
             fileContent={activeNode?.content || ""}
             isEditorBlocked={isGeneratingInThisFile}
+            scrollToBottom={scrollToBottom}
             onContentChange={(val) => onFileContentChange(activeFileId, targetFolder, val)}
           />
         </div>
@@ -1063,9 +1180,26 @@
       }
     };
 
-    /** Dispatches real generation job to FastAPI backend */
-    const handleSendPrompt = useCallback(async () => {
-      const prompt = promptText.trim();
+    /** Updates chat messages locally and persists them to disk */
+    const handleSaveChatMessages = useCallback(async (chatId, targetFolder, nextMessages) => {
+      setTreeData(prev => ({
+        ...prev,
+        [targetFolder]: (prev[targetFolder] || []).map(c => (c.id === chatId ? { ...c, messages: nextMessages } : c))
+      }));
+      try {
+        const res = await apiRequest('/api/vault/file', {
+          method: 'PUT',
+          body: JSON.stringify({ vault: vaultName, id: chatId, content: serializeChatMessages(nextMessages) })
+        });
+        if (res.diskQuota) setDiskQuota(res.diskQuota);
+      } catch (err) {
+        showErrorToast(err);
+      }
+    }, [vaultName]);
+
+    /** Dispatches generation job for a prompt string */
+    const dispatchPrompt = useCallback(async (rawText, restoreInputOnError = true) => {
+      const prompt = rawText.trim();
       if (!prompt) return;
       if (!inputParams.model) {
         showErrorToast({ error_id: 1019 });
@@ -1074,8 +1208,7 @@
 
       const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
       const currentParam = (structure === 'chat' && activeFileId === 'new') ? '' : (activeFileId || '');
-      const prevPrompt = promptText;
-      setPromptText("");
+      if (restoreInputOnError) setPromptText("");
 
       if (structure === 'chat') {
         setOptimisticChat({
@@ -1111,10 +1244,10 @@
         if (res.lock_key) { setActiveGenerations(prev => ({ ...prev, [res.lock_key]: true })); }
         setPendingJobs(prev => ({
           ...prev,
-          [res.job_id]: { targetFolder, structure, hadCurrent: Boolean(currentParam), prompt: prevPrompt }
+          [res.job_id]: { targetFolder, structure, hadCurrent: Boolean(currentParam), prompt: restoreInputOnError ? rawText : '' }
         }));
       } catch (err) {
-        setPromptText(prevPrompt);
+        if (restoreInputOnError) setPromptText(rawText);
         if (structure === 'chat') setOptimisticChat(null);
         if (err.errorType === 'ApiKeyMissingError' || err.errorType === 'ApiKeyInvalidError') {
           setIsApiKeyError(true);
@@ -1122,7 +1255,18 @@
         }
         showErrorToast(err);
       }
-    }, [config, activeCtx, promptText, vaultName, inputParams, flushPendingSave]);
+    }, [config, activeCtx, vaultName, inputParams, flushPendingSave]);
+
+    const handleSendPrompt = useCallback(() => dispatchPrompt(promptText, true), [dispatchPrompt, promptText]);
+
+    /** Truncates chat from the regenerated turn onward and re-runs generation */
+    const handleRegenerateMessage = useCallback(async (chatId, targetFolder, messages, sthenoIdx) => {
+      const userPrompt = messages[sthenoIdx - 1]?.text;
+      if (!userPrompt) return;
+      const truncated = messages.slice(0, sthenoIdx - 1);
+      await handleSaveChatMessages(chatId, targetFolder, truncated);
+      await dispatchPrompt(userPrompt, false);
+    }, [handleSaveChatMessages, dispatchPrompt]);
 
     /** Moves a wiki file or folder to another folder/root via POST /api/vault/move */
     const handleMoveItem = useCallback(async (sourceId, targetParentId) => {
@@ -1187,6 +1331,8 @@
             activeGenerations={activeGenerations}
             onFileContentChange={handleFileContentChange}
             onCreateNewFile={(tf, st) => handleAddFile(`${tf}-root`, tf, st)}
+            onSaveChatMessages={handleSaveChatMessages}
+            onRegenerateMessage={handleRegenerateMessage}
           />
           <PromptDock
             config={config}
