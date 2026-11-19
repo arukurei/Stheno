@@ -1120,6 +1120,22 @@ body.is-tree-dragging {
   border-color: var(--heading-1) !important;
   background-color: #31353c !important;
 }
+.ws-remember-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 0.4rem;
+  margin-top: -0.25rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+.ws-remember-key input {
+  accent-color: var(--heading-1);
+  cursor: pointer;
+}
 
 .ws-field-group {
   display: flex;

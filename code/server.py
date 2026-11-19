@@ -222,7 +222,6 @@ def _web_generation_worker(job_id: str, ctx: vault.VaultContext, plan: dict) -> 
 @app.post("/api/register")
 def register_account(req: RegisterRequest, response: Response):
     user = auth.register_user(req.username, req.email, req.password)
-    web_vault.resolve_web_vault("Vault_1", user_id=user["id"])
     token = auth.create_session(user["id"])
     _set_session_cookie(response, token)
     return {"user": user}

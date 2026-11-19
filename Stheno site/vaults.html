@@ -11,7 +11,6 @@
   <script src="js/stheno-i18n.js" defer></script>
   <script src="js/stheno-toast.js" defer></script>
   <script src="js/stheno-nav.js" defer></script>
-  <script src="js/stheno-tree-data.js" defer></script>
   <script src="js/stheno-footer.js" defer></script>
   <script src="js/stheno-parallax.js" defer></script>
   <script src="js/stheno-vaults.js" defer></script>
@@ -23,27 +22,12 @@
     <!-- LEFT -->
     <aside class="vault-left-col">
       <!-- Маркирований список волтів (тег <ul>) -->
-      <ul class="vault-list-card hatched-card">
-        <li class="vault-item">
-          <a href="workspace.html?vault=Vault_1" class="vault-link">Vault_1</a>
-          <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Vault_1')" aria-label="Vault options">⋮</button>
-        </li>
-
-        <li class="vault-item">
-          <a href="workspace.html?vault=Aeritheya" class="vault-link">"Aeritheya"</a>
-          <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Aeritheya')" aria-label="Vault options">⋮</button>
-        </li>
-
-        <li class="vault-item">
-          <a href="workspace.html?vault=Test%20Project" class="vault-link">Test Project</a>
-          <button type="button" class="vault-dots-btn" onclick="openContextMenu(event, 'Test Project')" aria-label="Vault options">⋮</button>
-        </li>
-      </ul>
+      <ul class="vault-list-card hatched-card" id="vault-list"></ul>
 
       <!-- Profile -->
       <footer class="vault-profile-card hatched-card">
         <div class="profile-left-actions">
-          <a href="index.html" class="profile-circle-btn btn-circle-logout" title="Log out" data-i18n-title="nav.logout">
+          <button type="button" class="profile-circle-btn btn-circle-logout" onclick="logoutAccount()" title="Log out" data-i18n-title="nav.logout">
             <svg viewBox="0 0 100 100" width="26" height="26" fill="none" stroke="currentColor" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round">
               <rect x="20" y="24" width="28" height="52" rx="4"/>
 
@@ -56,7 +40,7 @@
               <path d="M 76 36 L 84 36"/>
               <path d="M 76 64 L 84 64"/>
             </svg>
-          </a>
+          </button>
 
           <a href="settings.html?from=vaults.html" class="profile-circle-btn btn-circle-settings" title="Settings" data-i18n-title="nav.settings">
             <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
@@ -66,10 +50,10 @@
         <!-- Disk -->
         <div class="vault-disk-status" id="vault-disk-status" onclick="openStorageModal()" title="View storage breakdown" data-i18n-title="storage.disk_tooltip" role="button" tabindex="0">
           <span class="disk-label">DISK :</span>
-          <span class="disk-value" id="disk-used">330</span><span class="disk-unit">MB</span>
+          <span class="disk-value" id="disk-used">0</span><span class="disk-unit">MB</span>
           <span class="disk-sep">/</span>
-          <span class="disk-value" id="disk-total">1</span><span class="disk-unit">GB</span>
-          <span class="disk-badge" id="disk-percent">(32%)</span>
+          <span class="disk-value" id="disk-total">10</span><span class="disk-unit">MB</span>
+          <span class="disk-badge" id="disk-percent">(0%)</span>
         </div>
       </footer>
     </aside>
@@ -87,7 +71,7 @@
             <span class="obsidian-title" data-i18n="vaults.create_title">Create new vault</span>
             <span class="obsidian-desc" data-i18n="vaults.create_desc">Create a new Stheno vault inside a local folder.</span>
           </div>
-          <button type="button" class="obsidian-btn btn-create-pink" onclick="location.href=(window.SthenoNav ? window.SthenoNav.buildWorkspaceUrl('New_Vault') : 'workspace.html?vault=New_Vault')" data-i18n="vaults.create_btn">Create</button>
+          <button type="button" class="obsidian-btn btn-create-pink" onclick="openNameModal('create')" data-i18n="vaults.create_btn">Create</button>
         </div>
 
         <hr class="obsidian-divider">
@@ -98,7 +82,7 @@
             <span class="obsidian-title" data-i18n="vaults.open_title">Open folder as vault</span>
             <span class="obsidian-desc" data-i18n="vaults.open_desc">Choose an existing folder containing Markdown files.</span>
           </div>
-          <button type="button" class="obsidian-btn btn-open-grey" data-i18n="vaults.open_btn">Open</button>
+          <button type="button" class="obsidian-btn btn-open-grey" onclick="window.showToast?.('info', 'toast.info', 'toast.local_only')" data-i18n="vaults.open_btn">Open</button>
         </div>
 
         <hr class="obsidian-divider">
@@ -110,11 +94,11 @@
 
   <!-- CONTEXT MENU -->
   <div id="vault-context-menu" class="context-menu" role="menu">
-    <button type="button" class="context-item">
+    <button type="button" class="context-item" onclick="openNameModal('rename')">
       <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m15 5 3 3"/></svg>
       <span data-i18n="ctx.rename">rename</span>
     </button>
-    <button type="button" class="context-item">
+    <button type="button" class="context-item" onclick="exportSelectedVault()">
       <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M12 3v13"/><polyline points="7 11 12 16 17 11"/><line x1="5" y1="20" x2="19" y2="20"/></svg>
       <span data-i18n="nav.export">export</span>
     </button>
@@ -122,6 +106,18 @@
       <svg viewBox="0 0 24 24" class="ctx-icon" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
       <span data-i18n="ctx.delete">delete</span>
     </button>
+  </div>
+
+  <!-- CREATE / RENAME MODAL -->
+  <div id="vault-name-modal-overlay" class="modal-overlay" role="dialog" aria-modal="true">
+    <form class="modal-box" id="vault-name-form">
+      <h2 class="modal-title" id="vault-name-modal-title" data-i18n="modal.new_vault_title">Create new vault</h2>
+      <input type="text" id="vault-name-input" class="stheno-input" data-i18n-placeholder="modal.name_placeholder" placeholder="Enter name..." required>
+      <div class="actions-row">
+        <button type="button" class="stheno-btn stheno-btn-secondary" onclick="closeNameModal()" data-i18n="common.cancel">Cancel</button>
+        <button type="submit" class="stheno-btn stheno-btn-primary" data-i18n="common.save">Save</button>
+      </div>
+    </form>
   </div>
 
   <!-- DELETE -->
@@ -151,11 +147,7 @@
             <th scope="col" data-i18n="storage.th_modified">Modified</th>
           </tr>
         </thead>
-        <tbody>
-          <tr><td>Vault_1</td><td>14</td><td>120 MB</td><td>Oct 12, 2026</td></tr>
-          <tr><td>"Aeritheya"</td><td>28</td><td>185 MB</td><td>Oct 13, 2026</td></tr>
-          <tr><td>Test Project</td><td>4</td><td>25 MB</td><td>Sep 28, 2026</td></tr>
-        </tbody>
+        <tbody id="storage-table-body"></tbody>
       </table>
       <div class="actions-row" style="grid-template-columns: 1fr;">
         <button type="button" class="stheno-btn stheno-btn-secondary" onclick="closeStorageModal()" data-i18n="common.close">Close</button>

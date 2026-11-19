@@ -21,16 +21,15 @@
       <h1 class="form-title" data-i18n="settings.title">Settings</h1>
 
       <form class="auth-form" action="/api/settings" method="POST">
-        <a href="#change-password" class="stheno-btn stheno-btn-secondary" data-i18n="settings.change_password">change password</a>
-        <input type="password" name="password" class="stheno-input" placeholder="password" autocomplete="new-password" data-i18n-placeholder="register.password_ph" hidden>
+        <span class="form-section-label" data-i18n="settings.section_account">Account</span>
+        <input type="text" name="username" class="stheno-input" placeholder="" autocomplete="username" aria-label="Username">
+        <input type="email" name="email" class="stheno-input" placeholder="" autocomplete="email" aria-label="Email">
 
-        <a href="#change-email" class="stheno-btn stheno-btn-secondary" data-i18n="settings.change_email">change email</a>
-        <input type="email" name="email" class="stheno-input" placeholder="email" autocomplete="email" data-i18n-placeholder="register.email_ph" hidden>
+        <span class="form-section-label" data-i18n="settings.section_password">Password</span>
+        <input type="password" name="password" class="stheno-input" placeholder="new password" autocomplete="new-password" data-i18n-placeholder="settings.new_password_ph" aria-label="New password">
+        <input type="password" name="password_repeat" class="stheno-input" placeholder="repeat new password" autocomplete="new-password" data-i18n-placeholder="settings.repeat_password_ph" aria-label="Repeat new password">
 
-        <a href="#change-username" class="stheno-btn stheno-btn-secondary" data-i18n="settings.change_username">change username</a>
-        <input type="text" name="username" class="stheno-input" placeholder="username" autocomplete="username" data-i18n-placeholder="register.username_ph" hidden>
-
-        <a href="delete-account.html" class="stheno-btn stheno-btn-primary" data-i18n="settings.delete_account">Delete Account</a>
+        <a href="delete-account.html" class="stheno-btn stheno-btn-primary" style="margin-top: 0.35rem;" data-i18n="settings.delete_account">Delete Account</a>
 
         <hr class="form-divider">
 

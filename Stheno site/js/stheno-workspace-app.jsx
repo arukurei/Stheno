@@ -51,6 +51,10 @@
     });
     const data = await res.json().catch(() => ({}));
     const toastDuration = Number(res.headers.get('X-Toast-Duration')) || undefined;
+    if (res.status === 401 && data.error_type === 'NotAuthenticatedError') {
+      location.href = 'login.html';
+      throw new Error('Unauthorized');
+    }
     if (!res.ok) {
       const err = new Error(formatApiError(data, res.status));
       err.status = res.status;
@@ -371,7 +375,7 @@
           <a href={settingsHref} className="ws-circle-btn btn-ws-settings" title={t('nav.settings')}>
             <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
           </a>
-          <button type="button" className="ws-circle-btn btn-ws-export" title={t('nav.export')}>
+          <button type="button" className="ws-circle-btn btn-ws-export" title={t('nav.export')} onClick={() => { location.href = `/api/vaults/export?vault_name=${encodeURIComponent(window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1')}`; }}>
             <svg viewBox="0 0 24 24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor"><path d="M12 3v13"/><polyline points="7 11 12 16 17 11"/><line x1="5" y1="20" x2="19" y2="20"/></svg>
           </button>
         </footer>
@@ -659,7 +663,7 @@
   };
 
   /** Renders right parameters sidebar dynamically driven by sidebar_layout */
-  const RightSidebar = ({ config, diskQuota, params, setParams, isApiKeyError, onApiKeyChange, onApiKeyCommit }) => {
+  const RightSidebar = ({ config, diskQuota, params, setParams, isApiKeyError, rememberKey, onToggleRememberKey, onApiKeyChange, onApiKeyCommit }) => {
     const layout = config.sidebar_layout || { top: [], params: [], footer: [] };
     const updateParam = (key, val) => setParams(prev => {
       const next = { ...prev, [key]: val };
@@ -711,18 +715,23 @@
       }
       if (key === 'api_key') {
         return (
-          <input
-            key={key}
-            type="password"
-            id="ws-apikey-input"
-            className={`stheno-input ws-apikey-input ${isApiKeyError ? 'stheno-input-danger' : ''}`}
-            placeholder={t('params.apikey_placeholder')}
-            data-lpignore="true"
-            value={params.apiKey}
-            onChange={(e) => onApiKeyChange(e.target.value)}
-            onBlur={(e) => onApiKeyCommit(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') onApiKeyCommit(e.currentTarget.value); }}
-          />
+          <React.Fragment key={key}>
+            <input
+              type="password"
+              id="ws-apikey-input"
+              className={`stheno-input ws-apikey-input ${isApiKeyError ? 'stheno-input-danger' : ''}`}
+              placeholder={t('params.apikey_placeholder')}
+              data-lpignore="true"
+              value={params.apiKey}
+              onChange={(e) => onApiKeyChange(e.target.value)}
+              onBlur={(e) => onApiKeyCommit(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') onApiKeyCommit(e.currentTarget.value); }}
+            />
+            <label className="ws-remember-key">
+              <input type="checkbox" checked={rememberKey} onChange={(e) => onToggleRememberKey(e.target.checked)} />
+              <span>{t('params.remember_key')}</span>
+            </label>
+          </React.Fragment>
         );
       }
       if (key === 'agenda') {
@@ -785,6 +794,8 @@
     const [activeGenerations, setActiveGenerations] = useState({});
     const [pendingJobs, setPendingJobs] = useState({});
     const [optimisticChat, setOptimisticChat] = useState(null);
+    const [userId, setUserId] = useState(null);
+    const [rememberKey, setRememberKey] = useState(false);
     const [isApiKeyError, setIsApiKeyError] = useState(false);
     const [ctxMenu, setCtxMenu] = useState({ visible: false, x: 0, y: 0, targetId: null, type: null, label: '' });
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -793,6 +804,17 @@
     const vaultName = window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1';
     const saveTimerRef = useRef(null);
     const pendingSaveRef = useRef(null);
+    const settingsSaveTimerRef = useRef(null);
+    const getApiKeyStorageName = useCallback((uid) => (uid ? `stheno_key_u${uid}_${vaultName}` : API_KEY_STORAGE), [vaultName]);
+
+    const persistApiKey = useCallback((uid, val, shouldRemember) => {
+      const storageKey = getApiKeyStorageName(uid);
+      const trimmed = (val || '').trim();
+      localStorage.removeItem(storageKey);
+      sessionStorage.removeItem(storageKey);
+      if (!trimmed) return;
+      (shouldRemember ? localStorage : sessionStorage).setItem(storageKey, trimmed);
+    }, [getApiKeyStorageName]);
     const keyDebounceRef = useRef(null);
     const lastCheckedKeyRef = useRef('');
     const baseModelsRef = useRef([]);
@@ -852,8 +874,7 @@
       const trimmed = val.trim();
       setIsApiKeyError(false);
       setInputParams(prev => ({ ...prev, apiKey: val }));
-      if (trimmed) sessionStorage.setItem(API_KEY_STORAGE, trimmed);
-      else sessionStorage.removeItem(API_KEY_STORAGE);
+      persistApiKey(userId, val, rememberKey);
 
       clearTimeout(keyDebounceRef.current);
       if (!trimmed) {
@@ -861,7 +882,12 @@
         return;
       }
       keyDebounceRef.current = setTimeout(() => verifyAndSyncModels(trimmed), 700);
-    }, [verifyAndSyncModels]);
+    }, [verifyAndSyncModels, persistApiKey, userId, rememberKey]);
+
+    const handleToggleRememberKey = useCallback((checked) => {
+      setRememberKey(checked);
+      persistApiKey(userId, inputParams.apiKey, checked);
+    }, [persistApiKey, userId, inputParams.apiKey]);
 
     const handleApiKeyCommit = useCallback((val) => {
       clearTimeout(keyDebounceRef.current);
@@ -957,7 +983,10 @@
           setTreeData(treeRes.treeData || {});
           if (treeRes.diskQuota) setDiskQuota(treeRes.diskQuota);
 
-          const savedState = window.SthenoNav ? window.SthenoNav.loadWorkspaceState(vaultName) : null;
+          const uid = treeRes.user?.id || null;
+          setUserId(uid);
+
+          const savedState = treeRes.vaultSettings || {};
           if (savedState?.activeCtx && cfg.modes?.[savedState.activeCtx.rootModeKey]) {
             setActiveCtx(savedState.activeCtx);
           } else {
@@ -968,7 +997,12 @@
           const baseModels = resolveOptionsList(cfg, 'model');
           baseModelsRef.current = baseModels;
 
-          const storedKey = sessionStorage.getItem(API_KEY_STORAGE) || '';
+          const storageKey = uid ? `stheno_key_u${uid}_${vaultName}` : API_KEY_STORAGE;
+          const localKey = localStorage.getItem(storageKey) || '';
+          const sessKey = sessionStorage.getItem(storageKey) || '';
+          const storedKey = localKey || sessKey;
+          setRememberKey(Boolean(localKey));
+
           const defaults = { apiKey: storedKey, agenda: '' };
           if (cfg.params) {
             Object.entries(cfg.params).forEach(([k, pCfg]) => {
@@ -980,10 +1014,12 @@
           defaults.temperature = cfg.default_temperature ?? 1.0;
           defaults.thinking = (cfg.thinking_levels && cfg.thinking_levels[0]) || 'default';
 
-          const mergedParams = { ...defaults, ...(savedState?.inputParams || {}) };
-          // Если в sessionStorage сохранён несуществующий вариант при старте без ключа — сбрасываем на дефолт
+          const mergedParams = { ...defaults, ...(savedState?.inputParams || {}), apiKey: storedKey };
           if (!storedKey && mergedParams.model && !baseModels.includes(mergedParams.model)) {
             mergedParams.model = defaults.model;
+          }
+          if (cfg.thinking_levels && !cfg.thinking_levels.includes(mergedParams.thinking)) {
+            mergedParams.thinking = defaults.thinking;
           }
 
           lastCheckedKeyRef.current = '';
@@ -999,11 +1035,18 @@
       init();
     }, [vaultName, syncStatusFromServer, verifyAndSyncModels]);
 
-    // Зберігаємо стан вкладок та обрані параметри правої панелі для поточного волта
+    // Сохраняем выбранные параметры и открытые вкладки волта в SQLite (без apiKey)
     useEffect(() => {
-      if (!config || !window.SthenoNav) return;
-      window.SthenoNav.saveWorkspaceState(vaultName, { activeCtx, inputParams });
-    }, [config, activeCtx, inputParams, vaultName]);
+      if (!config || !userId) return;
+      clearTimeout(settingsSaveTimerRef.current);
+      settingsSaveTimerRef.current = setTimeout(() => {
+        const { apiKey: _ignored, ...safeParams } = inputParams;
+        apiRequest('/api/vault/settings', {
+          method: 'PUT',
+          body: JSON.stringify({ vault: vaultName, settings: { activeCtx, inputParams: safeParams } })
+        }).catch(() => {});
+      }, 500);
+    }, [config, userId, activeCtx, inputParams, vaultName]);
 
     // Полінг активних блокувань і фонових завдань кожну секунду
     const prevLocksCountRef = useRef(0);
@@ -1351,6 +1394,8 @@
           params={inputParams}
           setParams={setInputParams}
           isApiKeyError={isApiKeyError}
+          rememberKey={rememberKey}
+          onToggleRememberKey={handleToggleRememberKey}
           onApiKeyChange={handleApiKeyChange}
           onApiKeyCommit={handleApiKeyCommit}
         />

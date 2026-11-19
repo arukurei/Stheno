@@ -49,6 +49,10 @@
         'settings.change_password': 'change password',
         'settings.change_email': 'change email',
         'settings.change_username': 'change username',
+        'settings.section_account': 'Account',
+        'settings.section_password': 'Password',
+        'settings.new_password_ph': 'new password',
+        'settings.repeat_password_ph': 'repeat new password',
         'settings.delete_account': 'Delete Account',
 
         'account.delete_title': 'Delete Account',
@@ -142,6 +146,12 @@
         'toast.canonized': 'Canon status updated.',
         'toast.created': 'Created successfully.',
         'toast.settings_saved': 'Settings saved.',
+        'toast.vault_created': 'Vault created.',
+        'toast.vault_renamed': 'Vault renamed.',
+        'toast.local_only': 'Opening local folders is available only in CLI mode.',
+        'vaults.empty': 'No vaults yet. Create one!',
+        'modal.new_vault_title': 'Create new vault',
+        'params.remember_key': 'Remember API key',
 
         // ---------------------------------------------------------------------
         // 7. ERROR IDS (1001-1009 — пользовательские; 1010+ выводятся номером)
@@ -216,6 +226,10 @@
         'settings.change_password': 'змінити пароль',
         'settings.change_email': 'змінити email',
         'settings.change_username': 'змінити username',
+        'settings.section_account': 'Акаунт',
+        'settings.section_password': 'Пароль',
+        'settings.new_password_ph': 'новий пароль',
+        'settings.repeat_password_ph': 'повторіть новий пароль',
         'settings.delete_account': 'Видалити Акаунт',
 
         'account.delete_title': 'Видалити Акаунт',
@@ -309,6 +323,12 @@
         'toast.canonized': 'Статус канону змінено.',
         'toast.created': 'Успішно створено.',
         'toast.settings_saved': 'Налаштування збережено.',
+        'toast.vault_created': 'Сховище створено.',
+        'toast.vault_renamed': 'Сховище перейменовано.',
+        'toast.local_only': 'Відкриття локальних папок доступне лише в CLI.',
+        'vaults.empty': 'Сховищ ще немає. Створіть перше!',
+        'modal.new_vault_title': 'Створити сховище',
+        'params.remember_key': 'Запам’ятати API ключ',
 
         // ---------------------------------------------------------------------
         // 7. ERROR IDS (1001-1009 — користувацькі; 1010+ виводяться номером)

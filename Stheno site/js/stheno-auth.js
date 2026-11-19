@@ -109,45 +109,61 @@
         if (!res.ok) { location.href = 'login.html'; return; }
         const { user } = await res.json();
         if (user) {
-          form.username.value = user.username || '';
-          form.email.value = user.email || '';
+          form.username.placeholder = user.username || '';
+          form.email.placeholder = user.email || '';
         }
       } catch (_) {
         location.href = 'login.html';
         return;
       }
 
-      const toggleMap = {
-        '#change-username': form.username,
-        '#change-email': form.email,
-        '#change-password': form.password
-      };
+      const pwd1 = form.password;
+      const pwd2 = form.password_repeat;
 
-      Object.entries(toggleMap).forEach(([href, input]) => {
-        const trigger = form.querySelector(`a[href="${href}"]`);
-        if (!trigger || !input) return;
-        trigger.addEventListener('click', (e) => {
-          e.preventDefault();
-          input.hidden = !input.hidden;
-          if (!input.hidden) input.focus();
-        });
+      const clearPwdError = () => {
+        pwd1.classList.remove('stheno-input-danger');
+        pwd2.classList.remove('stheno-input-danger');
+      };
+      pwd1.addEventListener('input', clearPwdError);
+      pwd2.addEventListener('input', clearPwdError);
+      pwd2.addEventListener('blur', () => {
+        if (pwd2.value && pwd1.value !== pwd2.value) {
+          pwd1.classList.add('stheno-input-danger');
+          pwd2.classList.add('stheno-input-danger');
+          window.showToast?.('error', 'toast.error', 'val.pwd_mismatch');
+        }
       });
 
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const nextUser = form.username.value.trim();
+        const nextEmail = form.email.value.trim();
+        const nextPwd = pwd1.value;
+        const repeatPwd = pwd2.value;
+
+        if (!nextUser && !nextEmail && !nextPwd && !repeatPwd) return;
+
+        if (nextPwd !== repeatPwd) {
+          pwd1.classList.add('stheno-input-danger');
+          pwd2.classList.add('stheno-input-danger');
+          window.showToast?.('error', 'toast.error', 'val.pwd_mismatch');
+          return;
+        }
+
         try {
-          const payload = {
-            username: form.username.hidden ? '' : form.username.value,
-            email: form.email.hidden ? '' : form.email.value,
-            password: form.password.hidden ? '' : form.password.value
-          };
-          const { data, duration } = await postJson('/api/settings', payload);
+          const { data, duration } = await postJson('/api/settings', {
+            username: nextUser,
+            email: nextEmail,
+            password: nextPwd
+          });
           if (data.user) {
-            form.username.value = data.user.username;
-            form.email.value = data.user.email;
+            form.username.placeholder = data.user.username;
+            form.email.placeholder = data.user.email;
           }
-          form.password.value = '';
-          form.password.hidden = true;
+          form.username.value = '';
+          form.email.value = '';
+          pwd1.value = '';
+          pwd2.value = '';
           window.showToast?.('success', 'toast.success', 'toast.settings_saved', duration);
         } catch (err) {
           window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
