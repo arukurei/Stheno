@@ -793,6 +793,7 @@
 
     const [activeGenerations, setActiveGenerations] = useState({});
     const [pendingJobs, setPendingJobs] = useState({});
+    const pendingJobsRef = useRef({});
     const [optimisticChat, setOptimisticChat] = useState(null);
     const [userId, setUserId] = useState(null);
     const [rememberKey, setRememberKey] = useState(false);
@@ -805,6 +806,13 @@
     const saveTimerRef = useRef(null);
     const pendingSaveRef = useRef(null);
     const settingsSaveTimerRef = useRef(null);
+    const lastSavedSettingsRef = useRef('');
+
+    const updatePendingJobs = useCallback((updater) => {
+      const next = typeof updater === 'function' ? updater(pendingJobsRef.current) : updater;
+      pendingJobsRef.current = next;
+      setPendingJobs(next);
+    }, []);
     const getApiKeyStorageName = useCallback((uid) => (uid ? `stheno_key_u${uid}_${vaultName}` : API_KEY_STORAGE), [vaultName]);
 
     const persistApiKey = useCallback((uid, val, shouldRemember) => {
@@ -920,57 +928,58 @@
         setActiveGenerations(nextLocks);
 
         const serverJobs = res.jobs || {};
-        setPendingJobs(prev => {
-          const remaining = {};
-          let shouldRefreshTree = false;
+        const prevJobs = pendingJobsRef.current;
+        const remaining = {};
+        let shouldRefreshTree = false;
+        let jobsChanged = false;
 
-          Object.entries(prev).forEach(([jid, localInfo]) => {
-            const sj = serverJobs[jid];
-            // Если сервер перезапустился и забыл задачу (и локов уже нет) — сбрасываем ожидание
-            if (!sj) {
-              if (Object.keys(nextLocks).length > 0) remaining[jid] = localInfo;
-              else if (localInfo.structure === 'chat') setOptimisticChat(null);
-              return;
-            }
-            if (sj.status === 'running') {
+        Object.entries(prevJobs).forEach(([jid, localInfo]) => {
+          const sj = serverJobs[jid];
+          if (!sj) {
+            if (Object.keys(nextLocks).length > 0) {
               remaining[jid] = localInfo;
-              return;
-            }
-            // Задача щойно завершилася — оновлюємо дерево та сповіщаємо користувача
-            shouldRefreshTree = true;
-            if (sj.status === 'success') {
-              if (localInfo.structure === 'chat') {
-                setOptimisticChat(null);
-              }
-              if (sj.output_path) {
-                setActiveCtx(ctx => ({
-                  ...ctx,
-                  activeFiles: { ...ctx.activeFiles, [localInfo.targetFolder]: sj.output_path }
-                }));
-              }
-              const isChatActive = (sj.output_type === 'chat') && (activeFolderRef.current === localInfo.targetFolder);
-              if (!isChatActive) {
-                const msgKey = (sj.output_type !== 'chat' && localInfo.hadCurrent) ? 'toast.file_updated' : 'toast.gen_complete';
-                window.showToast?.('success', 'toast.success', msgKey, sj.toast_duration);
-              }
-            } else if (sj.status === 'error') {
+            } else {
+              jobsChanged = true;
               if (localInfo.structure === 'chat') setOptimisticChat(null);
-              if (localInfo.prompt) setPromptText(cur => (cur.trim() ? cur : localInfo.prompt));
-              if (sj.error?.error_id === 1004) setIsApiKeyError(true);
-              showErrorToast(sj.error);
             }
-          });
+            return;
+          }
+          if (sj.status === 'running') {
+            remaining[jid] = localInfo;
+            return;
+          }
 
-          if (shouldRefreshTree) refreshTreeFromServer();
-          return remaining;
+          jobsChanged = true;
+          shouldRefreshTree = true;
+          if (sj.status === 'success') {
+            if (localInfo.structure === 'chat') setOptimisticChat(null);
+            if (sj.output_path) {
+              setActiveCtx(ctx => ({
+                ...ctx,
+                activeFiles: { ...ctx.activeFiles, [localInfo.targetFolder]: sj.output_path }
+              }));
+            }
+            const isChatActive = (sj.output_type === 'chat') && (activeFolderRef.current === localInfo.targetFolder);
+            if (!isChatActive) {
+              const msgKey = (sj.output_type !== 'chat' && localInfo.hadCurrent) ? 'toast.file_updated' : 'toast.gen_complete';
+              window.showToast?.('success', 'toast.success', msgKey, sj.toast_duration);
+            }
+          } else if (sj.status === 'error') {
+            if (localInfo.structure === 'chat') setOptimisticChat(null);
+            if (localInfo.prompt) setPromptText(cur => (cur.trim() ? cur : localInfo.prompt));
+            if (sj.error?.error_id === 1004) setIsApiKeyError(true);
+            showErrorToast(sj.error);
+          }
         });
 
-        // Якщо ми відновили лок після F5 без pendingJobs — коли він спаде, дерево оновиться нижче
+        if (jobsChanged) updatePendingJobs(remaining);
+        if (shouldRefreshTree) refreshTreeFromServer();
+
         return Object.keys(nextLocks).length > 0;
       } catch {
         return false;
       }
-    }, [vaultName, refreshTreeFromServer]);
+    }, [vaultName, refreshTreeFromServer, updatePendingJobs]);
 
     useEffect(() => {
       const init = async () => {
@@ -1035,18 +1044,29 @@
       init();
     }, [vaultName, syncStatusFromServer, verifyAndSyncModels]);
 
-    // Сохраняем выбранные параметры и открытые вкладки волта в SQLite (без apiKey)
+    const { apiKey: _ignoredKey, ...safeInputParams } = inputParams;
+    const settingsPayloadStr = JSON.stringify({ activeCtx, inputParams: safeInputParams });
+
+    // Сохраняем выбранные параметры и открытые вкладки волта в SQLite (только при реальных изменениях)
     useEffect(() => {
       if (!config || !userId) return;
+      if (lastSavedSettingsRef.current === '') {
+        lastSavedSettingsRef.current = settingsPayloadStr;
+        return;
+      }
+      if (lastSavedSettingsRef.current === settingsPayloadStr) return;
+
       clearTimeout(settingsSaveTimerRef.current);
       settingsSaveTimerRef.current = setTimeout(() => {
-        const { apiKey: _ignored, ...safeParams } = inputParams;
+        lastSavedSettingsRef.current = settingsPayloadStr;
         apiRequest('/api/vault/settings', {
           method: 'PUT',
-          body: JSON.stringify({ vault: vaultName, settings: { activeCtx, inputParams: safeParams } })
+          body: JSON.stringify({ vault: vaultName, settings: JSON.parse(settingsPayloadStr) })
         }).catch(() => {});
       }, 500);
-    }, [config, userId, activeCtx, inputParams, vaultName]);
+
+      return () => clearTimeout(settingsSaveTimerRef.current);
+    }, [config, userId, settingsPayloadStr, vaultName]);
 
     // Полінг активних блокувань і фонових завдань кожну секунду
     const prevLocksCountRef = useRef(0);
@@ -1265,6 +1285,7 @@
 
       const dynamicParams = {};
       Object.keys(config.params || {}).forEach(k => {if (inputParams[k] !== undefined) dynamicParams[k] = inputParams[k];});
+      const supportsThinking = !Array.isArray(config.thinking_models) || config.thinking_models.includes(inputParams.model);
 
       try {
         await flushPendingSave();
@@ -1279,13 +1300,13 @@
             model: inputParams.model || '',
             agenda: inputParams.agenda || '',
             temperature: Number(inputParams.temperature ?? config.default_temperature ?? 1.0),
-            thinking: inputParams.thinking || 'default',
+            thinking: supportsThinking ? (inputParams.thinking || 'default') : 'default',
             params: dynamicParams
           })
         });
 
         if (res.lock_key) { setActiveGenerations(prev => ({ ...prev, [res.lock_key]: true })); }
-        setPendingJobs(prev => ({
+        updatePendingJobs(prev => ({
           ...prev,
           [res.job_id]: { targetFolder, structure, hadCurrent: Boolean(currentParam), prompt: restoreInputOnError ? rawText : '' }
         }));
@@ -1298,7 +1319,7 @@
         }
         showErrorToast(err);
       }
-    }, [config, activeCtx, vaultName, inputParams, flushPendingSave]);
+    }, [config, activeCtx, vaultName, inputParams, flushPendingSave, updatePendingJobs]);
 
     const handleSendPrompt = useCallback(() => dispatchPrompt(promptText, true), [dispatchPrompt, promptText]);
 
