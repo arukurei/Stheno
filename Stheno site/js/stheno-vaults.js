@@ -141,8 +141,8 @@
     window.closeDeleteModal();
     if (!selectedVault) return;
     try {
-      await apiCall('/api/vaults', { method: 'DELETE', body: JSON.stringify({ name: selectedVault }) });
-      window.showToast?.('success', 'toast.success', 'toast.vault_deleted');
+      const { duration } = await apiCall('/api/vaults', { method: 'DELETE', body: JSON.stringify({ name: selectedVault }) });
+      window.showToast?.('success', 'toast.success', 'toast.vault_deleted', duration);
       await loadVaults();
     } catch (err) {
       if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
