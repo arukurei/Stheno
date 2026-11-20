@@ -96,6 +96,64 @@
       return n;
     });
 
+  /** Preserves folder collapsed/expanded states across server tree reloads, expanding path to revealFileId */
+  const mergeTreeOpenState = (prevTree, nextTree, revealFileId = null) => {
+    const collectOpenMap = (nodes, map = {}) => {
+      (nodes || []).forEach(n => {
+        if (n.type === 'folder') {
+          map[n.id] = n.isOpen;
+          if (n.children) collectOpenMap(n.children, map);
+        }
+      });
+      return map;
+    };
+    const applyOpenMap = (nodes, map, section, shouldRevealSection) =>
+      (nodes || []).map(n => {
+        if (n.type !== 'folder') return n;
+        const onRevealPath = shouldRevealSection && (n.id === `${section}-root` || revealFileId.startsWith(`${n.id}/`));
+        const isOpen = onRevealPath ? true : (n.id in map ? map[n.id] : n.isOpen);
+        return { ...n, isOpen, children: n.children ? applyOpenMap(n.children, map, section, shouldRevealSection) : [] };
+      });
+
+    const result = {};
+    Object.entries(nextTree || {}).forEach(([section, nodes]) => {
+      const prevNodes = prevTree?.[section];
+      const shouldRevealSection = Boolean(revealFileId && revealFileId.startsWith(`${section}/`));
+      result[section] = Array.isArray(nodes) && prevNodes
+        ? applyOpenMap(nodes, collectOpenMap(prevNodes), section, shouldRevealSection)
+        : nodes;
+    });
+    return result;
+  };
+
+  /** Collects IDs of all collapsed folders and applies them back on initial load */
+  const getCollapsedFolders = (tree) => {
+    const ids = [];
+    const walk = (nodes) => (nodes || []).forEach(n => {
+      if (n.type === 'folder') {
+        if (!n.isOpen) ids.push(n.id);
+        if (n.children) walk(n.children);
+      }
+    });
+    Object.values(tree || {}).forEach(nodes => { if (Array.isArray(nodes)) walk(nodes); });
+    return ids;
+  };
+
+  const applyCollapsedFolders = (tree, collapsedIds) => {
+    if (!Array.isArray(collapsedIds) || !collapsedIds.length) return tree;
+    const collapsedSet = new Set(collapsedIds);
+    const apply = (nodes) => (nodes || []).map(n => (
+      n.type === 'folder'
+        ? { ...n, isOpen: !collapsedSet.has(n.id), children: apply(n.children) }
+        : n
+    ));
+    const result = {};
+    Object.entries(tree || {}).forEach(([section, nodes]) => {
+      result[section] = Array.isArray(nodes) ? apply(nodes) : nodes;
+    });
+    return result;
+  };
+
   /** Resolves option lists directly from config.params (or config.models for API models) */
   const resolveOptionsList = (cfg, key) => {
     if (!cfg) return [];
@@ -909,10 +967,10 @@
     }, []);
 
     /** Fetches current file tree and disk quota from backend */
-    const refreshTreeFromServer = useCallback(async () => {
+    const refreshTreeFromServer = useCallback(async (revealFileId = null) => {
       try {
         const res = await apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`);
-        setTreeData(res.treeData || {});
+        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}, revealFileId));
         if (res.diskQuota) setDiskQuota(res.diskQuota);
       } catch (err) {
         showErrorToast(err);
@@ -931,6 +989,7 @@
         const prevJobs = pendingJobsRef.current;
         const remaining = {};
         let shouldRefreshTree = false;
+        let revealedPath = null;
         let jobsChanged = false;
 
         Object.entries(prevJobs).forEach(([jid, localInfo]) => {
@@ -954,6 +1013,7 @@
           if (sj.status === 'success') {
             if (localInfo.structure === 'chat') setOptimisticChat(null);
             if (sj.output_path) {
+              revealedPath = sj.output_path;
               setActiveCtx(ctx => ({
                 ...ctx,
                 activeFiles: { ...ctx.activeFiles, [localInfo.targetFolder]: sj.output_path }
@@ -973,7 +1033,7 @@
         });
 
         if (jobsChanged) updatePendingJobs(remaining);
-        if (shouldRefreshTree) refreshTreeFromServer();
+        if (shouldRefreshTree) refreshTreeFromServer(revealedPath);
 
         return Object.keys(nextLocks).length > 0;
       } catch {
@@ -989,13 +1049,12 @@
             apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`)
           ]);
 
-          setTreeData(treeRes.treeData || {});
+          const savedState = treeRes.vaultSettings || {};
+          setTreeData(applyCollapsedFolders(treeRes.treeData || {}, savedState.collapsedFolders));
           if (treeRes.diskQuota) setDiskQuota(treeRes.diskQuota);
 
           const uid = treeRes.user?.id || null;
           setUserId(uid);
-
-          const savedState = treeRes.vaultSettings || {};
           if (savedState?.activeCtx && cfg.modes?.[savedState.activeCtx.rootModeKey]) {
             setActiveCtx(savedState.activeCtx);
           } else {
@@ -1045,7 +1104,8 @@
     }, [vaultName, syncStatusFromServer, verifyAndSyncModels]);
 
     const { apiKey: _ignoredKey, ...safeInputParams } = inputParams;
-    const settingsPayloadStr = JSON.stringify({ activeCtx, inputParams: safeInputParams });
+    const collapsedFolders = getCollapsedFolders(treeData);
+    const settingsPayloadStr = JSON.stringify({ activeCtx, inputParams: safeInputParams, collapsedFolders });
 
     // Сохраняем выбранные параметры и открытые вкладки волта в SQLite (только при реальных изменениях)
     useEffect(() => {
@@ -1144,7 +1204,7 @@
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, parent_id: parentId, target_folder: targetFolder, structure })
         });
-        setTreeData(res.treeData || {});
+        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}, res.id));
         if (res.diskQuota) setDiskQuota(res.diskQuota);
         setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: res.id } }));
       } catch (err) {
@@ -1165,14 +1225,14 @@
             method: 'POST',
             body: JSON.stringify({ vault: vaultName, parent_id: `${nameModal.targetFolder}-root`, target_folder: nameModal.targetFolder, name: val })
           });
-          setTreeData(res.treeData || {});
+          setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
           window.showToast?.('success', 'toast.success', 'toast.created', res._toastDuration);
         } else if (nameModal.mode === 'rename') {
           const res = await apiRequest('/api/vault/rename', {
             method: 'PATCH',
             body: JSON.stringify({ vault: vaultName, id: nameModal.targetId, new_name: val })
           });
-          setTreeData(res.treeData || {});
+          setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
           const { targetFolder, activeFileId } = resolveModeContext(config, activeCtx);
           if (activeFileId === nameModal.targetId && res.new_id) {
             setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: res.new_id } }));
@@ -1191,7 +1251,7 @@
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, id: ctxMenu.targetId })
         });
-        setTreeData(res.treeData || {});
+        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
         if (res.diskQuota) setDiskQuota(res.diskQuota);
         window.showToast?.('success', 'toast.success', 'toast.copied', res._toastDuration);
       } catch (err) {
@@ -1205,7 +1265,7 @@
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, id: ctxMenu.targetId })
         });
-        setTreeData(res.treeData || {});
+        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
         if (res.diskQuota) setDiskQuota(res.diskQuota);
         const { targetFolder } = resolveModeContext(config, activeCtx);
         if (res.new_id) {
@@ -1230,7 +1290,7 @@
           method: 'DELETE',
           body: JSON.stringify({ vault: vaultName, id: ctxMenu.targetId })
         });
-        setTreeData(res.treeData || {});
+        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
         if (res.diskQuota) setDiskQuota(res.diskQuota);
 
         const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
@@ -1340,7 +1400,7 @@
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, id: sourceId, target_parent_id: targetParentId })
         });
-        setTreeData(res.treeData || {});
+        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}, res.new_id));
 
         if (config && res.new_id) {
           const { targetFolder, activeFileId } = resolveModeContext(config, activeCtx);
@@ -1394,7 +1454,7 @@
             optimisticChat={optimisticChat}
             activeGenerations={activeGenerations}
             onFileContentChange={handleFileContentChange}
-            onCreateNewFile={(tf, st) => handleAddFile(`${tf}-root`, tf, st)}
+            onCreateNewFile={(tf, st) => handleAddFile('', tf, st)}
             onSaveChatMessages={handleSaveChatMessages}
             onRegenerateMessage={handleRegenerateMessage}
           />

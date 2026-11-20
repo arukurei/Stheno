@@ -243,13 +243,14 @@ def create_manual_file(ctx: vault.VaultContext, parent_id: str, target_folder: s
     base_dir = ctx.vault_path / target_folder
     base_dir.mkdir(parents=True, exist_ok=True)
 
-    is_root = (not parent_id) or (parent_id == f"{target_folder}-root")
-    if structure == "sequence" and is_root:
+    if structure == "sequence" and parent_id == f"{target_folder}-root":
         nums = [int(d.name) for d in base_dir.iterdir() if d.is_dir() and d.name.isascii() and d.name.isdigit()]
         next_num = max(nums, default=0) + 1
         target_dir = base_dir / str(next_num)
         target_dir.mkdir(parents=True, exist_ok=True)
-    elif is_root:
+    elif structure == "sequence" and not parent_id:
+        target_dir = vault.resolve_next_sequence_dir(base_dir)
+    elif not parent_id or parent_id == f"{target_folder}-root":
         target_dir = base_dir
     else:
         target_dir = resolve_safe_vault_subpath(ctx, parent_id)
