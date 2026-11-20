@@ -216,7 +216,7 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list
 
 
 def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -> tuple[str, str | None]:
-    """Сохраняет результат генерации в чат, отчёт аудита или черновик и возвращает (output_path, draft_id)."""
+    """Сохраняет результат генерации в чат, в текущий файл или новый черновик и возвращает (output_path, draft_id)."""
     output_type = plan["output_type"]
     current_path = plan["current_path"]
     target_folder = plan["target_folder"]
@@ -233,6 +233,13 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
 
         return chat_file.relative_to(ctx.vault_path).as_posix(), None
 
+    if plan["new_if_empty"] and current_path and current_path.exists() and not plan["focus_slots"]:
+        cur_meta, cur_body = vault.read_frontmatter(current_path)
+        updated_text = f"{cur_body.strip()}\n\n{ai_text.strip()}" if cur_body.strip() else ai_text.strip()
+        if cur_meta and "_yaml_error" not in cur_meta: vault.write_with_frontmatter(current_path, cur_meta, updated_text)
+        else:                                          current_path.write_text(updated_text, encoding="utf-8")
+        return current_path.relative_to(ctx.vault_path).as_posix(), None
+
     target_dir = vault.determine_draft_target_dir(
         ctx=ctx,
         structure=plan["structure"],
@@ -240,9 +247,7 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
         new_if_empty=plan["new_if_empty"],
         current_path=current_path
         )
-    if plan["focus_slots"]:                     final_text = prompts.unpack_slots_and_patch(plan["current_text"], ai_text, plan["focus_slots"])
-    elif plan["new_if_empty"] and current_path: final_text = f"{plan['current_text'].strip()}\n\n{ai_text.strip()}"
-    else:                                       final_text = ai_text.strip()
+    final_text = prompts.unpack_slots_and_patch(plan["current_text"], ai_text, plan["focus_slots"]) if plan["focus_slots"] else ai_text.strip()
 
     draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, plan["mode"])
     return draft_path.relative_to(ctx.vault_path).as_posix(), draft_path.stem.split("_")[-1]
@@ -314,7 +319,8 @@ def _run_slot_worker(ctx: vault.VaultContext, slot_num: int, meta: dict, body: s
         res = execute_generation(ctx, plan)
 
         if res["output_type"] == "chat": msg = f"✔ Ответ: {res['output_path']}"
-        else:                            msg = f"✔ Черновик: {res['output_path']} (/star {res['draft_id']})"
+        elif res["draft_id"]:            msg = f"✔ Черновик: {res['output_path']} (/star {res['draft_id']})"
+        else:                            msg = f"✔ Обновлено: {res['output_path']}"
 
         TASK_MANAGER.mark_finished(slot_num, "SUCCESS", msg)
     except ResourceLockedError as e:
