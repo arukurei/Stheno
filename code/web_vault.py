@@ -1,4 +1,6 @@
 import re
+import base64
+import shutil
 from pathlib import Path
 
 import settings
@@ -36,7 +38,7 @@ def resolve_web_vault(vault_name: str, user_id: int | None = None, create: bool 
     if base_dir not in target_path.parents: raise PathTraversalSecurityError(vault_name)
 
     ctx = vault.VaultContext(target_path)
-    if create and not vault.is_vault_ready(ctx): vault.run_setup(ctx)
+    if create and not vault.is_vault_ready(ctx, require_cli_files=False): vault.run_setup(ctx, include_cli_files=False)
     return ctx
 
 
@@ -67,6 +69,46 @@ def list_user_vaults(user_id: int) -> list[dict]:
             "modified": int(last_mtime),
             })
     return vaults_info
+
+
+def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple[str, list[dict]]:
+    """Импортирует локальную папку как новый волт пользователя, сохраняя структуру как есть."""
+    safe_name = sanitize_vault_name(vault_name, fallback="Imported_Vault")
+    user_root = get_user_vaults_root(user_id)
+    target_path = (user_root / safe_name).resolve()
+    if user_root not in target_path.parents: raise PathTraversalSecurityError(vault_name)
+    if target_path.exists(): raise NameCollisionError(safe_name, safe_name)
+
+    decoded_files: list[tuple[str, bytes]] = []
+    total_import_bytes = 0
+    for item in files:
+        raw_rel = str(item.get("path") or "").replace("\\", "/").strip().lstrip("/")
+        if not raw_rel: continue
+        rel_parts = Path(raw_rel).parts
+        if not rel_parts or any(part in ("", ".", "..") for part in rel_parts): raise PathTraversalSecurityError(raw_rel)
+        if rel_parts[0] == "logs": continue
+
+        raw_bytes = base64.b64decode(item.get("content_b64") or "")
+        total_import_bytes += len(raw_bytes)
+        decoded_files.append((raw_rel, raw_bytes))
+
+    used_bytes = get_user_used_bytes(user_id)
+    limit_bytes = settings.WEB_STORAGE_LIMIT_MB * 1024 * 1024
+    if used_bytes + total_import_bytes > limit_bytes: raise StorageLimitExceededError(used_bytes, limit_bytes)
+
+    ctx = vault.VaultContext(target_path)
+    try:
+        for rel_str, raw_bytes in decoded_files:
+            dest = (target_path / rel_str).resolve()
+            if not ctx.is_inside_vault(dest): raise PathTraversalSecurityError(rel_str)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(raw_bytes)
+
+        vault.run_setup(ctx, include_cli_files=False)
+    except Exception:
+        if target_path.exists(): shutil.rmtree(target_path, ignore_errors=True); raise
+
+    return safe_name, list_user_vaults(user_id)
 
 
 def resolve_safe_vault_subpath(ctx: vault.VaultContext, rel_path: str) -> Path:

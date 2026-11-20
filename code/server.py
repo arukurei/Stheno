@@ -139,6 +139,16 @@ class VaultRenameRequest(BaseModel):
 class VaultSettingsSaveRequest(BaseModel):
     vault: str = "Vault_1"
     settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class VaultImportFile(BaseModel):
+    path: str
+    content_b64: str = ""
+
+
+class VaultImportRequest(BaseModel):
+    name: str = "Imported_Vault"
+    files: list[VaultImportFile] = Field(default_factory=list)
 #endregion
 
 
@@ -286,6 +296,14 @@ def create_user_vault(req: VaultNameRequest, request: Request):
     if (user_root / safe_name).exists(): raise NameCollisionError(safe_name, safe_name)
     web_vault.resolve_web_vault(safe_name, user_id=user["id"])
     return {"name": safe_name, "vaults": web_vault.list_user_vaults(user["id"])}
+
+
+@app.post("/api/vaults/import")
+def import_user_vault(req: VaultImportRequest, request: Request):
+    user = _require_user(request)
+    safe_name, vaults = web_vault.import_user_vault(user["id"], req.name, [{"path": f.path, "content_b64": f.content_b64} for f in req.files])
+    used_bytes = sum(v["sizeBytes"] for v in vaults)
+    return {"name": safe_name, "vaults": vaults, "diskQuota": {"usedMB": round(used_bytes / (1024 * 1024), 2), "totalMB": settings.WEB_STORAGE_LIMIT_MB},}
 
 
 @app.patch("/api/vaults/rename")
@@ -587,6 +605,7 @@ def get_vault_status(request: Request, vault_name: str = "Vault_1"):
 TOAST_SUCCESS_PATHS = {
     "/api/settings",
     "/api/vaults",
+    "/api/vaults/import",
     "/api/vaults/rename",
     "/api/vault/folder",
     "/api/vault/rename",

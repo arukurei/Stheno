@@ -44,14 +44,16 @@ class VaultContext:
         try: target_path.resolve().relative_to(self.vault_path); return True
         except (ValueError, RuntimeError): return False
 
-def is_vault_ready(ctx: VaultContext) -> bool:
+def is_vault_ready(ctx: VaultContext, require_cli_files: bool = True) -> bool:
+    core_dirs = (ctx.chapters_dir, ctx.lore_dir, ctx.stheno_dir, ctx.refs_dir)
+    if not all(d.exists() for d in core_dirs): return False
+    if not require_cli_files: return True
     inputs_ready = all(f.exists() for f in ctx.input_files.values())
-    core_dirs = (ctx.chapters_dir, ctx.lore_dir, ctx.stheno_dir)
-    return inputs_ready and ctx.config_file.exists() and all(d.exists() for d in core_dirs)
+    return inputs_ready and ctx.config_file.exists()
 
 
 #region blue Vault State & Setup
-def run_setup(ctx: VaultContext) -> list[str]:
+def run_setup(ctx: VaultContext, include_cli_files: bool = True) -> list[str]:
     created = []
     ctx.vault_path.mkdir(parents=True, exist_ok=True)
 
@@ -60,15 +62,16 @@ def run_setup(ctx: VaultContext) -> list[str]:
         d.mkdir(parents=True, exist_ok=True)
         if was_missing: created.append(str(d.relative_to(ctx.vault_path)) + "/")
 
-    default_schema = get_default_input_schema()
-    for input_path in ctx.input_files.values():
-        if not input_path.exists():
-            write_with_frontmatter(input_path, default_schema, "")
-            created.append(input_path.name)
+    if include_cli_files:
+        default_schema = get_default_input_schema()
+        for input_path in ctx.input_files.values():
+            if not input_path.exists():
+                write_with_frontmatter(input_path, default_schema, "")
+                created.append(input_path.name)
 
-    if not ctx.config_file.exists():
-        sync_vault_config(ctx)
-        created.append(ctx.config_file.name)
+        if not ctx.config_file.exists():
+            sync_vault_config(ctx)
+            created.append(ctx.config_file.name)
 
     return created
 

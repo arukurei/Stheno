@@ -11,9 +11,11 @@
   const nameForm = document.getElementById('vault-name-form');
   const nameInput = document.getElementById('vault-name-input');
   const nameTitle = document.getElementById('vault-name-modal-title');
+  const importInput = document.getElementById('vault-import-input');
 
   let selectedVault = '';
   let nameModalMode = 'create';
+  let lastQuota = { usedMB: 0, totalMB: 10 };
 
   const t = (key) => (window.t ? window.t(key) : key);
 
@@ -39,6 +41,7 @@
 
   const renderQuota = (q) => {
     if (!q) return;
+    lastQuota = q;
     const percent = Math.min(100, Math.round((q.usedMB / q.totalMB) * 100));
     const isGb = q.totalMB >= 1024;
     const totalVal = isGb ? (q.totalMB / 1024).toFixed(0) : q.totalMB;
@@ -55,6 +58,7 @@
     if (!vaults.length) {
       const emptyLi = document.createElement('li');
       emptyLi.style.cssText = 'color:var(--text-muted);text-align:center;margin:auto;font-weight:600;';
+      emptyLi.setAttribute('data-i18n', 'vaults.empty');
       emptyLi.textContent = t('vaults.empty');
       listEl.appendChild(emptyLi);
       return;
@@ -173,6 +177,63 @@
         window.showToast?.('success', 'toast.success', 'toast.vault_renamed', duration);
       }
       window.closeNameModal();
+      await loadVaults();
+    } catch (err) {
+      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
+    }
+  });
+
+  const toBase64 = (buf) => {
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    }
+    return btoa(binary);
+  };
+
+  window.triggerImportFolder = () => {
+    if (!importInput) return;
+    importInput.value = '';
+    importInput.click();
+  };
+
+  importInput?.addEventListener('change', async () => {
+    const fileList = Array.from(importInput.files || []);
+    importInput.value = '';
+    if (!fileList.length) return;
+
+    const firstRel = fileList[0].webkitRelativePath || fileList[0].name;
+    const folderName = firstRel.split('/')[0] || 'Imported_Vault';
+
+    let totalBytes = 0;
+    const filesToSend = [];
+    for (const f of fileList) {
+      const parts = (f.webkitRelativePath || f.name).split('/');
+      const relParts = parts.length > 1 ? parts.slice(1) : parts;
+      if (relParts[0] === 'logs') continue;
+      totalBytes += f.size;
+      filesToSend.push({ file: f, relPath: relParts.join('/') });
+    }
+
+    const freeBytes = (lastQuota.totalMB - lastQuota.usedMB) * 1024 * 1024;
+    if (totalBytes > freeBytes) {
+      window.showToast?.('error', 'toast.error', 'err.1008');
+      return;
+    }
+
+    try {
+      const payloadFiles = await Promise.all(
+        filesToSend.map(async ({ file, relPath }) => ({
+          path: relPath,
+          content_b64: toBase64(await file.arrayBuffer())
+        }))
+      );
+      const { duration } = await apiCall('/api/vaults/import', {
+        method: 'POST',
+        body: JSON.stringify({ name: folderName, files: payloadFiles })
+      });
+      window.showToast?.('success', 'toast.success', 'toast.vault_imported', duration);
       await loadVaults();
     } catch (err) {
       if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data), err.duration);

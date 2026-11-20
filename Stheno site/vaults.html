@@ -82,7 +82,8 @@
             <span class="obsidian-title" data-i18n="vaults.open_title">Open folder as vault</span>
             <span class="obsidian-desc" data-i18n="vaults.open_desc">Choose an existing folder containing Markdown files.</span>
           </div>
-          <button type="button" class="obsidian-btn btn-open-grey" onclick="window.showToast?.('info', 'toast.info', 'toast.local_only')" data-i18n="vaults.open_btn">Open</button>
+          <button type="button" class="obsidian-btn btn-open-grey" onclick="triggerImportFolder()" data-i18n="vaults.open_btn">Open</button>
+          <input type="file" id="vault-import-input" webkitdirectory directory multiple hidden>
         </div>
 
         <hr class="obsidian-divider">
