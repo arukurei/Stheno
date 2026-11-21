@@ -1,3 +1,4 @@
+import re
 import time
 import warnings
 import settings
@@ -17,7 +18,6 @@ from errors import (GeminiTimeoutError,
                     GeminiModelNotFoundError,
                     ApiKeyMissingError,
                     ApiKeyInvalidError)
-from textwrap import dedent
 
 
 RETRYABLE_MARKERS = ("503", "unavailable", "overloaded", "high demand")
@@ -204,56 +204,77 @@ def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
 #endregion blue
 
 
-def dump_knowledge_if_enabled(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, bg_blocks: list[str], active_payload: str, media_paths: list | None = None) -> None:
-    """Если существует knowledge.md, перезаписывает его полным снимком контекста"""
+MODEL_ACK_TEXT = "Справочные материалы и контекст изучены. Жду задачу."
+
+
+def _wrap_code_block(text: str, lang: str = "markdown") -> str:
+    """Оборачивает текст в кодовый блок с достаточным числом бэктиков, чтобы внутренние ``` не ломали разметку."""
+    runs = re.findall(r"`+", text)
+    fence = "`" * max(4, max((len(r) for r in runs), default=0) + 1)
+    return f"{fence}{lang}\n{text}\n{fence}" if text else f"{fence}{lang}\n{fence}"
+
+
+def dump_knowledge_snapshot(
+    ctx: vault.VaultContext,
+    settings_dict: dict,
+    system_instruction: str,
+    bg_blocks: list[str],
+    active_payload: str,
+    media_paths: list | None = None,
+    mode: str = "",
+    ) -> None:
+    """Всегда сохраняет в logs/knowledge.md точный снимок того, что получил ИИ (1-в-1)."""
+    ctx.logs_dir.mkdir(parents=True, exist_ok=True)
     knowledge_file = ctx.logs_dir / "knowledge.md"
-    if not knowledge_file.exists(): return
 
-    content = dedent("""\
-        # Снимок полного контекста запроса (Knowledge Snapshot)
-        > **Сгенерирован:** {ts}  
-        > **Модель:** `{model}` | **Температура:** `{temperature}`
+    has_bg = bool(bg_blocks)
+    structure_desc = "3 хода (`user` -> `model` -> `user`)" if has_bg else "1 ход (`user`)"
+    mode_line = f"> - **Режим:** `{mode}`\n" if mode else ""
 
-        ---
+    sections = [
+        "# Knowledge Snapshot\n\n"
+        "> [!INFO] Параметры запроса (только для просмотра, модель это не видит)\n"
+        f"> - **Время:** {time.strftime('%Y-%m-%dT%H:%M:%S')}\n"
+        f"{mode_line}"
+        f"> - **Модель:** `{settings_dict.get('model')}` | **Temperature:** `{settings_dict.get('temperature')}` | **Thinking:** `{settings_dict.get('thinking', 'default')}` | **Safety:** `BLOCK_NONE`\n"
+        f"> - **Структура `contents`:** {structure_desc}",
 
-        ## 1. Системная инструкция (System Instruction)
-        ```markdown
-        {system_instruction}
-        ```
+        "## System Instruction (`config.system_instruction`)\n\n"
+        "> [!ABSTRACT] Передано моделью системной инструкцией (1 в 1)\n\n"
+        + _wrap_code_block(system_instruction, "markdown"),
+        ]
 
-        ---
+    turn_idx = 0
+    if has_bg:
+        sections.append(
+            f"## Ход 1 — `contents[{turn_idx}]` (`role: \"user\"`)\n\n"
+            "> [!ABSTRACT] Пассивный фон: `parts[0]` (text)\n\n"
+            + _wrap_code_block("\n\n".join(bg_blocks), "markdown")
+            )
+        turn_idx += 1
 
-        ## 2. Диалоговый ход 1: User (Пассивный фон / Background Context)
-        {bg_section}
+        sections.append(
+            f"## Ход 2 — `contents[{turn_idx}]` (`role: \"model\"`)\n\n"
+            "> [!ABSTRACT] Симулированное подтверждение: `parts[0]` (text)\n\n"
+            + _wrap_code_block(MODEL_ACK_TEXT, "text")
+            )
+        turn_idx += 1
 
-        ---
+    active_section = (
+        f"## Ход {turn_idx + 1} — `contents[{turn_idx}]` (`role: \"user\"`)\n\n"
+        "> [!ABSTRACT] Активная задача: `parts[0]` (text)\n\n"
+        + _wrap_code_block(active_payload, "markdown")
+        )
+    if media_paths:
+        files_lines = "\n".join(f"> - `{p}`" for p in media_paths)
+        active_section += f"\n\n> [!NOTE] Прикреплённые файлы: `parts[1..{len(media_paths)}]` (Google Files API)\n{files_lines}"
+    sections.append(active_section)
 
-        ## 3. Диалоговый ход 2: Model (Симулированное подтверждение)
-        ```text
-        Справочные материалы и контекст изучены. Жду задачу.
-        ```
-
-        ---
-
-        ## 4. Диалоговый ход 3: User (Активная задача / Active Task)
-        {active_payload}
-
-        ### ПРИКРЕПЛЕННЫЕ МЕДИАФАЙЛЫ (Files API):
-        {media_list_str}
-    """).format(
-        ts=time.strftime("%Y-%m-%dT%H:%M:%S"),
-        model=settings_dict.get("model"),
-        temperature=settings_dict.get("temperature"),
-        system_instruction=system_instruction.strip(),
-        bg_section="\n\n".join(bg_blocks) if bg_blocks else "*(Пассивный фон пуст)*",
-        active_payload=active_payload,
-        media_list_str="\n".join(f"- `{p}`" for p in (media_paths or [])) if media_paths else "Нет")
-
-    try: knowledge_file.write_text(content, encoding="utf-8")
+    try: knowledge_file.write_text("\n\n---\n\n".join(sections) + "\n", encoding="utf-8")
     except Exception: pass
 
 
-def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str, active_context: str, user_text: str, media_paths: list | None = None, history_text: str | None = None) -> tuple[str, int]:
+def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str, active_context: str, user_text: str, media_paths: list | None = None, history_text: str | None = None, mode: str = "") -> tuple[str, int]:
     """
     Вызов Gemini с ролевым разделением контекста:
     - Ход 1 (User): пассивная база знаний, лор, канон, история.
@@ -269,7 +290,7 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
     if background_context: bg_blocks.append(background_context)
     if bg_blocks:
         contents.append(genai_types.Content(role="user", parts=[genai_types.Part.from_text(text="\n\n".join(bg_blocks))]))
-        contents.append(genai_types.Content(role="model", parts=[genai_types.Part.from_text(text="Справочные материалы и контекст изучены. Жду задачу.")]))
+        contents.append(genai_types.Content(role="model", parts=[genai_types.Part.from_text(text=MODEL_ACK_TEXT)]))
 
     # 2. Формируем активный контекст задачи
     active_blocks = []
@@ -288,13 +309,15 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
 
     contents.append(genai_types.Content(role="user", parts=active_parts))
 
-    dump_knowledge_if_enabled( # Снимок полного контекста в knowledge.md (только если файл существует в logs/)
+    dump_knowledge_snapshot(
         ctx=ctx,
         settings_dict=settings_dict,
         system_instruction=system_instruction,
         bg_blocks=bg_blocks,
         active_payload=active_payload,
-        media_paths=media_paths)
+        media_paths=media_paths,
+        mode=mode,
+        )
 
     try:
         start_time = time.perf_counter()

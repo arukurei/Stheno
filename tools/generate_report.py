@@ -6,9 +6,7 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser(description="Генерация читаемого отчета из логов Stheno")
-    parser.add_argument("vault", nargs="?", default="",
-                        help="Путь к хранилищу (опционально, иначе берется из настроек)")
-    parser.add_argument("--version", help="Фильтровать логи по версии промпта (например, edit-v2)")
+    parser.add_argument("vault", nargs="?", default="", help="Путь к хранилищу (опционально, иначе берется из настроек)")
     args = parser.parse_args()
 
     # Попытка найти хранилище
@@ -39,9 +37,6 @@ def main():
             except json.JSONDecodeError:
                 pass
 
-    if args.version:
-        records = [r for r in records if r.get("prompt_version") == args.version]
-
     if not records:
         print("Нет подходящих записей для формирования отчета.")
         sys.exit(0)
@@ -56,7 +51,7 @@ def main():
         f.write(f"Сгенерирован: {records[0].get('timestamp', 'unknown')} | Всего записей: {len(records)}\n\n")
 
         for i, r in enumerate(records, 1):
-            f.write(f"## [{i}] {r.get('timestamp')} | {r.get('mode')} ({r.get('prompt_version')})\n")
+            f.write(f"## [{i}] {r.get('timestamp')} | {r.get('mode')}\n")
             f.write(
                 f"- **Модель:** `{r.get('model')}` | **Температура:** `{r.get('temperature')}` | **Latency:** `{r.get('latency_ms')} ms`\n")
             if r.get("output_path"):

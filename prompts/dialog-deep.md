@@ -1,11 +1,3 @@
----
-context:
-  - current
-  - focus
-  - pinned
-output: "draft"
----
-<!-- prompt_version: dialog-deep-v2 -->
 Ты — ведущий драматический сценарист.
 
 ТВОЯ ЗАДАЧА:

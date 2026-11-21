@@ -9,7 +9,6 @@ FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?\n)---\s*\n?(.*)$", re.DOTALL)
 FOCUS_TEXT_RE = re.compile(r"==(.*?)==", re.DOTALL)
 FOCUS_CALLOUT_RE = re.compile(r'(> \[!FOCUS\][^\n]*(?:\n|$)(?:>.*(?:\n|$))*)', re.MULTILINE)
 CALLOUT_RE = re.compile(r'(> \[!([A-Za-z0-9_-]+)\][^\n]*(?:\n|$)(?:>.*(?:\n|$))*)', re.MULTILINE)
-PROMPT_VERSION_RE = re.compile(r"^<!--\s*prompt_version:\s*(\S+)\s*-->\n?")
 CLEAN_SCRATCHPAD_RE = re.compile(r"<(analysis|thought|scratchpad)>.*?</\1>", re.DOTALL | re.IGNORECASE)
 SLOT_UNPACK_RE = re.compile(r"<<<SLOT_(\d+)>>>(.*?)<<<END_SLOT_\1>>>", re.DOTALL)
 
@@ -122,14 +121,7 @@ def load_prompt_recipe(mode: str, params: dict | None = None):
     prompt_file = _get_file_path(mode_entry["file"], PROMPTS_DIR)
     if not prompt_file: raise FileNotFoundError(f"Файл промпта для режима '{mode}' не найден на диске ({mode_entry['file']})")
 
-    raw_prompt = prompt_file.read_text(encoding="utf-8").lstrip("\ufeff")
-    file_meta, body = parse_frontmatter(raw_prompt)
-    instruction = body.strip()
-
-    version_match = PROMPT_VERSION_RE.match(instruction)
-    prompt_version = version_match.group(1) if version_match else "unversioned"
-    if version_match:
-        instruction = instruction[version_match.end():].lstrip()
+    instruction = prompt_file.read_text(encoding="utf-8").lstrip("\ufeff").strip()
 
     active_params = params or {}
     for param_key, cfg in get_params_config().items():
@@ -157,8 +149,7 @@ def load_prompt_recipe(mode: str, params: dict | None = None):
         instruction = instruction.replace(placeholder, snippet)
 
     meta = {k: v for k, v in mode_entry.items() if k != "file"}
-    if isinstance(file_meta, dict) and "_yaml_error" not in file_meta: meta.update(file_meta)
-    return meta, instruction.strip(), prompt_version
+    return meta, instruction.strip()
 #endregion blue
 
 

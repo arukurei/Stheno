@@ -122,7 +122,7 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
     active_params = {k: str(meta.get(k) or "").strip() for k in prompts.get_params_config()}
 
     try:
-        prompt_meta, system_instruction, prompt_version = prompts.load_prompt_recipe(mode=mode, params=active_params)
+        prompt_meta, system_instruction = prompts.load_prompt_recipe(mode=mode, params=active_params)
     except FileNotFoundError as e:
         raise UnknownModeError(mode) from e
 
@@ -162,7 +162,6 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
         "mode": mode,
         "params": active_params,
         "output_type": output_type,
-        "prompt_version": prompt_version,
         "system_instruction": system_instruction,
         "structure": structure,
         "target_folder": target_folder,
@@ -266,7 +265,6 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "mode": plan["mode"],
         "params": plan["params"],
-        "prompt_version": plan["prompt_version"],
         "model": settings_dict["model"],
         "temperature": settings_dict["temperature"],
         "system_instruction": plan["system_instruction"],
@@ -292,6 +290,7 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
                 user_text=plan["user_text"],
                 media_paths=media_paths,
                 history_text=history_text,
+                mode=plan["mode"],
                 )
             log_entry["raw_response_text"] = ai_out
             log_entry["latency_ms"] = latency_ms

@@ -1,11 +1,3 @@
----
-context:
-  - current
-  - focus
-  - pinned
-output: "draft"
----
-<!-- prompt_version: dialog-v5 -->
 # РОЛЬ И ЦЕЛЬ
 Ты — сценарист и мастер кинематографичного психологического диалога.
 

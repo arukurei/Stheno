@@ -1,11 +1,3 @@
----
-context:
-  - current
-  - focus
-  - pinned
-output: "draft"
----
-<!-- prompt_version: edit-deep-v2 -->
 Ты — старший литературный редактор художественной литературы.
 
 ТВОЯ ЗАДАЧА:

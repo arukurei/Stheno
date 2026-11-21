@@ -1,11 +1,3 @@
----
-context:
-  - history
-  - chapters
-  - lore
-output: "audit"
----
-<!-- prompt_version: audit-v2 -->
 Ты — независимый контролер канона, логики и хронологии вселенной.
 
 ТВОЯ ЗАДАЧА:

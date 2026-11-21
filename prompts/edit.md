@@ -1,11 +1,3 @@
----
-context:
-  - current
-  - focus
-  - pinned
-output: "draft"
----
-<!-- prompt_version: edit-v6 -->
 # РОЛЬ И ЦЕЛЬ
 Ты — бескомпромиссный литературный редактор и стилист.
 
