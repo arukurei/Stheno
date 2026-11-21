@@ -344,10 +344,8 @@ def find_draft_by_id(ctx: VaultContext, draft_id: int) -> Path | None:
 
 def _disable_canon(path: Path) -> None:
     """Снимает флаг canon: true с файла, если он активен и frontmatter валиден."""
-    meta, body = read_frontmatter(path)
-    if "_yaml_error" not in meta and is_canon(meta):
-        meta["canon"] = False
-        write_with_frontmatter(path, meta, body)
+    meta, _ = read_frontmatter(path)
+    if "_yaml_error" not in meta and is_canon(meta): update_yaml_field(path, "canon", False)
 
 
 def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> Path:
@@ -362,8 +360,7 @@ def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> 
 
     next_canon = (not is_canon(meta)) if toggle else True
     if not next_canon:
-        meta["canon"] = False
-        write_with_frontmatter(target_path, meta, body)
+        update_yaml_field(target_path, "canon", False)
         return target_path
 
     parent = target_path.parent
@@ -377,8 +374,7 @@ def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> 
 
     # Переименовываем только нетронутые системные файлы draft_N.md
     if not DRAFT_FILENAME_RE.match(target_path.name):
-        meta["canon"] = True
-        write_with_frontmatter(target_path, meta, body)
+        update_yaml_field(target_path, "canon", True)
         return target_path
 
     if structure == "wiki":
