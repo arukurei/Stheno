@@ -73,8 +73,6 @@ def cmd_status(ctx: vault.VaultContext):
 
 def cmd_setup(ctx: vault.VaultContext):
     created = vault.run_setup(ctx)
-    vault.sync_vault_config(ctx)
-    vault.sync_input_files(ctx)
     if created: msg = f"[green]✔ Созданы недостающие элементы:[/green]\n[#6c7086]└─ {', '.join(created)}[/#6c7086]"
     else:       msg = "[green]✔ Все элементы хранилища уже на месте[/green]"
     set_message(msg, border_color=COLORS["green"], title="[bold green]Setup[/bold green]")

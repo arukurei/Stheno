@@ -72,10 +72,11 @@ def run_setup(ctx: VaultContext, include_cli_files: bool = True) -> list[str]:
         sync_input_files(ctx)
 
         if not ctx.config_file.exists():
-            sync_vault_config(ctx)
             created.append(ctx.config_file.name)
+        sync_vault_config(ctx)
 
     return created
+
 
 def get_default_input_schema() -> dict:
     """Собирает input_N.md напрямую из input_schema и params в prompts.yaml."""
@@ -93,45 +94,20 @@ def get_default_input_schema() -> dict:
 
     return schema
 
-def sync_input_files(ctx: VaultContext) -> list[str]:
-    """
-    Синхронизирует набор полей в input_1..3.md со схемой:
-    добавляет новые поля с дефолтными значениями, удаляет удаленные из схемы и сохраняет значения пользователя.
-    """
+
+def sync_input_files(ctx: VaultContext) -> None:
+    """Синхронизирует ключи frontmatter в input_1..3.md со схемой из prompts.yaml."""
     default_schema = get_default_input_schema()
-    allowed_keys = list(default_schema.keys())
-    allowed_set = set(allowed_keys)
-    optional_keys = {"api_key"}  # сохраняем, если пользователь явно задал свой ключ в конкретном слоте
-    updated = []
 
     for slot_path in ctx.input_files.values():
         if not slot_path.exists(): continue
         meta, body = read_frontmatter(slot_path)
         if "_yaml_error" in meta: continue
 
-        new_meta = {}
-        changed = False
-
-        # 1. Проверяем наличие удаленных из схемы полей
-        for k in meta:
-            if k not in allowed_set and k not in optional_keys: changed = True
-
-        # 2. Переносим разрешенные поля в порядке схемы, отсутствующие — инициализируем дефолтом
-        for k, default_val in default_schema.items():
-            if k in meta:
-                new_meta[k] = meta[k]
-            else:
-                new_meta[k] = default_val
-                changed = True
-
-        # Сохраняем опциональный api_key, если он был задан
+        new_meta = {k: meta.get(k, default_val) for k, default_val in default_schema.items()}
         if "api_key" in meta and "api_key" not in new_meta: new_meta["api_key"] = meta["api_key"]
 
-        if changed or list(meta.keys()) != list(new_meta.keys()):
-            write_with_frontmatter(slot_path, new_meta, body)
-            updated.append(slot_path.name)
-
-    return updated
+        if list(meta.keys()) != list(new_meta.keys()): write_with_frontmatter(slot_path, new_meta, body)
 
 
 def sync_vault_config(ctx: VaultContext) -> None:
