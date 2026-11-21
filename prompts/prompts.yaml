@@ -19,6 +19,7 @@ sidebar_layout:
     - style
     - tone
     - view
+    - camera
     - thinking
     - temperature
   footer:
@@ -168,7 +169,7 @@ params:
     options:
       en: en.md
       ru: ru.md
-      ua:
+      ua: ua.md
 
   style:
     dir: styles
@@ -180,12 +181,27 @@ params:
   tone:
     dir: tones
     placeholder: "{{TONE_RULES}}"
-    default: ""
+    default: auto
+    options:
+      none:
+
+    camera:
+      dir: camera
+      placeholder: "{{CAMERA_RULES}}"
+      default: auto
+      options:
+        off:
+        cinema: cinema.md
 
   view:
     dir: views
     placeholder: "{{VIEW_RULES}}"
-    default: ""
+    default: auto
+    options:
+      third: third.md
+      first: first.md
+      omniscient_author: omniscient_author.md
+      second: second.md
 
 
 input_schema:

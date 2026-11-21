@@ -240,6 +240,7 @@ def unpack_slots_and_patch(clean_template: str, llm_response: str, slots: list[d
 ACK_MESSAGES: dict[str, str] = {
     "en": "Reference materials and context reviewed. Ready for the task.",
     "ru": "Справочные материалы и контекст изучены. Жду задачу.",
+    "ua": "Довідкові матеріали та контекст вивчено. Чекаю на завдання.",
     }
 
 
