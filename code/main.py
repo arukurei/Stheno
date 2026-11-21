@@ -71,18 +71,23 @@ def cmd_status(ctx: vault.VaultContext):
     LAST_MESSAGE = ui.render_drafts_table(drafts, ctx.vault_path)
 
 
+def sync_models_with_env(ctx: vault.VaultContext, show_error: bool = True) -> None:
+    """Обновляет список моделей по ключу из .env/input_1.md или откатывает на заглушку."""
+    s = gemini.read_settings(ctx=ctx, allow_env=True)
+    if not s["api_key"]: gemini.reset_to_base_models(ctx); return
+    try:
+        gemini.refresh_models(s["api_key"], ctx=ctx)
+    except Exception as e:
+        gemini.reset_to_base_models(ctx)
+        if show_error: set_message(f"API-ключ в .env не прошел проверку: {escape(str(e))}", border_color=COLORS["red"], title="[bold red]✖ Ошибка ключа[/bold red]")
+
+
 def cmd_setup(ctx: vault.VaultContext):
     created = vault.run_setup(ctx)
     if created: msg = f"[green]✔ Созданы недостающие элементы:[/green]\n[#6c7086]└─ {', '.join(created)}[/#6c7086]"
     else:       msg = "[green]✔ Все элементы хранилища уже на месте[/green]"
     set_message(msg, border_color=COLORS["green"], title="[bold green]Setup[/bold green]")
-
-    s = gemini.read_settings(ctx=ctx, allow_env=True)
-    if s["api_key"]:
-        try: gemini.refresh_models(s["api_key"], ctx=ctx)
-        except Exception: gemini.reset_to_base_models(ctx)
-    else:
-        gemini.reset_to_base_models(ctx)
+    sync_models_with_env(ctx, show_error=False)
 
 
 def cmd_run_async(ctx: vault.VaultContext, slot_nums: list[int]):
@@ -105,15 +110,7 @@ def main():
     if vault.is_vault_ready(ctx):
         vault.sync_vault_config(ctx)
         vault.sync_input_files(ctx)
-        s = gemini.read_settings(ctx=ctx, allow_env=True)
-        if s["api_key"]:
-            try:
-                gemini.refresh_models(s["api_key"], ctx=ctx)
-            except Exception as e:
-                gemini.reset_to_base_models(ctx)
-                set_message(f"API-ключ в .env не прошел проверку: {escape(str(e))}", border_color=COLORS["red"], title="[bold red]✖ Ошибка ключа[/bold red]")
-        else:
-            gemini.reset_to_base_models(ctx)
+        sync_models_with_env(ctx, show_error=True)
     else:
         set_message("Хранилище не инициализировано. Запусти /setup", border_color=COLORS["red"], title="[bold red]✖ Внимание[/bold red]")
 
