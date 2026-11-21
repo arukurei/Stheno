@@ -178,16 +178,17 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
         }
 
 
-def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list, str | None]:
+def _build_contexts(ctx: vault.VaultContext, plan: dict, labels: dict[str, str] | None = None) -> tuple[str, str, list, str | None]:
     """Собирает пассивный фон, активный контекст задачи, список медиафайлов и историю чата."""
+    labels = labels or prompts.get_context_labels(plan["params"].get("lang", ""))
     required_context = plan["required_context"]
     current_path = plan["current_path"]
 
     exclude_cur = current_path if ("current" in required_context or "history" in required_context) else None
 
     bg_blocks = []
-    if "chapters" in required_context: bg_blocks.append(f"### КАНОНИЧЕСКИЕ ГЛАВЫ:\n{vault.read_folder_canon(ctx, ctx.chapters_dir, exclude_path=exclude_cur)}")
-    if "lore" in required_context:     bg_blocks.append(f"### КАНОНИЧЕСКИЙ ЛОР:\n{vault.read_folder_canon(ctx, ctx.lore_dir, exclude_path=exclude_cur)}")
+    if "chapters" in required_context: bg_blocks.append(f"{labels['chapters']}\n{vault.read_folder_canon(ctx, ctx.chapters_dir, exclude_path=exclude_cur, file_header=labels['file_header'])}")
+    if "lore" in required_context:     bg_blocks.append(f"{labels['lore']}\n{vault.read_folder_canon(ctx, ctx.lore_dir, exclude_path=exclude_cur, file_header=labels['file_header'])}")
 
     history_text = (
         current_path.read_text(encoding="utf-8")
@@ -197,10 +198,10 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list
     active_blocks = []
     if "current" in required_context and plan["current_text"]:
         label = current_path.relative_to(ctx.vault_path).as_posix() if current_path else "current"
-        active_blocks.append(f"### ОКРУЖЕНИЕ СЦЕНЫ ({label}):\n{plan['current_text']}")
+        active_blocks.append(f"{labels['current'].format(label=label)}\n{plan['current_text']}")
 
-    if plan["agenda"]: active_blocks.append(f"### ПОДТЕКСТ И ЦЕЛИ (AGENDA):\n{plan['agenda']}")
-    if plan["focus_slots"]: active_blocks.append(f"### ЦЕЛЕВЫЕ ФРАГМЕНТЫ:\n{prompts.pack_slots_for_llm(plan['focus_slots'])}")
+    if plan["agenda"]: active_blocks.append(f"{labels['agenda']}\n{plan['agenda']}")
+    if plan["focus_slots"]: active_blocks.append(f"{labels['focus']}\n{prompts.pack_slots_for_llm(plan['focus_slots'])}")
 
     media_paths = []
     if "pinned" in required_context:
@@ -209,7 +210,7 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list
                 media_paths.append(p)
             elif p.suffix.lower() in (".md", ".txt"):
                 _, p_body = vault.read_frontmatter(p)
-                active_blocks.append(f"### Файл: {p.relative_to(ctx.vault_path).as_posix()}\n{p_body}")
+                active_blocks.append(f"{labels['pinned_file'].format(label=p.relative_to(ctx.vault_path).as_posix())}\n{p_body}")
 
     return "\n\n".join(bg_blocks), "\n\n".join(active_blocks), media_paths, history_text
 
@@ -259,7 +260,8 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
     """
     settings_dict = plan["settings_dict"]
     output_type = plan["output_type"]
-    bg_ctx, active_ctx, media_paths, history_text = _build_contexts(ctx, plan)
+    labels = prompts.get_context_labels(plan["params"].get("lang", ""))
+    bg_ctx, active_ctx, media_paths, history_text = _build_contexts(ctx, plan, labels=labels)
 
     log_entry = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -291,6 +293,7 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
                 media_paths=media_paths,
                 history_text=history_text,
                 mode=plan["mode"],
+                labels=labels,
                 )
             log_entry["raw_response_text"] = ai_out
             log_entry["latency_ms"] = latency_ms

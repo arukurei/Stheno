@@ -129,14 +129,7 @@ def load_prompt_recipe(mode: str, params: dict | None = None):
         placeholder = cfg.get("placeholder")
         if not placeholder or placeholder not in instruction: continue
 
-        selected = str(active_params.get(param_key) or "").strip()
-        if not selected:
-            default_val = str(cfg.get("default") or "").strip()
-            if default_val == "auto":
-                opts = get_available_options(param_key)
-                selected = opts[0] if opts else ""
-            else:
-                selected = default_val
+        selected = resolve_param_value(param_key, active_params.get(param_key, ""))
 
         snippet = ""
         folder_name = str(cfg.get("dir") or "").strip()
@@ -210,3 +203,52 @@ def to_callout(tag: str, title: str, text: str) -> str:
     for line in text.strip().splitlines(): lines.append(f"> {line}" if line else ">")
     return "\n".join(lines)
 #endregion peach
+
+
+#region green Context Labels (LLM i18n)
+CONTEXT_LABELS: dict[str, dict[str, str]] = {
+    "en": {
+        "ack": "Reference materials and context reviewed. Ready for the task.",
+        "chapters": "### CANONICAL CHAPTERS:",
+        "lore": "### CANONICAL LORE:",
+        "history": "### CHAT HISTORY WITH STHENO:",
+        "current": "### SCENE SURROUNDINGS ({label}):",
+        "agenda": "### SUBTEXT AND GOALS (AGENDA):",
+        "focus": "### TARGET FRAGMENTS:",
+        "pinned_file": "### File: {label}",
+        "file_header": "--- File [{label}] ---",
+        "task": "### TASK",
+    },
+    "ru": {
+        "ack": "Справочные материалы и контекст изучены. Жду задачу.",
+        "chapters": "### КАНОНИЧЕСКИЕ ГЛАВЫ:",
+        "lore": "### КАНОНИЧЕСКИЙ ЛОР:",
+        "history": "### ИСТОРИЯ ДИАЛОГА СО СФЕНО",
+        "current": "### ОКРУЖЕНИЕ СЦЕНЫ ({label}):",
+        "agenda": "### ПОДТЕКСТ И ЦЕЛИ (AGENDA):",
+        "focus": "### ЦЕЛЕВЫЕ ФРАГМЕНТЫ:",
+        "pinned_file": "### Файл: {label}",
+        "file_header": "--- Файл [{label}] ---",
+        "task": "### ЗАДАЧА",
+    },
+}
+
+
+def resolve_param_value(param_key: str, raw_value: str = "") -> str:
+    """Возвращает переданное значение параметра или разрешает его дефолт (включая 'auto') из prompts.yaml."""
+    val = str(raw_value or "").strip()
+    if val: return val
+    cfg = get_params_config().get(param_key)
+    if not isinstance(cfg, dict): return ""
+    default_val = str(cfg.get("default") or "").strip()
+    if default_val == "auto":
+        opts = get_available_options(param_key)
+        return opts[0] if opts else ""
+    return default_val
+
+
+def get_context_labels(lang: str = "") -> dict[str, str]:
+    """Возвращает словарь служебных заголовков контекста и ack-ответа под язык генерации."""
+    resolved = resolve_param_value("lang", lang).lower()
+    return CONTEXT_LABELS.get(resolved, CONTEXT_LABELS["en"])
+#endregion green

@@ -199,7 +199,7 @@ def _find_canon_in_dir(folder: Path) -> Path | None:
     return None
 
 
-def read_folder_canon(ctx: VaultContext, folder: Path, exts=(".md",), exclude_path: Path | None = None) -> str:
+def read_folder_canon(ctx: VaultContext, folder: Path, exts=(".md",), exclude_path: Path | None = None, file_header: str = "--- Файл [{label}] ---") -> str:
     """Считывает канонические файлы (canon: true) из папки и всех её подпапок."""
     if not folder.exists(): return ""
     resolved_exclude = exclude_path.resolve() if exclude_path else None
@@ -214,7 +214,7 @@ def read_folder_canon(ctx: VaultContext, folder: Path, exts=(".md",), exclude_pa
         if not is_canon(meta): continue
 
         rel = p.relative_to(ctx.vault_path).as_posix()
-        chunks.append(f"--- Файл [{rel}] ---\n{body}\n")
+        chunks.append(f"{file_header.format(label=rel)}\n{body}\n")
     return "\n".join(chunks)
 
 

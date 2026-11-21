@@ -204,9 +204,6 @@ def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
 #endregion blue
 
 
-MODEL_ACK_TEXT = "Справочные материалы и контекст изучены. Жду задачу."
-
-
 def _wrap_code_block(text: str, lang: str = "markdown") -> str:
     """Оборачивает текст в кодовый блок с достаточным числом бэктиков, чтобы внутренние ``` не ломали разметку."""
     runs = re.findall(r"`+", text)
@@ -222,6 +219,7 @@ def dump_knowledge_snapshot(
     active_payload: str,
     media_paths: list | None = None,
     mode: str = "",
+    ack_text: str = "",
     ) -> None:
     """Всегда сохраняет в logs/knowledge.md точный снимок того, что получил ИИ (1-в-1)."""
     ctx.logs_dir.mkdir(parents=True, exist_ok=True)
@@ -256,7 +254,7 @@ def dump_knowledge_snapshot(
         sections.append(
             f"## Ход 2 — `contents[{turn_idx}]` (`role: \"model\"`)\n\n"
             "> [!ABSTRACT] Симулированное подтверждение: `parts[0]` (text)\n\n"
-            + _wrap_code_block(MODEL_ACK_TEXT, "text")
+            + _wrap_code_block(ack_text, "text")
             )
         turn_idx += 1
 
@@ -274,28 +272,30 @@ def dump_knowledge_snapshot(
     except Exception: pass
 
 
-def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str, active_context: str, user_text: str, media_paths: list | None = None, history_text: str | None = None, mode: str = "") -> tuple[str, int]:
+def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str, active_context: str, user_text: str, media_paths: list | None = None, history_text: str | None = None, mode: str = "", labels: dict[str, str] | None = None) -> tuple[str, int]:
     """
     Вызов Gemini с ролевым разделением контекста:
     - Ход 1 (User): пассивная база знаний, лор, канон, история.
     - Ход 2 (Model): симулированное подтверждение усвоения базы.
     - Ход 3 (User): фокус текущей задачи, слоты и приказ к действию.
     """
+    labels = labels or prompts.get_context_labels()
+    ack_text = labels["ack"]
     client = get_client(settings_dict["api_key"])
     contents = []
 
     # 1. Формируем пассивный контекст (фон)
     bg_blocks = []
-    if history_text:       bg_blocks.append(f"### ИСТОРИЯ ДИАЛОГА СО СФЕНО\n{history_text}")
+    if history_text:       bg_blocks.append(f"{labels['history']}\n{history_text}")
     if background_context: bg_blocks.append(background_context)
     if bg_blocks:
         contents.append(genai_types.Content(role="user", parts=[genai_types.Part.from_text(text="\n\n".join(bg_blocks))]))
-        contents.append(genai_types.Content(role="model", parts=[genai_types.Part.from_text(text=MODEL_ACK_TEXT)]))
+        contents.append(genai_types.Content(role="model", parts=[genai_types.Part.from_text(text=ack_text)]))
 
     # 2. Формируем активный контекст задачи
     active_blocks = []
     if active_context: active_blocks.append(active_context)
-    if user_text:      active_blocks.append(f"### ЗАДАЧА\n{user_text}")
+    if user_text:      active_blocks.append(f"{labels['task']}\n{user_text}")
 
     active_payload = "\n\n".join(active_blocks)
     active_parts = [genai_types.Part.from_text(text=active_payload)]
@@ -317,6 +317,7 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
         active_payload=active_payload,
         media_paths=media_paths,
         mode=mode,
+        ack_text=ack_text,
         )
 
     try:

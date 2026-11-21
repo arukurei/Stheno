@@ -168,6 +168,7 @@ params:
     options:
       en: en.md
       ru: ru.md
+      ua:
 
   style:
     dir: styles
