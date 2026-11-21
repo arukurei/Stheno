@@ -35,7 +35,6 @@ ERROR_MAP = ((API_KEY_ERROR_MARKERS, ApiKeyInvalidError),
 
 MAX_RETRIES = 2
 BASE_DELAY = 1.5
-NON_TEXT_MODEL_MARKERS = ("embedding", "imagen", "veo", "tts", "aqa", "robotics", "computer-use", "image")
 
 SAFETY_OFF_SETTINGS = [
     genai_types.SafetySetting(category=cat, threshold=genai_types.HarmBlockThreshold.BLOCK_NONE)
@@ -108,20 +107,54 @@ def read_settings(meta: dict | None = None, ctx: vault.VaultContext | None = Non
 
 
 #region blue Models
-def refresh_models(api_key: str, ctx: vault.VaultContext) -> list[str]:
-    """CLI-операция: обновляет config.md и заменяет несуществующие модели в input_1..3.md на дефолтную (или первую из списка)"""
-    names, resolved_default, _ = fetch_models(api_key)
-    vault.update_config_models(ctx, names)
+def build_models_list(fetched_names: list[str]) -> list[str]:
+    """Оставляет только живые модели из prompts.yaml в их порядке, затем добавляет остальные из реестра Google."""
+    unique_fetched = list(dict.fromkeys(fetched_names))
+    fetched_set = set(unique_fetched)
+    alive_defaults = [m for m in prompts.get_base_models() if m in fetched_set]
+    alive_set = set(alive_defaults)
+    rest = [m for m in unique_fetched if m not in alive_set]
+    return alive_defaults + rest
+
+
+def sync_cli_slots_models(ctx: vault.VaultContext, allowed_models: list[str], thinking_models: list[str] | None = None) -> None:
+    """Синхронизирует model и thinking во всех слотах input_1..3.md с актуальным списком моделей."""
+    if not allowed_models: return
+    default_model = allowed_models[0]
+    thinking_set = set(thinking_models) if thinking_models is not None else None
 
     for slot_path in ctx.input_files.values():
-        if slot_path.exists():
-            meta, _ = vault.read_frontmatter(slot_path)
-            current_model = str(meta.get("model") or "").strip()
-            if current_model and current_model not in names: vault.update_yaml_field(slot_path, "model", resolved_default)
+        if not slot_path.exists(): continue
+        meta, _ = vault.read_frontmatter(slot_path)
+        if "_yaml_error" in meta: continue
+
+        current_model = str(meta.get("model") or "").strip()
+        resolved_model = current_model if current_model in allowed_models else default_model
+        if resolved_model != current_model: vault.update_yaml_field(slot_path, "model", resolved_model)
+
+        current_thinking = str(meta.get("thinking") or "default").strip().lower()
+        if thinking_set is not None and current_thinking != "default" and resolved_model not in thinking_set:
+            vault.update_yaml_field(slot_path, "thinking", "default")
+
+
+def refresh_models(api_key: str, ctx: vault.VaultContext) -> list[str]:
+    """CLI-операция: обновляет config.md и синхронизирует model/thinking в input_1..3.md."""
+    names, _, thinking_models = fetch_models(api_key)
+    vault.update_config_models(ctx, names)
+    sync_cli_slots_models(ctx, names, thinking_models)
     return names
 
 
+def reset_to_base_models(ctx: vault.VaultContext) -> list[str]:
+    """Откатывает config.md и слоты input_1..3.md на заглушку моделей из prompts.yaml."""
+    base_models = prompts.get_base_models()
+    vault.update_config_models(ctx, base_models)
+    sync_cli_slots_models(ctx, base_models)
+    return base_models
+
+
 def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
+    """Загружает сырой реестр моделей Google и выстраивает приоритет по prompts.yaml."""
     clean_key = (api_key or "").strip()
     if not clean_key: raise ApiKeyInvalidError("empty api key")
     try:
@@ -131,31 +164,21 @@ def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
         if _error_has_marker(e, API_KEY_ERROR_MARKERS): raise ApiKeyInvalidError(str(e)) from e
         raise
 
-    raw_names = [m.name.replace("models/", "") for m in raw_models]
-    models = filter_text_models(raw_names)
-    if not models: raise RuntimeError("Google API вернул пустой список текстовых моделей Gemini.")
+    raw_names = [m.name.replace("models/", "") for m in raw_models if getattr(m, "name", None)]
+    models = build_models_list(raw_names)
+    if not models: raise RuntimeError("Google API вернул пустой список моделей.")
 
     has_thinking_meta = any(getattr(m, "thinking", None) is not None for m in raw_models)
     if has_thinking_meta:
         allowed_set = set(models)
         thinking_models = [
             m.name.replace("models/", "") for m in raw_models
-            if m.name.replace("models/", "") in allowed_set and getattr(m, "thinking", False) is True
-        ]
+            if getattr(m, "name", None) and m.name.replace("models/", "") in allowed_set and getattr(m, "thinking", False) is True
+            ]
     else:
         thinking_models = list(models)
 
     return models, models[0], thinking_models
-
-
-def filter_text_models(raw_names: list[str]) -> list[str]:
-    filtered = [m for m in raw_names
-                if "gemini" in m.lower() and not any(bad in m.lower() for bad in NON_TEXT_MODEL_MARKERS)]
-    default_model = prompts.get_default_model()
-    if default_model and default_model in filtered:
-        filtered.remove(default_model)
-        filtered.insert(0, default_model)
-    return filtered
 #endregion blue
 
 

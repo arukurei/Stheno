@@ -883,6 +883,8 @@
     }, [getApiKeyStorageName]);
     const keyDebounceRef = useRef(null);
     const lastCheckedKeyRef = useRef('');
+    const apiKeyRef = useRef('');
+    apiKeyRef.current = inputParams.apiKey || '';
     const baseModelsRef = useRef([]);
     const foldersCollapsedRef = useRef(false);
     const activeFolderRef = useRef('');
@@ -894,14 +896,15 @@
       const baseModels = baseModelsRef.current;
       const baseDefault = baseModels[0] || '';
 
+      const rollbackToBase = () => {
+        setConfig(prev => (prev ? { ...prev, models: baseModels, thinking_models: null } : prev));
+        setInputParams(prev => ((!prev.model || !baseModels.includes(prev.model)) ? { ...prev, model: baseDefault } : prev));
+      };
+
       if (!trimmed) {
         lastCheckedKeyRef.current = '';
         setIsApiKeyError(false);
-        setConfig(prev => (prev ? { ...prev, models: baseModels, thinking_models: null } : prev));
-        setInputParams(prev => {
-          if (prev.model && !baseModels.includes(prev.model)) return { ...prev, model: baseDefault };
-          return prev;
-        });
+        rollbackToBase();
         return;
       }
 
@@ -920,18 +923,14 @@
         setIsApiKeyError(false);
         setConfig(prev => (prev ? { ...prev, models, thinking_models: thinkingModels } : prev));
         setInputParams(prev => {
-          const nextModel = (prev.model && !models.includes(prev.model)) ? resolvedDefault : prev.model;
+          const nextModel = (!prev.model || !models.includes(prev.model)) ? resolvedDefault : prev.model;
           const nextThinking = (thinkingModels && !thinkingModels.includes(nextModel)) ? 'default' : prev.thinking;
           if (nextModel === prev.model && nextThinking === prev.thinking) return prev;
           return { ...prev, model: nextModel, thinking: nextThinking };
         });
       } catch (err) {
         setIsApiKeyError(true);
-        setConfig(prev => (prev ? { ...prev, models: baseModels, thinking_models: null } : prev));
-        setInputParams(prev => {
-          if (prev.model && !baseModels.includes(prev.model)) return { ...prev, model: baseDefault };
-          return prev;
-        });
+        rollbackToBase();
         showErrorToast(err);
       }
     }, []);
@@ -1028,6 +1027,10 @@
             if (localInfo.structure === 'chat') setOptimisticChat(null);
             if (localInfo.prompt) setPromptText(cur => (cur.trim() ? cur : localInfo.prompt));
             if (sj.error?.error_id === 1004) setIsApiKeyError(true);
+            if (sj.error?.error_id === 1017 && apiKeyRef.current.trim()) {
+              lastCheckedKeyRef.current = '';
+              verifyAndSyncModels(apiKeyRef.current);
+            }
             showErrorToast(sj.error);
           }
         });
@@ -1039,7 +1042,7 @@
       } catch {
         return false;
       }
-    }, [vaultName, refreshTreeFromServer, updatePendingJobs]);
+    }, [vaultName, refreshTreeFromServer, updatePendingJobs, verifyAndSyncModels]);
 
     useEffect(() => {
       const init = async () => {

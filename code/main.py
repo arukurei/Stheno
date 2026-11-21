@@ -80,7 +80,9 @@ def cmd_setup(ctx: vault.VaultContext):
     s = gemini.read_settings(ctx=ctx, allow_env=True)
     if s["api_key"]:
         try: gemini.refresh_models(s["api_key"], ctx=ctx)
-        except Exception: pass
+        except Exception: gemini.reset_to_base_models(ctx)
+    else:
+        gemini.reset_to_base_models(ctx)
 
 
 def cmd_run_async(ctx: vault.VaultContext, slot_nums: list[int]):
@@ -107,10 +109,10 @@ def main():
             try:
                 gemini.refresh_models(s["api_key"], ctx=ctx)
             except Exception as e:
-                vault.update_config_models(ctx, prompts.get_base_models())
+                gemini.reset_to_base_models(ctx)
                 set_message(f"API-ключ в .env не прошел проверку: {escape(str(e))}", border_color=COLORS["red"], title="[bold red]✖ Ошибка ключа[/bold red]")
         else:
-            vault.update_config_models(ctx, prompts.get_base_models())
+            gemini.reset_to_base_models(ctx)
     else:
         set_message("Хранилище не инициализировано. Запусти /setup", border_color=COLORS["red"], title="[bold red]✖ Внимание[/bold red]")
 

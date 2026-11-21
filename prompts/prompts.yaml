@@ -2,6 +2,7 @@ models:
   - gemini-flash-lite-latest
   - gemini-flash-latest
   - gemini-pro-latest
+  - gemini-test
 
 
 default_ui:

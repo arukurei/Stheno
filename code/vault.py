@@ -94,15 +94,13 @@ def get_default_input_schema() -> dict:
 
 
 def sync_vault_config(ctx: VaultContext) -> None:
-    cached_models = prompts.get_base_models()
-    if ctx.config_file.exists():
-        existing_meta, _ = read_frontmatter(ctx.config_file)
-        if "_yaml_error" not in existing_meta and isinstance(existing_meta.get("model"), list) and existing_meta["model"]: cached_models = existing_meta["model"]
+    import gemini  # локальный импорт разрывает цикл gemini <-> vault
 
     meta = {"mode": prompts.get_available_options("mode")}
     for param_key in prompts.get_params_config():
         meta[param_key] = prompts.get_available_options(param_key)
-    meta["model"] = cached_models
+    meta["thinking"] = gemini.get_thinking_levels()
+    meta["model"] = prompts.get_base_models()
     write_with_frontmatter(ctx.config_file, meta, "")
 #endregion blue
 
