@@ -64,6 +64,19 @@ def get_default_temperature(fallback: float = 1.0) -> float:
     return fallback
 
 
+@lru_cache(maxsize=1)
+def get_thinking_levels() -> list[str]:
+    """Читает доступные уровни ThinkingLevel из google-genai SDK (+ 'default')."""
+    from google.genai import types as genai_types
+
+    levels = ["default"]
+    thinking_enum = getattr(genai_types, "ThinkingLevel", None)
+    if thinking_enum:
+        for member in thinking_enum:
+            if "UNSPECIFIED" not in member.name: levels.append(member.name.lower())
+    return levels
+
+
 def get_available_options(param_key: str) -> list[str]:
     """Возвращает доступные значения для 'mode', 'model' или параметра из params строго по prompts.yaml."""
     reg = read_prompts_registry()

@@ -111,12 +111,10 @@ def sync_input_files(ctx: VaultContext) -> None:
 
 
 def sync_vault_config(ctx: VaultContext) -> None:
-    import gemini  # локальный импорт разрывает цикл gemini <-> vault
-
     meta = {"mode": prompts.get_available_options("mode")}
     for param_key in prompts.get_params_config():
         meta[param_key] = prompts.get_available_options(param_key)
-    meta["thinking"] = gemini.get_thinking_levels()
+    meta["thinking"] = prompts.get_thinking_levels()
     meta["model"] = prompts.get_base_models()
     write_with_frontmatter(ctx.config_file, meta, "")
 #endregion blue
@@ -132,7 +130,8 @@ def read_frontmatter(path: Path) -> tuple[dict, str]:
 def write_with_frontmatter(path: Path, meta: dict, body: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fm_str = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False).strip()
-    new_text = f"---\n{fm_str}\n---\n\n{body.strip()}\n"
+    clean_body = body.strip()
+    new_text = f"---\n{fm_str}\n---\n\n{clean_body}\n" if clean_body else f"---\n{fm_str}\n---\n"
     path.write_text(new_text, encoding="utf-8")
 
 
@@ -224,7 +223,7 @@ def resolve_file_from_ref(ctx: VaultContext, ref_str: str) -> Path | None:
     if not raw: return None
 
     # 1. Если передано число N — ищем канонический файл в chapters/N/
-    if raw.isdigit(): return _find_canon_in_dir(ctx.chapters_dir / raw)
+    if raw.isascii() and raw.isdigit(): return _find_canon_in_dir(ctx.chapters_dir / raw)
 
     # 2. Вики-ссылка [[...]] или путь
     m = WIKILINK_RE.search(raw)
@@ -318,12 +317,12 @@ def get_structure_for_path(ctx: VaultContext, target_path: Path) -> str:
     root_folder = rel_parts[0]
 
     registry = prompts.read_prompts_registry()
-    for mode_key, mode_cfg in registry.get("modes", {}).items():
+    for mode_cfg in registry.get("modes", {}).values():
         if not isinstance(mode_cfg, dict) or mode_cfg.get("parent"): continue
         tf = mode_cfg.get("target_folder") or (mode_cfg.get("settings") or {}).get("target_folder")
-        if tf == root_folder: return mode_cfg.get("structure") or ("chat" if mode_key == "stheno" else "sequence")
+        if tf == root_folder: return mode_cfg.get("structure") or "sequence"
 
-    return "wiki" if root_folder == "lore" else "sequence"
+    return "sequence"
 
 
 def write_in_place_draft(ctx: VaultContext, target_dir: Path, text: str, mode: str) -> Path:

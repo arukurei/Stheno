@@ -47,16 +47,6 @@ SAFETY_OFF_SETTINGS = [
 ]
 
 
-def get_thinking_levels() -> list[str]:
-    """Читает доступные уровни ThinkingLevel прямо из google-genai SDK (+ 'default')."""
-    levels = ["default"]
-    thinking_enum = getattr(genai_types, "ThinkingLevel", None)
-    if thinking_enum:
-        for member in thinking_enum:
-            if "UNSPECIFIED" not in member.name: levels.append(member.name.lower())
-    return levels
-
-
 def _error_has_marker(error: Exception, markers: tuple[str, ...]) -> bool:
     text = str(error).lower()
     return any(m in text for m in markers)

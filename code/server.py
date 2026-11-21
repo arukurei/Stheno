@@ -373,7 +373,7 @@ def get_config():
     registry["models"] = prompts.get_base_models()
     registry["default_model"] = prompts.get_default_model()
     registry["default_temperature"] = prompts.get_default_temperature()
-    registry["thinking_levels"] = gemini.get_thinking_levels()
+    registry["thinking_levels"] = prompts.get_thinking_levels()
     return registry
 
 
