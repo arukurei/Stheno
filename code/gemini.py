@@ -188,11 +188,11 @@ def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
 #endregion blue
 
 
-def _wrap_code_block(text: str, lang: str = "markdown") -> str:
-    """Оборачивает текст в кодовый блок с достаточным числом бэктиков, чтобы внутренние ``` не ломали разметку."""
+def _wrap_code_block(text: str) -> str:
+    """Оборачивает текст в чистый кодовый блок без языка, чтобы внутренние ``` не ломали разметку."""
     runs = re.findall(r"`+", text)
     fence = "`" * max(4, max((len(r) for r in runs), default=0) + 1)
-    return f"{fence}{lang}\n{text}\n{fence}" if text else f"{fence}{lang}\n{fence}"
+    return f"{fence}\n{text}\n{fence}" if text else f"{fence}\n{fence}"
 
 
 def dump_knowledge_snapshot(
@@ -231,15 +231,15 @@ def dump_knowledge_snapshot(
 
         "## System Instruction (`config.system_instruction`)\n\n"
         "> [!ABSTRACT] Передано моделью системной инструкцией (1 в 1)\n\n"
-        + _wrap_code_block(system_instruction, "markdown"),
-    ]
+        + _wrap_code_block(system_instruction),
+        ]
 
     for idx, (role, desc, text) in enumerate(turns):
         block = (
             f"## Ход {idx + 1} — `contents[{idx}]` (`role: \"{role}\"`)\n\n"
             f"> [!ABSTRACT] {desc}\n\n"
-            + _wrap_code_block(text, "markdown" if role == "user" else "text")
-        )
+            + _wrap_code_block(text)
+            )
         if idx == len(turns) - 1 and media_paths:
             files_lines = "\n".join(f"> - `{p}`" for p in media_paths)
             block += f"\n\n> [!NOTE] Прикреплённые файлы: `parts[1..{len(media_paths)}]` (Google Files API)\n{files_lines}"
@@ -249,15 +249,14 @@ def dump_knowledge_snapshot(
     except Exception: pass
 
 
-def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str, active_context: str, user_text: str, media_paths: list | None = None, history_messages: list[dict] | None = None, mode: str = "", labels: dict[str, str] | None = None) -> tuple[str, int]:
+def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str, active_context: str, user_text: str, media_paths: list | None = None, history_messages: list[dict] | None = None, mode: str = "", ack_text: str = "") -> tuple[str, int]:
     """
     Вызов Gemini с нативной структурой диалога:
     - Пассивный фон (главы/лор) + подтверждение model (если фон не пуст).
     - Нативные ходы истории чата (user / model).
     - Финальный ход user с активной задачей и медиафайлами.
     """
-    labels = labels or prompts.get_context_labels()
-    ack_text = labels["ack"]
+    ack_text = ack_text or prompts.get_ack_message()
     history_messages = history_messages or []
     client = get_client(settings_dict["api_key"])
     contents = []
@@ -271,12 +270,13 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
     for msg in history_messages:
         contents.append(genai_types.Content(role=msg["role"], parts=[genai_types.Part.from_text(text=msg["text"])]))
 
-    # 3. Активная задача
-    active_blocks = []
-    if active_context: active_blocks.append(active_context)
-    if user_text:      active_blocks.append(f"{labels['task']}\n{user_text}")
-
-    active_payload = "\n\n".join(active_blocks)
+    # 3. Активная задача (<task> ставится только при наличии active_context, чтобы отделить приказ от сцены/файлов)
+    if active_context:
+        active_blocks = [active_context]
+        if user_text: active_blocks.append(f"<task>\n{user_text}\n</task>")
+        active_payload = "\n\n".join(active_blocks)
+    else:
+        active_payload = user_text
     active_parts = [genai_types.Part.from_text(text=active_payload)]
 
     uploaded_files = []

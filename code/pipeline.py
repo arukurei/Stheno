@@ -196,9 +196,8 @@ def _load_chat_history(chat_path: Path | None) -> list[dict]:
     except json.JSONDecodeError: return []
 
 
-def _build_contexts(ctx: vault.VaultContext, plan: dict, labels: dict[str, str] | None = None) -> tuple[str, str, list, list[dict]]:
+def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list, list[dict]]:
     """Собирает пассивный фон, активный контекст задачи, список медиафайлов и нативную историю чата."""
-    labels = labels or prompts.get_context_labels(plan["params"].get("lang", ""))
     required_context = plan["required_context"]
     current_path = plan["current_path"]
 
@@ -206,21 +205,21 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict, labels: dict[str, str] 
 
     bg_blocks = []
     if "chapters" in required_context:
-        chapters_text = vault.read_folder_canon(ctx, ctx.chapters_dir, exclude_path=exclude_cur, file_header=labels['file_header']).strip()
-        if chapters_text: bg_blocks.append(f"{labels['chapters']}\n{chapters_text}")
+        chapters_text = vault.read_folder_canon(ctx, ctx.chapters_dir, exclude_path=exclude_cur).strip()
+        if chapters_text: bg_blocks.append(f"<canonical_chapters>\n{chapters_text}\n</canonical_chapters>")
     if "lore" in required_context:
-        lore_text = vault.read_folder_canon(ctx, ctx.lore_dir, exclude_path=exclude_cur, file_header=labels['file_header']).strip()
-        if lore_text: bg_blocks.append(f"{labels['lore']}\n{lore_text}")
+        lore_text = vault.read_folder_canon(ctx, ctx.lore_dir, exclude_path=exclude_cur).strip()
+        if lore_text: bg_blocks.append(f"<canonical_lore>\n{lore_text}\n</canonical_lore>")
 
     history_messages = _load_chat_history(current_path) if "history" in required_context else []
 
     active_blocks = []
     if "current" in required_context and plan["current_text"]:
         label = current_path.relative_to(ctx.vault_path).as_posix() if current_path else "current"
-        active_blocks.append(f"{labels['current'].format(label=label)}\n{plan['current_text']}")
+        active_blocks.append(f'<current_scene path="{label}">\n{plan["current_text"]}\n</current_scene>')
 
-    if plan["agenda"]: active_blocks.append(f"{labels['agenda']}\n{plan['agenda']}")
-    if plan["focus_slots"]: active_blocks.append(f"{labels['focus']}\n{prompts.pack_slots_for_llm(plan['focus_slots'])}")
+    if plan["agenda"]: active_blocks.append(f"<agenda>\n{plan['agenda']}\n</agenda>")
+    if plan["focus_slots"]: active_blocks.append(f"<target_fragments>\n{prompts.pack_slots_for_llm(plan['focus_slots'])}\n</target_fragments>")
 
     media_paths = []
     if "pinned" in required_context:
@@ -229,7 +228,8 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict, labels: dict[str, str] 
                 media_paths.append(p)
             elif p.suffix.lower() in (".md", ".txt"):
                 _, p_body = vault.read_frontmatter(p)
-                active_blocks.append(f"{labels['pinned_file'].format(label=p.relative_to(ctx.vault_path).as_posix())}\n{p_body}")
+                rel = p.relative_to(ctx.vault_path).as_posix()
+                active_blocks.append(f'<pinned_file path="{rel}">\n{p_body}\n</pinned_file>')
 
     return "\n\n".join(bg_blocks), "\n\n".join(active_blocks), media_paths, history_messages
 
@@ -278,8 +278,8 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
     """
     settings_dict = plan["settings_dict"]
     output_type = plan["output_type"]
-    labels = prompts.get_context_labels(plan["params"].get("lang", ""))
-    bg_ctx, active_ctx, media_paths, history_messages = _build_contexts(ctx, plan, labels=labels)
+    ack_text = prompts.get_ack_message(plan["params"].get("lang", ""))
+    bg_ctx, active_ctx, media_paths, history_messages = _build_contexts(ctx, plan)
 
     log_entry = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -311,7 +311,7 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
                 media_paths=media_paths,
                 history_messages=history_messages,
                 mode=plan["mode"],
-                labels=labels,
+                ack_text=ack_text,
                 )
             log_entry["raw_response_text"] = ai_out
             log_entry["latency_ms"] = latency_ms

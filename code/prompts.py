@@ -237,30 +237,10 @@ def unpack_slots_and_patch(clean_template: str, llm_response: str, slots: list[d
 
 
 #region green Context Labels (LLM i18n)
-CONTEXT_LABELS: dict[str, dict[str, str]] = {
-    "en": {
-        "ack": "Reference materials and context reviewed. Ready for the task.",
-        "chapters": "### CANONICAL CHAPTERS:",
-        "lore": "### CANONICAL LORE:",
-        "current": "### SCENE SURROUNDINGS ({label}):",
-        "agenda": "### SUBTEXT AND GOALS (AGENDA):",
-        "focus": "### TARGET FRAGMENTS:",
-        "pinned_file": "### File: {label}",
-        "file_header": "--- File [{label}] ---",
-        "task": "### TASK",
-    },
-    "ru": {
-        "ack": "Справочные материалы и контекст изучены. Жду задачу.",
-        "chapters": "### КАНОНИЧЕСКИЕ ГЛАВЫ:",
-        "lore": "### КАНОНИЧЕСКИЙ ЛОР:",
-        "current": "### ОКРУЖЕНИЕ СЦЕНЫ ({label}):",
-        "agenda": "### ПОДТЕКСТ И ЦЕЛИ (AGENDA):",
-        "focus": "### ЦЕЛЕВЫЕ ФРАГМЕНТЫ:",
-        "pinned_file": "### Файл: {label}",
-        "file_header": "--- Файл [{label}] ---",
-        "task": "### ЗАДАЧА",
-    },
-}
+ACK_MESSAGES: dict[str, str] = {
+    "en": "Reference materials and context reviewed. Ready for the task.",
+    "ru": "Справочные материалы и контекст изучены. Жду задачу.",
+    }
 
 
 def resolve_param_value(param_key: str, raw_value: Any = "") -> str:
@@ -276,8 +256,8 @@ def resolve_param_value(param_key: str, raw_value: Any = "") -> str:
     return default_val
 
 
-def get_context_labels(lang: str = "") -> dict[str, str]:
-    """Возвращает словарь служебных заголовков контекста и ack-ответа под язык генерации."""
+def get_ack_message(lang: str = "") -> str:
+    """Возвращает симулированное подтверждение модели под выбранный язык генерации."""
     resolved = resolve_param_value("lang", lang).lower()
-    return CONTEXT_LABELS.get(resolved, CONTEXT_LABELS["en"])
+    return ACK_MESSAGES.get(resolved, ACK_MESSAGES["en"])
 #endregion green
