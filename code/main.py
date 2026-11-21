@@ -106,6 +106,7 @@ def main():
 
     if vault.is_vault_ready(ctx):
         vault.sync_vault_config(ctx)
+        vault.sync_input_files(ctx)
         s = gemini.read_settings(ctx=ctx, allow_env=True)
         if s["api_key"]:
             try:
