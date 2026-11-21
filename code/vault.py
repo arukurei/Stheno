@@ -1,5 +1,6 @@
 import re
 import json
+from typing import Any
 from pathlib import Path
 from datetime import datetime
 import yaml
@@ -170,6 +171,7 @@ def update_config_models(ctx: VaultContext, model_names: list[str]) -> None:
 # region blue Reading
 def is_canon(meta: dict) -> bool:
     val = meta.get("canon")
+    if isinstance(val, list): val = val[0] if val else None
     return val is True or (isinstance(val, str) and val.strip().lower() == "true")
 
 
@@ -218,8 +220,8 @@ def read_folder_canon(ctx: VaultContext, folder: Path, exts=(".md",), exclude_pa
     return "\n".join(chunks)
 
 
-def resolve_file_from_ref(ctx: VaultContext, ref_str: str) -> Path | None:
-    raw = str(ref_str or "").strip()
+def resolve_file_from_ref(ctx: VaultContext, ref_str: Any) -> Path | None:
+    raw = prompts.fm_str(ref_str)
     if not raw: return None
 
     # 1. Если передано число N — ищем канонический файл в chapters/N/
@@ -253,12 +255,8 @@ def resolve_file_from_ref(ctx: VaultContext, ref_str: str) -> Path | None:
 
 
 def gather_pinned_files(ctx: VaultContext, meta: dict) -> list[Path]:
-    raw_pinned = meta.get("pinned_files") or []
-    if isinstance(raw_pinned, str): raw_pinned = [raw_pinned]
-    elif not isinstance(raw_pinned, list): return []
-
     paths = []
-    for rel in raw_pinned:
+    for rel in prompts.fm_list(meta.get("pinned_files")):
         p = resolve_file_from_ref(ctx, rel)
         if p and p not in paths: paths.append(p)
     return paths

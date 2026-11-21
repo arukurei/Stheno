@@ -99,14 +99,10 @@ def read_settings(meta: dict | None = None, ctx: vault.VaultContext | None = Non
     elif meta is None:                   meta = {}
 
     env_key = settings.load_env_api_key() if allow_env else ""
-    api_key = str(meta.get("api_key") or env_key or "").strip()
-    model = str(meta.get("model") or "").strip()
-
-    temp_raw = meta.get("temperature")
-    try:                            temperature = float(temp_raw) if temp_raw is not None and str(temp_raw).strip() else prompts.get_default_temperature()
-    except (TypeError, ValueError): temperature = prompts.get_default_temperature()
-
-    thinking = str(meta.get("thinking") or "default").strip().lower() or "default"
+    api_key = prompts.fm_str(meta.get("api_key"), env_key)
+    model = prompts.fm_str(meta.get("model"))
+    temperature = prompts.fm_float(meta.get("temperature"), prompts.get_default_temperature())
+    thinking = prompts.fm_str(meta.get("thinking"), "default").lower()
     return {"api_key": api_key, "model": model, "temperature": temperature, "thinking": thinking}
 
 
@@ -132,11 +128,11 @@ def sync_cli_slots_models(ctx: vault.VaultContext, allowed_models: list[str], th
         meta, _ = vault.read_frontmatter(slot_path)
         if "_yaml_error" in meta: continue
 
-        current_model = str(meta.get("model") or "").strip()
+        current_model = prompts.fm_str(meta.get("model"))
         resolved_model = current_model if current_model in allowed_models else default_model
         if resolved_model != current_model: vault.update_yaml_field(slot_path, "model", resolved_model)
 
-        current_thinking = str(meta.get("thinking") or "default").strip().lower()
+        current_thinking = prompts.fm_str(meta.get("thinking"), "default").lower()
         if thinking_set is not None and current_thinking != "default" and resolved_model not in thinking_set:
             vault.update_yaml_field(slot_path, "thinking", "default")
 

@@ -120,8 +120,8 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
     if not settings_dict["api_key"]: raise ApiKeyMissingError()
     if not settings_dict["model"]:   raise ModelMissingError()
 
-    mode = str(meta.get("mode") or "new").strip()
-    active_params = {k: str(meta.get(k) or "").strip() for k in prompts.get_params_config()}
+    mode = prompts.fm_str(meta.get("mode"), "new")
+    active_params = {k: prompts.fm_str(meta.get(k)) for k in prompts.get_params_config()}
 
     try:
         prompt_meta, system_instruction = prompts.load_prompt_recipe(mode=mode, params=active_params)
@@ -175,8 +175,8 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
         "required_context": required_context,
         "target_key": target_key,
         "lock_type": lock_type,
-        "pinned_files": meta.get("pinned_files") or [],
-        "agenda": str(meta.get("agenda") or "").strip(),
+        "pinned_files": prompts.fm_list(meta.get("pinned_files")),
+        "agenda": prompts.fm_str(meta.get("agenda")),
         }
 
 
@@ -360,8 +360,8 @@ def run_slot_task(ctx: vault.VaultContext, slot_num: int) -> bool:
     meta, body = vault.read_frontmatter(input_file)
     if "_yaml_error" in meta: TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Ошибка YAML в {input_file.name}: {escape(str(meta['_yaml_error']))}"); return False
 
-    mode = str(meta.get("mode") or "new").strip()
-    model = str(meta.get("model") or "не задана").strip()
+    mode = prompts.fm_str(meta.get("mode"), "new")
+    model = prompts.fm_str(meta.get("model"), "не задана")
 
     TASK_MANAGER.mark_running(slot_num, f"Генерация ({mode} | {model})")
     TASK_MANAGER.submit(_run_slot_worker, ctx, slot_num, meta, body)

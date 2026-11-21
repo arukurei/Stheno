@@ -1,4 +1,6 @@
 import re
+import math
+from typing import Any
 from pathlib import Path
 from functools import lru_cache
 import yaml
@@ -16,6 +18,7 @@ PROMPTS_YAML_FILE = PROMPTS_DIR / "prompts.yaml"
 #endregion blue
 
 
+#region peach Frontmatter
 def parse_frontmatter(text: str) -> tuple[dict, str]:
     m = FRONTMATTER_RE.match(text)
     if not m: return {}, text
@@ -27,6 +30,41 @@ def parse_frontmatter(text: str) -> tuple[dict, str]:
     except yaml.YAMLError as err: meta = {"_yaml_error": str(err)}
 
     return meta, body.strip("\n")
+
+
+def fm_str(val: Any, default: str = "") -> str:
+    """Адаптирует любое валидное YAML-значение к строке (из списка берёт первый непустой элемент)."""
+    if val is None or isinstance(val, (bool, dict)): return default
+    if isinstance(val, list):
+        for item in val:
+            s = fm_str(item)
+            if s: return s
+        return default
+    return str(val).strip() or default
+
+
+def fm_list(val: Any) -> list[str]:
+    """Адаптирует любое валидное YAML-значение (список или одиночную строку) к списку непустых строк."""
+    if isinstance(val, list):
+        out = []
+        for item in val:
+            s = fm_str(item)
+            if s: out.append(s)
+        return out
+    s = fm_str(val)
+    return [s] if s else []
+
+
+def fm_float(val: Any, default: float) -> float:
+    """Адаптирует YAML-значение (число, строку с точкой/запятой, список) к float с безопасным фолбэком."""
+    s = fm_str(val).replace(",", ".", 1)
+    if not s: return default
+    try:
+        num = float(s)
+        return num if math.isfinite(num) else default
+    except ValueError:
+        return default
+#endregion peach
 
 
 #region blue Prompts Management
@@ -225,9 +263,9 @@ CONTEXT_LABELS: dict[str, dict[str, str]] = {
 }
 
 
-def resolve_param_value(param_key: str, raw_value: str = "") -> str:
+def resolve_param_value(param_key: str, raw_value: Any = "") -> str:
     """Возвращает переданное значение параметра или разрешает его дефолт (включая 'auto') из prompts.yaml."""
-    val = str(raw_value or "").strip()
+    val = fm_str(raw_value)
     if val: return val
     cfg = get_params_config().get(param_key)
     if not isinstance(cfg, dict): return ""
