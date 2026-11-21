@@ -35,6 +35,25 @@ ERROR_MAP = ((API_KEY_ERROR_MARKERS, ApiKeyInvalidError),
 
 MAX_RETRIES = 2
 BASE_DELAY = 1.5
+NON_TEXT_MODEL_MARKERS = (
+    "image",
+    "nano-banana",
+    "imagen",
+    "veo",
+    "tts",
+    "transcribe",
+    "lyria",
+    "robotics",
+    "computer-use",
+    "deep-research",
+    "antigravity",
+    "customtools",
+    "embedding",
+    "aqa",
+    "live",
+    "native-audio",
+    "realtime",
+)
 
 SAFETY_OFF_SETTINGS = [
     genai_types.SafetySetting(category=cat, threshold=genai_types.HarmBlockThreshold.BLOCK_NONE)
@@ -143,8 +162,20 @@ def reset_to_base_models(ctx: vault.VaultContext) -> list[str]:
     return base_models
 
 
+def _is_supported_text_model(model_obj) -> bool:
+    """Проверяет по метаданным SDK и имени, что модель подходит для текстового generateContent."""
+    name = (getattr(model_obj, "name", None) or "").replace("models/", "").strip()
+    if not name: return False
+
+    actions = getattr(model_obj, "supported_actions", None)
+    if actions is not None and "generateContent" not in actions: return False
+
+    name_lower = name.lower()
+    return not any(marker in name_lower for marker in NON_TEXT_MODEL_MARKERS)
+
+
 def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
-    """Загружает сырой реестр моделей Google и выстраивает приоритет по prompts.yaml."""
+    """Загружает реестр моделей Google, фильтрует текстовые generateContent-модели и приоритизирует prompts.yaml."""
     clean_key = (api_key or "").strip()
     if not clean_key: raise ApiKeyInvalidError("empty api key")
     try:
@@ -154,16 +185,17 @@ def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
         if _error_has_marker(e, API_KEY_ERROR_MARKERS): raise ApiKeyInvalidError(str(e)) from e
         raise
 
-    raw_names = [m.name.replace("models/", "") for m in raw_models if getattr(m, "name", None)]
+    filtered_raw = [m for m in raw_models if _is_supported_text_model(m)]
+    raw_names = [m.name.replace("models/", "") for m in filtered_raw]
     models = build_models_list(raw_names)
-    if not models: raise RuntimeError("Google API вернул пустой список моделей.")
+    if not models: raise RuntimeError("Google API вернул пустой список текстовых моделей.")
 
-    has_thinking_meta = any(getattr(m, "thinking", None) is not None for m in raw_models)
+    has_thinking_meta = any(getattr(m, "thinking", None) is not None for m in filtered_raw)
     if has_thinking_meta:
         allowed_set = set(models)
         thinking_models = [
-            m.name.replace("models/", "") for m in raw_models
-            if getattr(m, "name", None) and m.name.replace("models/", "") in allowed_set and getattr(m, "thinking", False) is True
+            m.name.replace("models/", "") for m in filtered_raw
+            if m.name.replace("models/", "") in allowed_set and getattr(m, "thinking", False) is True
             ]
     else:
         thinking_models = list(models)
