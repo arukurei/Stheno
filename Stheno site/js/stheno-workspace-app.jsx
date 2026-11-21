@@ -166,15 +166,9 @@
     return [];
   };
 
-  /** Serializes chat messages back to Obsidian callout format (> [!YOU] / > [!STHENO]) */
-  const serializeChatMessages = (msgs) => {
-    const toCallout = (tag, title, text) => {
-      const header = `> [!${tag}] ${title}`;
-      const bodyLines = String(text || '').trim().split(/\r?\n/).map(line => (line ? `> ${line}` : '>'));
-      return [header, ...bodyLines].join('\n');
-    };
-    return msgs.map(m => toCallout(m.role === 'user' ? 'YOU' : 'STHENO', m.role === 'user' ? 'Вы' : 'Сфено', m.text)).join('\n\n') + (msgs.length ? '\n\n' : '');
-  };
+  /** Serializes chat messages as native JSON array [{role, text}] */
+  const serializeChatMessages = (msgs) =>
+    JSON.stringify(msgs.map(({ role, text }) => ({ role, text })), null, 2) + '\n';
 
   /** Resolves active mode settings, structure, UI theme, and fallback values */
   const resolveModeContext = (config, activeCtx) => {
@@ -182,8 +176,8 @@
     const rootMode = modes[activeCtx.rootModeKey] || {};
     const activeMode = modes[activeCtx.activeModeKey] || rootMode;
 
-    const targetFolder = rootMode.target_folder || rootMode.settings?.target_folder || "chapters";
-    const structure = rootMode.structure || (activeCtx.rootModeKey === 'stheno' ? 'chat' : 'sequence');
+    const targetFolder = rootMode.target_folder || "chapters";
+    const structure = rootMode.structure || "sequence";
     const newIfEmpty = Boolean(activeMode.settings?.new_if_empty ?? rootMode.settings?.new_if_empty);
     const scrollToBottom = Boolean(activeMode.settings?.scroll_to_bottom ?? rootMode.settings?.scroll_to_bottom ?? true);
 
@@ -520,7 +514,7 @@
                 }
 
                 const isEditing = editingIdx === idx;
-                const canRegen = m.role === 'stheno' && idx > 0 && baseMessages[idx - 1]?.role === 'user';
+                const canRegen = m.role === 'model' && idx > 0 && baseMessages[idx - 1]?.role === 'user';
 
                 return (
                   <div key={bubbleKey} className={`chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-stheno'} ${isEditing ? 'is-editing' : ''}`}>
@@ -1341,7 +1335,7 @@
           chatId: activeFileId,
           messages: [
             { id: 'opt-u', role: 'user', text: prompt },
-            { id: 'opt-ai', role: 'stheno', isLoading: true }
+            { id: 'opt-ai', role: 'model', isLoading: true }
           ]
         });
       }

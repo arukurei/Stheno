@@ -8,7 +8,6 @@ import yaml
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?\n)---\s*\n?(.*)$", re.DOTALL)
 FOCUS_TEXT_RE = re.compile(r"==(.*?)==", re.DOTALL)
 FOCUS_CALLOUT_RE = re.compile(r'(> \[!FOCUS\][^\n]*(?:\n|$)(?:>.*(?:\n|$))*)', re.MULTILINE)
-CALLOUT_RE = re.compile(r'(> \[!([A-Za-z0-9_-]+)\][^\n]*(?:\n|$)(?:>.*(?:\n|$))*)', re.MULTILINE)
 CLEAN_SCRATCHPAD_RE = re.compile(r"<(analysis|thought|scratchpad)>.*?</\1>", re.DOTALL | re.IGNORECASE)
 SLOT_UNPACK_RE = re.compile(r"<<<SLOT_(\d+)>>>(.*?)<<<END_SLOT_\1>>>", re.DOTALL)
 
@@ -196,12 +195,6 @@ def unpack_slots_and_patch(clean_template: str, llm_response: str, slots: list[d
         result_text = result_text.replace(s["placeholder"], new_val, 1)
 
     return result_text
-
-
-def to_callout(tag: str, title: str, text: str) -> str:
-    lines = [f"> [!{tag.upper()}] {title}".rstrip()]
-    for line in text.strip().splitlines(): lines.append(f"> {line}" if line else ">")
-    return "\n".join(lines)
 #endregion peach
 
 
@@ -211,7 +204,6 @@ CONTEXT_LABELS: dict[str, dict[str, str]] = {
         "ack": "Reference materials and context reviewed. Ready for the task.",
         "chapters": "### CANONICAL CHAPTERS:",
         "lore": "### CANONICAL LORE:",
-        "history": "### CHAT HISTORY WITH STHENO:",
         "current": "### SCENE SURROUNDINGS ({label}):",
         "agenda": "### SUBTEXT AND GOALS (AGENDA):",
         "focus": "### TARGET FRAGMENTS:",
@@ -223,7 +215,6 @@ CONTEXT_LABELS: dict[str, dict[str, str]] = {
         "ack": "Справочные материалы и контекст изучены. Жду задачу.",
         "chapters": "### КАНОНИЧЕСКИЕ ГЛАВЫ:",
         "lore": "### КАНОНИЧЕСКИЙ ЛОР:",
-        "history": "### ИСТОРИЯ ДИАЛОГА СО СФЕНО",
         "current": "### ОКРУЖЕНИЕ СЦЕНЫ ({label}):",
         "agenda": "### ПОДТЕКСТ И ЦЕЛИ (AGENDA):",
         "focus": "### ЦЕЛЕВЫЕ ФРАГМЕНТЫ:",

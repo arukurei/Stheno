@@ -1,4 +1,5 @@
 import re
+import json
 import base64
 import shutil
 from pathlib import Path
@@ -136,19 +137,19 @@ def ensure_storage_quota(ctx: vault.VaultContext, extra_bytes: int = 0) -> None:
     if current_bytes + max(0, extra_bytes) > limit_bytes: raise StorageLimitExceededError(current_bytes, limit_bytes)
 
 
-def parse_chat_messages(md_text: str) -> list[dict]:
-    """Разбирает Markdown-коллауты > [!YOU] и > [!STHENO] в массив сообщений для React."""
-    messages = []
-    for idx, match in enumerate(prompts.CALLOUT_RE.finditer(md_text), start=1):
-        full_block = match.group(1)
-        tag = match.group(2).upper()
-        if tag not in ("YOU", "STHENO"): continue
-
-        lines = full_block.splitlines()[1:]  # Отбрасываем заголовок > [!TAG]
-        cleaned_lines = [line[2:] if line.startswith("> ") else ("" if line == ">" else line.lstrip(">")) for line in lines]
-        text = "\n".join(cleaned_lines).strip()
-        messages.append({"id": idx,"role": "user" if tag == "YOU" else "stheno","text": text})
-    return messages
+def parse_chat_messages(raw_text: str) -> list[dict]:
+    """Читает нативный массив сообщений [{role, text}] из файла чата."""
+    raw = (raw_text or "").strip()
+    if not raw: return []
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, list): return []
+        return [
+            {"id": idx, "role": m["role"], "text": m.get("text", "")}
+            for idx, m in enumerate(data, start=1)
+            if isinstance(m, dict) and m.get("role") in ("user", "model")
+            ]
+    except json.JSONDecodeError: return []
 
 
 def _scan_dir_nodes(ctx: vault.VaultContext, folder: Path) -> list[dict]:
@@ -203,12 +204,11 @@ def build_vault_tree(ctx: vault.VaultContext) -> dict[str, list[dict]]:
                 if p.is_file() and p.suffix.lower() == ".md" and not p.name.startswith(".")
                 ]
             for p in sorted(chat_files, key=lambda p: p.stat().st_mtime, reverse=True):
-                _, body = vault.read_frontmatter(p)
                 chats.append({
                     "id": p.relative_to(ctx.vault_path).as_posix(),
                     "type": "chat",
                     "title": p.stem,
-                    "messages": parse_chat_messages(body)
+                    "messages": parse_chat_messages(p.read_text(encoding="utf-8"))
                     })
             tree[target_folder] = chats
         elif structure == "wiki":

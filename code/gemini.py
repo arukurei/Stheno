@@ -48,11 +48,6 @@ NON_TEXT_MODEL_MARKERS = (
     "deep-research",
     "antigravity",
     "customtools",
-    "embedding",
-    "aqa",
-    "live",
-    "native-audio",
-    "realtime",
 )
 
 SAFETY_OFF_SETTINGS = [
@@ -163,12 +158,10 @@ def reset_to_base_models(ctx: vault.VaultContext) -> list[str]:
 
 
 def _is_supported_text_model(model_obj) -> bool:
-    """Проверяет по метаданным SDK и имени, что модель подходит для текстового generateContent."""
+    """Проверяет по supported_actions и имени, что модель подходит для текстового generateContent."""
     name = (getattr(model_obj, "name", None) or "").replace("models/", "").strip()
     if not name: return False
-
-    actions = getattr(model_obj, "supported_actions", None)
-    if actions is not None and "generateContent" not in actions: return False
+    if "generateContent" not in (getattr(model_obj, "supported_actions", None) or []): return False
 
     name_lower = name.lower()
     return not any(marker in name_lower for marker in NON_TEXT_MODEL_MARKERS)
@@ -190,15 +183,10 @@ def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
     models = build_models_list(raw_names)
     if not models: raise RuntimeError("Google API вернул пустой список текстовых моделей.")
 
-    has_thinking_meta = any(getattr(m, "thinking", None) is not None for m in filtered_raw)
-    if has_thinking_meta:
-        allowed_set = set(models)
-        thinking_models = [
-            m.name.replace("models/", "") for m in filtered_raw
-            if m.name.replace("models/", "") in allowed_set and getattr(m, "thinking", False) is True
-            ]
-    else:
-        thinking_models = list(models)
+    thinking_models = [
+        m.name.replace("models/", "") for m in filtered_raw
+        if getattr(m, "thinking", False) is True
+        ]
 
     return models, models[0], thinking_models
 #endregion blue
@@ -215,18 +203,26 @@ def dump_knowledge_snapshot(
     ctx: vault.VaultContext,
     settings_dict: dict,
     system_instruction: str,
-    bg_blocks: list[str],
+    background_context: str,
+    history_messages: list[dict],
     active_payload: str,
     media_paths: list | None = None,
     mode: str = "",
     ack_text: str = "",
-    ) -> None:
+) -> None:
     """Всегда сохраняет в logs/knowledge.md точный снимок того, что получил ИИ (1-в-1)."""
     ctx.logs_dir.mkdir(parents=True, exist_ok=True)
     knowledge_file = ctx.logs_dir / "knowledge.md"
 
-    has_bg = bool(bg_blocks)
-    structure_desc = "3 хода (`user` -> `model` -> `user`)" if has_bg else "1 ход (`user`)"
+    turns: list[tuple[str, str, str]] = []
+    if background_context:
+        turns.append(("user", "Пассивный фон: `parts[0]` (text)", background_context))
+        turns.append(("model", "Симулированное подтверждение: `parts[0]` (text)", ack_text))
+    for msg in history_messages:
+        turns.append((msg["role"], "История диалога: `parts[0]` (text)", msg["text"]))
+    turns.append(("user", "Активная задача: `parts[0]` (text)", active_payload))
+
+    roles_chain = " -> ".join(f"`{r}`" for r, _, _ in turns)
     mode_line = f"> - **Режим:** `{mode}`\n" if mode else ""
 
     sections = [
@@ -235,64 +231,51 @@ def dump_knowledge_snapshot(
         f"> - **Время:** {time.strftime('%Y-%m-%dT%H:%M:%S')}\n"
         f"{mode_line}"
         f"> - **Модель:** `{settings_dict.get('model')}` | **Temperature:** `{settings_dict.get('temperature')}` | **Thinking:** `{settings_dict.get('thinking', 'default')}` | **Safety:** `BLOCK_NONE`\n"
-        f"> - **Структура `contents`:** {structure_desc}",
+        f"> - **Структура `contents` ({len(turns)}):** {roles_chain}",
 
         "## System Instruction (`config.system_instruction`)\n\n"
         "> [!ABSTRACT] Передано моделью системной инструкцией (1 в 1)\n\n"
         + _wrap_code_block(system_instruction, "markdown"),
-        ]
+    ]
 
-    turn_idx = 0
-    if has_bg:
-        sections.append(
-            f"## Ход 1 — `contents[{turn_idx}]` (`role: \"user\"`)\n\n"
-            "> [!ABSTRACT] Пассивный фон: `parts[0]` (text)\n\n"
-            + _wrap_code_block("\n\n".join(bg_blocks), "markdown")
-            )
-        turn_idx += 1
-
-        sections.append(
-            f"## Ход 2 — `contents[{turn_idx}]` (`role: \"model\"`)\n\n"
-            "> [!ABSTRACT] Симулированное подтверждение: `parts[0]` (text)\n\n"
-            + _wrap_code_block(ack_text, "text")
-            )
-        turn_idx += 1
-
-    active_section = (
-        f"## Ход {turn_idx + 1} — `contents[{turn_idx}]` (`role: \"user\"`)\n\n"
-        "> [!ABSTRACT] Активная задача: `parts[0]` (text)\n\n"
-        + _wrap_code_block(active_payload, "markdown")
+    for idx, (role, desc, text) in enumerate(turns):
+        block = (
+            f"## Ход {idx + 1} — `contents[{idx}]` (`role: \"{role}\"`)\n\n"
+            f"> [!ABSTRACT] {desc}\n\n"
+            + _wrap_code_block(text, "markdown" if role == "user" else "text")
         )
-    if media_paths:
-        files_lines = "\n".join(f"> - `{p}`" for p in media_paths)
-        active_section += f"\n\n> [!NOTE] Прикреплённые файлы: `parts[1..{len(media_paths)}]` (Google Files API)\n{files_lines}"
-    sections.append(active_section)
+        if idx == len(turns) - 1 and media_paths:
+            files_lines = "\n".join(f"> - `{p}`" for p in media_paths)
+            block += f"\n\n> [!NOTE] Прикреплённые файлы: `parts[1..{len(media_paths)}]` (Google Files API)\n{files_lines}"
+        sections.append(block)
 
     try: knowledge_file.write_text("\n\n---\n\n".join(sections) + "\n", encoding="utf-8")
     except Exception: pass
 
 
-def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str, active_context: str, user_text: str, media_paths: list | None = None, history_text: str | None = None, mode: str = "", labels: dict[str, str] | None = None) -> tuple[str, int]:
+def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str, active_context: str, user_text: str, media_paths: list | None = None, history_messages: list[dict] | None = None, mode: str = "", labels: dict[str, str] | None = None) -> tuple[str, int]:
     """
-    Вызов Gemini с ролевым разделением контекста:
-    - Ход 1 (User): пассивная база знаний, лор, канон, история.
-    - Ход 2 (Model): симулированное подтверждение усвоения базы.
-    - Ход 3 (User): фокус текущей задачи, слоты и приказ к действию.
+    Вызов Gemini с нативной структурой диалога:
+    - Пассивный фон (главы/лор) + подтверждение model (если фон не пуст).
+    - Нативные ходы истории чата (user / model).
+    - Финальный ход user с активной задачей и медиафайлами.
     """
     labels = labels or prompts.get_context_labels()
     ack_text = labels["ack"]
+    history_messages = history_messages or []
     client = get_client(settings_dict["api_key"])
     contents = []
 
-    # 1. Формируем пассивный контекст (фон)
-    bg_blocks = []
-    if history_text:       bg_blocks.append(f"{labels['history']}\n{history_text}")
-    if background_context: bg_blocks.append(background_context)
-    if bg_blocks:
-        contents.append(genai_types.Content(role="user", parts=[genai_types.Part.from_text(text="\n\n".join(bg_blocks))]))
+    # 1. Пассивный контекст (фон)
+    if background_context:
+        contents.append(genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=background_context)]))
         contents.append(genai_types.Content(role="model", parts=[genai_types.Part.from_text(text=ack_text)]))
 
-    # 2. Формируем активный контекст задачи
+    # 2. Нативные ходы истории чата
+    for msg in history_messages:
+        contents.append(genai_types.Content(role=msg["role"], parts=[genai_types.Part.from_text(text=msg["text"])]))
+
+    # 3. Активная задача
     active_blocks = []
     if active_context: active_blocks.append(active_context)
     if user_text:      active_blocks.append(f"{labels['task']}\n{user_text}")
@@ -313,7 +296,8 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
         ctx=ctx,
         settings_dict=settings_dict,
         system_instruction=system_instruction,
-        bg_blocks=bg_blocks,
+        background_context=background_context,
+        history_messages=history_messages,
         active_payload=active_payload,
         media_paths=media_paths,
         mode=mode,
@@ -328,9 +312,8 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
             "safety_settings": SAFETY_OFF_SETTINGS,
             }
         thinking = str(settings_dict.get("thinking") or "default").strip().lower()
-        if thinking != "default" and hasattr(genai_types, "ThinkingConfig"):
-            thinking_enum = getattr(genai_types, "ThinkingLevel", None)
-            level_val = getattr(thinking_enum, thinking.upper(), thinking.upper()) if thinking_enum else thinking.upper()
+        if thinking != "default":
+            level_val = getattr(genai_types.ThinkingLevel, thinking.upper(), thinking.upper())
             config_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_level=level_val)
 
         response = _generate_with_retry(

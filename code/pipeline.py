@@ -1,4 +1,6 @@
+import json
 import threading
+from pathlib import Path
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 from rich.markup import escape
@@ -178,8 +180,24 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
         }
 
 
-def _build_contexts(ctx: vault.VaultContext, plan: dict, labels: dict[str, str] | None = None) -> tuple[str, str, list, str | None]:
-    """Собирает пассивный фон, активный контекст задачи, список медиафайлов и историю чата."""
+def _load_chat_history(chat_path: Path | None) -> list[dict]:
+    """Читает нативный список ходов [{role, text}] из файла чата."""
+    if not chat_path or not chat_path.exists(): return []
+    raw = chat_path.read_text(encoding="utf-8").strip()
+    if not raw: return []
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, list): return []
+        return [
+            {"role": m["role"], "text": str(m.get("text") or "")}
+            for m in data
+            if isinstance(m, dict) and m.get("role") in ("user", "model")
+            ]
+    except json.JSONDecodeError: return []
+
+
+def _build_contexts(ctx: vault.VaultContext, plan: dict, labels: dict[str, str] | None = None) -> tuple[str, str, list, list[dict]]:
+    """Собирает пассивный фон, активный контекст задачи, список медиафайлов и нативную историю чата."""
     labels = labels or prompts.get_context_labels(plan["params"].get("lang", ""))
     required_context = plan["required_context"]
     current_path = plan["current_path"]
@@ -187,13 +205,14 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict, labels: dict[str, str] 
     exclude_cur = current_path if ("current" in required_context or "history" in required_context) else None
 
     bg_blocks = []
-    if "chapters" in required_context: bg_blocks.append(f"{labels['chapters']}\n{vault.read_folder_canon(ctx, ctx.chapters_dir, exclude_path=exclude_cur, file_header=labels['file_header'])}")
-    if "lore" in required_context:     bg_blocks.append(f"{labels['lore']}\n{vault.read_folder_canon(ctx, ctx.lore_dir, exclude_path=exclude_cur, file_header=labels['file_header'])}")
+    if "chapters" in required_context:
+        chapters_text = vault.read_folder_canon(ctx, ctx.chapters_dir, exclude_path=exclude_cur, file_header=labels['file_header']).strip()
+        if chapters_text: bg_blocks.append(f"{labels['chapters']}\n{chapters_text}")
+    if "lore" in required_context:
+        lore_text = vault.read_folder_canon(ctx, ctx.lore_dir, exclude_path=exclude_cur, file_header=labels['file_header']).strip()
+        if lore_text: bg_blocks.append(f"{labels['lore']}\n{lore_text}")
 
-    history_text = (
-        current_path.read_text(encoding="utf-8")
-        if ("history" in required_context and current_path and current_path.exists())
-        else None)
+    history_messages = _load_chat_history(current_path) if "history" in required_context else []
 
     active_blocks = []
     if "current" in required_context and plan["current_text"]:
@@ -212,7 +231,7 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict, labels: dict[str, str] 
                 _, p_body = vault.read_frontmatter(p)
                 active_blocks.append(f"{labels['pinned_file'].format(label=p.relative_to(ctx.vault_path).as_posix())}\n{p_body}")
 
-    return "\n\n".join(bg_blocks), "\n\n".join(active_blocks), media_paths, history_text
+    return "\n\n".join(bg_blocks), "\n\n".join(active_blocks), media_paths, history_messages
 
 
 def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -> tuple[str, str | None]:
@@ -222,14 +241,13 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
     target_folder = plan["target_folder"]
 
     if output_type == "chat":
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M")
-        you_block = prompts.to_callout("YOU", f"Вы ({ts})", plan["user_text"])
-        stheno_block = prompts.to_callout("STHENO", "Сфено", ai_text)
-
         chat_file = current_path if (current_path and current_path.exists()) else vault.resolve_next_chat_path(ctx, target_folder or "stheno")
         chat_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(chat_file, "a", encoding="utf-8") as f:
-            f.write(f"{you_block}\n\n{stheno_block}\n\n")
+
+        messages = _load_chat_history(chat_file)
+        messages.append({"role": "user", "text": plan["user_text"]})
+        messages.append({"role": "model", "text": ai_text})
+        chat_file.write_text(json.dumps(messages, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
         return chat_file.relative_to(ctx.vault_path).as_posix(), None
 
@@ -261,7 +279,7 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
     settings_dict = plan["settings_dict"]
     output_type = plan["output_type"]
     labels = prompts.get_context_labels(plan["params"].get("lang", ""))
-    bg_ctx, active_ctx, media_paths, history_text = _build_contexts(ctx, plan, labels=labels)
+    bg_ctx, active_ctx, media_paths, history_messages = _build_contexts(ctx, plan, labels=labels)
 
     log_entry = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -291,7 +309,7 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
                 active_context=active_ctx,
                 user_text=plan["user_text"],
                 media_paths=media_paths,
-                history_text=history_text,
+                history_messages=history_messages,
                 mode=plan["mode"],
                 labels=labels,
                 )
