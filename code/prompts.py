@@ -10,7 +10,8 @@ import yaml
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?\n)---\s*\n?(.*)$", re.DOTALL)
 FOCUS_TEXT_RE = re.compile(r"==(.*?)==", re.DOTALL)
 FOCUS_CALLOUT_RE = re.compile(r'(> \[!FOCUS\][^\n]*(?:\n|$)(?:>.*(?:\n|$))*)', re.MULTILINE)
-CLEAN_SCRATCHPAD_RE = re.compile(r"<(analysis|thought|scratchpad)>.*?</\1>", re.DOTALL | re.IGNORECASE)
+SCRATCHPAD_TAGS = ("analysis", "thought", "scratchpad", "think", "reasoning")
+CLEAN_SCRATCHPAD_RE = re.compile(rf"<({'|'.join(SCRATCHPAD_TAGS)})>.*?</\1>", re.DOTALL | re.IGNORECASE)
 SLOT_UNPACK_RE = re.compile(r"<<<SLOT_(\d+)>>>(.*?)<<<END_SLOT_\1>>>", re.DOTALL)
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
@@ -216,16 +217,25 @@ def pack_slots_for_llm(slots: list[dict]) -> str:
     return "\n\n".join(blocks)
 
 
-def unpack_slots_and_patch(clean_template: str, llm_response: str, slots: list[dict]) -> str:
+def strip_scratchpad(text: str, leading_only: bool = False) -> str:
+    """Удаляет блоки размышлений (SCRATCHPAD_TAGS) по всему тексту или только подряд в самом начале."""
+    if not leading_only: return CLEAN_SCRATCHPAD_RE.sub("", text).strip()
+
+    cleaned = text.lstrip()
+    while m := CLEAN_SCRATCHPAD_RE.match(cleaned): cleaned = cleaned[m.end():].lstrip()
+    return cleaned.strip()
+
+
+def unpack_slots_and_patch(clean_template: str, llm_response: str, slots: list[dict], keep_analysis: bool = False) -> str:
     replacements = {}
 
     for match in SLOT_UNPACK_RE.finditer(llm_response):
         s_id = int(match.group(1))
         raw_content = match.group(2)
-        clean_content = CLEAN_SCRATCHPAD_RE.sub("", raw_content).strip()
+        clean_content = raw_content.strip() if keep_analysis else strip_scratchpad(raw_content)
         replacements[s_id] = clean_content
 
-    if not replacements and len(slots) == 1: replacements[slots[0]["id"]] = CLEAN_SCRATCHPAD_RE.sub("", llm_response).strip()
+    if not replacements and len(slots) == 1: replacements[slots[0]["id"]] = llm_response.strip() if keep_analysis else strip_scratchpad(llm_response)
 
     result_text = clean_template
     for s in slots:

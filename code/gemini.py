@@ -245,11 +245,46 @@ def dump_knowledge_snapshot(
             block += f"\n\n> [!NOTE] Прикреплённые файлы: `parts[1..{len(media_paths)}]` (Google Files API)\n{files_lines}"
         sections.append(block)
 
-    try: knowledge_file.write_text("\n\n---\n\n".join(sections) + "\n", encoding="utf-8")
+    try:
+        knowledge_file.write_text("\n\n---\n\n".join(sections) + "\n", encoding="utf-8")
     except Exception: pass
 
 
-def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str, active_context: str, user_text: str, media_paths: list | None = None, history_messages: list[dict] | None = None, mode: str = "", ack_text: str = "") -> tuple[str, int]:
+def dump_output_snapshot(ctx: vault.VaultContext, settings_dict: dict, raw_text: str | None = None, latency_ms: int = 0, output_path: str | None = None, error: str | None = None, mode: str = "") -> None:
+    """Всегда сохраняет в logs/output.md буквальный сырой ответ модели или текст ошибки."""
+    ctx.logs_dir.mkdir(parents=True, exist_ok=True)
+    output_file = ctx.logs_dir / "output.md"
+
+    mode_line = f"> - **Режим:** `{mode}`\n" if mode else ""
+    path_line = f"> - **Сохранено в:** `{output_path}`\n" if output_path else ""
+    status_text = "Ошибка" if error else "Успех"
+
+    info_block = (
+        "# Output Snapshot\n\n"
+        "> [!INFO] Параметры ответа (буквальный вывод от API)\n"
+        f"> - **Время:** {time.strftime('%Y-%m-%dT%H:%M:%S')} | **Статус:** {status_text}\n"
+        f"{mode_line}"
+        f"> - **Модель:** `{settings_dict.get('model')}` | **Latency:** `{latency_ms} ms`\n"
+        f"{path_line}").rstrip("\n")
+
+    sections = [info_block]
+    if error:
+        err_lines = "\n".join(f"> {line}" if line else ">" for line in str(error).splitlines())
+        sections.append(f"## Ошибка генерации\n\n> [!FAILURE]\n{err_lines}")
+    else:
+        sections.append(
+            "## Сырой ответ модели (`response.text`, 1 в 1)\n\n"
+            "> [!ABSTRACT] До вырезки `<analysis>` и распаковки слотов\n\n"
+            + _wrap_code_block(raw_text or ""))
+
+    try:
+        output_file.write_text("\n\n---\n\n".join(sections) + "\n", encoding="utf-8")
+    except Exception: pass
+
+
+def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str,
+                active_context: str, user_text: str, media_paths: list | None = None,
+                history_messages: list[dict] | None = None, mode: str = "", ack_text: str = "") -> tuple[str, int]:
     """
     Вызов Gemini с нативной структурой диалога:
     - Пассивный фон (главы/лор) + подтверждение model (если фон не пуст).

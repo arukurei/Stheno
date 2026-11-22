@@ -164,6 +164,7 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str,
         "mode": mode,
         "params": active_params,
         "output_type": output_type,
+        "keep_analysis": bool(mode_settings.get("analysis", False)),
         "system_instruction": system_instruction,
         "structure": structure,
         "target_folder": target_folder,
@@ -239,6 +240,8 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
     output_type = plan["output_type"]
     current_path = plan["current_path"]
     target_folder = plan["target_folder"]
+    keep_analysis = plan.get("keep_analysis", False)
+    clean_ai = ai_text.strip() if keep_analysis else prompts.strip_scratchpad(ai_text, leading_only=True)
 
     if output_type == "chat":
         chat_file = current_path if (current_path and current_path.exists()) else vault.resolve_next_chat_path(ctx, target_folder or "stheno")
@@ -246,14 +249,14 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
 
         messages = _load_chat_history(chat_file)
         messages.append({"role": "user", "text": plan["user_text"]})
-        messages.append({"role": "model", "text": ai_text})
+        messages.append({"role": "model", "text": clean_ai})
         chat_file.write_text(json.dumps(messages, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
         return chat_file.relative_to(ctx.vault_path).as_posix(), None
 
     if plan["new_if_empty"] and current_path and current_path.exists() and not plan["focus_slots"]:
         cur_meta, cur_body = vault.read_frontmatter(current_path)
-        updated_text = f"{cur_body.strip()}\n\n{ai_text.strip()}" if cur_body.strip() else ai_text.strip()
+        updated_text = f"{cur_body.strip()}\n\n{clean_ai}" if cur_body.strip() else clean_ai
         if cur_meta and "_yaml_error" not in cur_meta: vault.write_with_frontmatter(current_path, cur_meta, updated_text)
         else:                                          current_path.write_text(updated_text, encoding="utf-8")
         return current_path.relative_to(ctx.vault_path).as_posix(), None
@@ -265,7 +268,11 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
         new_if_empty=plan["new_if_empty"],
         current_path=current_path
         )
-    final_text = prompts.unpack_slots_and_patch(plan["current_text"], ai_text, plan["focus_slots"]) if plan["focus_slots"] else ai_text.strip()
+    final_text = (
+        prompts.unpack_slots_and_patch(plan["current_text"], ai_text, plan["focus_slots"], keep_analysis=keep_analysis)
+        if plan["focus_slots"]
+        else clean_ai
+        )
 
     draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, plan["mode"])
     return draft_path.relative_to(ctx.vault_path).as_posix(), draft_path.stem.split("_")[-1]
@@ -326,6 +333,15 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
             raise GeminiFatalError(str(e)) from e
         finally:
             vault.log_generation(ctx, log_entry)
+            gemini.dump_output_snapshot(
+                ctx=ctx,
+                settings_dict=settings_dict,
+                raw_text=log_entry["raw_response_text"],
+                latency_ms=log_entry["latency_ms"],
+                output_path=log_entry["output_path"],
+                error=log_entry["error"],
+                mode=plan["mode"],
+                )
 
     return {"output_type": output_type, "output_path": output_path_str, "draft_id": draft_id}
 #endregion mauve

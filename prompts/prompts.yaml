@@ -149,6 +149,7 @@ modes:
     settings:
       new_if_empty: true
       lock_type: "chat"
+      #analysis: true
     ui:
       label: "stheno"
       accent_color: "var(--heading-1)"
