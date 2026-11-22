@@ -85,25 +85,6 @@ modes:
       - pinned
     output: "draft"
 
-  edit-deep:
-    file: edit-deep.md
-    parent:
-      - new
-      - lore
-    settings:
-      new_if_empty: false
-      lock_type: "file"
-      focus_type: "text"
-    ui:
-      label: "edit-deep"
-      accent_color: "var(--heading-4)"
-      accent_bg: "var(--callout-green-bg)"
-    context:
-      - current
-      - focus
-      - pinned
-    output: "draft"
-
   dialog:
     file: dialog.md
     parent:
@@ -115,25 +96,6 @@ modes:
       focus_type: "callout"
     ui:
       label: "dialog"
-      accent_color: "var(--heading-2)"
-      accent_bg: "var(--callout-orange-bg)"
-    context:
-      - current
-      - focus
-      - pinned
-    output: "draft"
-
-  dialog-deep:
-    file: dialog-deep.md
-    parent:
-      - new
-      - lore
-    settings:
-      new_if_empty: false
-      lock_type: "file"
-      focus_type: "callout"
-    ui:
-      label: "dialog-deep"
       accent_color: "var(--heading-2)"
       accent_bg: "var(--callout-orange-bg)"
     context:
