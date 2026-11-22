@@ -31,11 +31,7 @@
 
   /* Primary Accent */
   --accent-1: #8a5cf5;
-  --accent-1-hover: #b05cd6;
   --accent-1-soft: rgba(138, 92, 245, 0.18);
-  --accent-1-light: #c7b0fd;
-  --accent-1-tag-text: #d2c1fc;
-  --shadow-comic: #17191c;
 
   /* Headings Rainbow */
   --heading-1: #FF306C;
@@ -45,55 +41,11 @@
   --heading-5: #4d95f7;
   --heading-6: #b051de;
 
-  /* Languages & Status */
-  --lang-ru: #0088ff;
-  --lang-en: #ff3333;
-  --lang-icon: #00aaff;
-  --link-broken: #ff6b6b;
-  --link-broken-bg: rgba(255, 107, 107, 0.12);
-
-  /* Retro Theme */
-  --retro-bg-1: #d6ebe9;
-  --retro-bg-2: #f3f1e9;
-  --retro-bg-hover: #c6dfdd;
-  --retro-border: #17191c;
-  --retro-shadow: #17191c;
-  --retro-text: #17191c;
-  --retro-text-muted: #555243;
-  --retro-avatar-bg: #d5cba9;
-  --retro-button-bg: #e5dec9;
-  --retro-tag-type: #17191c;
-  --retro-tag-theme: #8e44ad;
-  --retro-tag-category: #2ecc71;
-  --retro-tag-date: #d35400;
-  --retro-error: #c0392b;
-
   /* Callouts */
   --callout-blue-accent: #4d95f7;   --callout-blue-bg: #28313f;
-  --callout-teal-accent: #49aea4;   --callout-teal-bg: #273336;
   --callout-green-accent: #4bbf5e;  --callout-green-bg: #28352f;
   --callout-orange-accent: #ff9502; --callout-orange-bg: #3a3126;
   --callout-red-accent: #ff306c;    --callout-red-bg: #3a2731;
-  --callout-purple-accent: #b051de; --callout-purple-bg: #322a3c;
-  --callout-gray-accent: #9e9e9e;   --callout-gray-bg: #303236;
-
-  --callout-nested-1: #2c3b51;
-  --callout-nested-2: #2b3d49;
-  --callout-nested-3: #2c3f43;
-  --callout-nested-4: #3e3b3b;
-  --callout-nested-5: #3e3245;
-  --callout-nested-6: #36354f;
-  --callout-nested-7: #343c49;
-
-  /* Minimal Theme */
-  --minimal-bg: #262626;
-  --minimal-red: #d04255;
-  --minimal-orange: #d5763f;
-  --minimal-yellow: #e5b567;
-  --minimal-green: #a8c373;
-  --minimal-blue: #6c99bb;
-  --minimal-purple: #9e86c8;
-  --minimal-accent: hsl(201, 17%, 50%);
 
   /* Interactive Controls */
   --btn-secondary-bg: #303236;
@@ -513,7 +465,8 @@ stheno-footer {
   z-index: 100;
   max-height: 190px;
   overflow-y: auto;
-  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-border) transparent;
 }
 .lang-dropdown-menu.active {
   display: flex;
@@ -771,6 +724,88 @@ stheno-footer {
 .disk-unit  { font-size: 0.88rem; font-weight: 600; color: var(--text-muted); }
 .disk-sep   { font-size: 0.95rem; color: var(--input-focus); margin: 0 0.1rem; }
 .disk-badge { font-size: 0.95rem; font-weight: 700; color: var(--heading-5); margin-left: 0.2rem; }
+
+
+/* ------------ SHARED CONTROLS & SCROLL ------------ */
+.scroll-fade.can-scroll-top,
+.scroll-fade.can-scroll-bottom {
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent 100%
+  );
+}
+.scroll-fade.can-scroll-top    { --fade-top: 22px; }
+.scroll-fade.can-scroll-bottom { --fade-bottom: 22px; }
+
+.vault-list-card,
+.ws-tree-container,
+.ws-chat-history-list,
+.ws-chat-thread-card,
+.ws-params-group,
+.ws-md-textarea,
+.ws-prompt-textarea {
+  scrollbar-width: none;
+}
+.vault-list-card::-webkit-scrollbar,
+.ws-tree-container::-webkit-scrollbar,
+.ws-chat-history-list::-webkit-scrollbar,
+.ws-chat-thread-card::-webkit-scrollbar,
+.ws-params-group::-webkit-scrollbar,
+.ws-md-textarea::-webkit-scrollbar,
+.ws-prompt-textarea::-webkit-scrollbar {
+  display: none;
+}
+
+.profile-circle-btn,
+.ws-circle-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  text-decoration: none;
+  border: 2px solid var(--surface-4);
+  flex-shrink: 0;
+  outline: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-circle-logout,
+.btn-ws-logout { background-color: var(--callout-red-bg); }
+.btn-circle-logout:hover,
+.btn-ws-logout:hover { background-color: color-mix(in srgb, var(--callout-red-accent) 14%, var(--callout-red-bg)); }
+.btn-circle-logout svg,
+.btn-ws-logout svg {
+  stroke: var(--callout-red-accent);
+  fill: none;
+  width: 24px;
+  height: 24px;
+}
+
+.btn-circle-settings,
+.btn-ws-settings { background-color: var(--callout-blue-bg); }
+.btn-circle-settings:hover,
+.btn-ws-settings:hover { background-color: color-mix(in srgb, var(--callout-blue-accent) 14%, var(--callout-blue-bg)); }
+.btn-circle-settings svg,
+.btn-ws-settings svg {
+  fill: var(--callout-blue-accent);
+  width: 20px;
+  height: 20px;
+}
 
 
 /* ----------- MEDIA QUERIES (RESPONSIVE) ----------- */

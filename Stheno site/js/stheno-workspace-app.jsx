@@ -22,6 +22,35 @@
     return ref;
   };
 
+  /** Toggles .can-scroll-top / .can-scroll-bottom classes on scrollable containers for edge fade */
+  const useScrollFade = (deps = [], externalRef = null) => {
+    const internalRef = useRef(null);
+    const ref = externalRef || internalRef;
+
+    useEffect(() => {
+      const el = ref.current;
+      if (!el) return;
+
+      const sync = () => {
+        el.classList.toggle('can-scroll-top', el.scrollTop > 2);
+        el.classList.toggle('can-scroll-bottom', el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+      };
+
+      sync();
+      el.addEventListener('scroll', sync, { passive: true });
+      const ro = new ResizeObserver(sync);
+      ro.observe(el);
+      if (el.firstElementChild) ro.observe(el.firstElementChild);
+
+      return () => {
+        el.removeEventListener('scroll', sync);
+        ro.disconnect();
+      };
+    }, deps);
+
+    return ref;
+  };
+
   /** Resolves error toast text by numeric error_id: dictionary translation or "#id" code */
   const formatApiError = (errObj, fallbackStatus) => {
     const errId = errObj?.error_id ?? errObj?.errorId;
@@ -201,28 +230,75 @@
   /** Renders a custom styled dropdown parameter selector */
   const DropdownField = ({ label, items, value, onChange }) => {
     const [isOpen, setIsOpen] = useState(false);
-    const ref = useClickOutside(() => setIsOpen(false));
+    const [menuStyle, setMenuStyle] = useState(null);
+    const btnRef = useRef(null);
+    const menuRef = useRef(null);
+
+    useEffect(() => {
+      if (!isOpen) return;
+
+      const updatePos = () => {
+        if (!btnRef.current) return;
+        const rect = btnRef.current.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        const spaceAbove = rect.top - 12;
+        const openUp = spaceBelow < 160 && spaceAbove > spaceBelow;
+
+        setMenuStyle({
+          position: 'fixed',
+          left: rect.left,
+          width: rect.width,
+          top: openUp ? 'auto' : rect.bottom + 5,
+          bottom: openUp ? window.innerHeight - rect.top + 5 : 'auto',
+          maxHeight: Math.min(220, Math.max(80, openUp ? spaceAbove : spaceBelow)),
+          display: 'block',
+          zIndex: 400
+        });
+      };
+
+      updatePos();
+      const onMouseDown = (e) => {
+        if (btnRef.current?.contains(e.target) || menuRef.current?.contains(e.target)) return;
+        setIsOpen(false);
+      };
+      const onOuterScroll = (e) => {
+        if (e.target === menuRef.current) return;
+        setIsOpen(false);
+      };
+
+      document.addEventListener('mousedown', onMouseDown);
+      window.addEventListener('scroll', onOuterScroll, true);
+      window.addEventListener('resize', updatePos);
+      return () => {
+        document.removeEventListener('mousedown', onMouseDown);
+        window.removeEventListener('scroll', onOuterScroll, true);
+        window.removeEventListener('resize', updatePos);
+      };
+    }, [isOpen]);
 
     return (
-      <div className="ws-field-group" ref={ref}>
+      <div className="ws-field-group">
         <label className="ws-field-label">{label}</label>
         <div className={`ws-dropdown-wrapper ${isOpen ? 'is-open' : ''}`}>
-          <button type="button" className="ws-select-pill-btn" onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen}>
+          <button ref={btnRef} type="button" className="ws-select-pill-btn" onClick={() => setIsOpen(o => !o)} aria-expanded={isOpen}>
             <span className="ws-select-value">{value}</span>
             <svg className="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
-          <div className="ws-dropdown-menu" role="listbox">
-            {items.map(item => (
-              <button
-                key={item}
-                type="button"
-                className={`ws-dropdown-item ${item === value ? 'is-selected' : ''}`}
-                onClick={() => { onChange(item); setIsOpen(false); }}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
+          {isOpen && menuStyle && ReactDOM.createPortal(
+            <div ref={menuRef} className="ws-dropdown-menu" role="listbox" style={menuStyle}>
+              {items.map(item => (
+                <button
+                  key={item}
+                  type="button"
+                  className={`ws-dropdown-item ${item === value ? 'is-selected' : ''}`}
+                  onClick={() => { onChange(item); setIsOpen(false); }}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>,
+            document.body
+          )}
         </div>
       </div>
     );
@@ -316,6 +392,7 @@
   /** Renders controlled markdown textarea locked as readOnly during generation */
   const MarkdownContentEditor = ({ fileId, fileContent, isEditorBlocked, scrollToBottom, onContentChange }) => {
     const textareaRef = useRef(null);
+    useScrollFade([fileId, fileContent], textareaRef);
 
     useEffect(() => {
       if (!scrollToBottom || !textareaRef.current) return;
@@ -327,7 +404,7 @@
       <div className="ws-md-editor-card">
         <textarea
           ref={textareaRef}
-          className="ws-md-textarea"
+          className="ws-md-textarea scroll-fade"
           value={fileContent}
           readOnly={isEditorBlocked}
           onChange={(e) => onContentChange(e.target.value)}
@@ -343,6 +420,7 @@
   /** Renders left navigation sidebar with file tree, chat history, and action bar */
   const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerations, dnd, onToggleFolder, onToggleAllFolders, onAddFile, onOpenNewFolderModal, onOpenCtxMenu }) => {
     const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
+    const treeRef = useScrollFade([treeData, targetFolder, structure]);
     const settingsHref = window.SthenoNav ? window.SthenoNav.buildSettingsUrl() : 'settings.html?from=workspace';
     const isDropRoot = structure === 'wiki' && dnd?.dragState?.dropTargetId === '';
 
@@ -368,7 +446,8 @@
           <hr className="ws-divider" />
 
           <div
-            className={`ws-tree-container ${isDropRoot ? 'is-drop-root-target' : ''}`}
+            ref={treeRef}
+            className={`ws-tree-container scroll-fade ${isDropRoot ? 'is-drop-root-target' : ''}`}
             data-drop-root={structure === 'wiki' ? targetFolder : undefined}
           >
             {structure !== 'chat' ? (
@@ -456,6 +535,7 @@
     const showOptimistic = optimisticChat && (optimisticChat.chatId === activeFileId);
     const chatMessages = showOptimistic ? [...baseMessages, ...optimisticChat.messages] : baseMessages;
     const isChatBusy = isGeneratingInThisFile || Boolean(activeGenerations[`chat:${activeFileId}`]) || Boolean(showOptimistic);
+    useScrollFade([structure, activeFileId, chatMessages.length], chatScrollRef);
 
     useEffect(() => {
       setEditingIdx(null);
@@ -498,7 +578,7 @@
       return (
         <div className="ws-editor-viewport has-file-open">
           <div className="ws-active-document-view" style={{display: 'flex'}}>
-            <div className="ws-chat-thread-card" ref={chatScrollRef}>
+            <div className="ws-chat-thread-card scroll-fade" ref={chatScrollRef}>
               {chatMessages.map((m, idx) => {
                 const bubbleKey = m.id ?? idx;
                 if (m.isLoading) {
@@ -628,6 +708,7 @@
     const isInputAllowed = structure === 'chat' || Boolean(activeFileId) || newIfEmpty;
     const hasFile = isInputAllowed && !isSectionLocked;
     const canSend = promptText.trim().length > 0 && !isSectionLocked;
+    const promptRef = useScrollFade([promptText, hasFile]);
 
     const barStyle = { '--bar-accent': ui.accent_color, '--bar-accent-bg': ui.accent_bg };
 
@@ -690,7 +771,8 @@
             <>
               <div className="ws-prompt-input-box" style={{display: 'block'}}>
                 <textarea
-                  className="ws-prompt-textarea"
+                  ref={promptRef}
+                  className="ws-prompt-textarea scroll-fade"
                   placeholder={t('prompt.placeholder')}
                   value={promptText}
                   onChange={(e) => setPromptText(e.target.value)}
@@ -717,6 +799,7 @@
   /** Renders right parameters sidebar dynamically driven by sidebar_layout */
   const RightSidebar = ({ config, diskQuota, params, setParams, isApiKeyError, rememberKey, onToggleRememberKey, onApiKeyChange, onApiKeyCommit }) => {
     const layout = config.sidebar_layout || { top: [], params: [], footer: [] };
+    const paramsRef = useScrollFade([config, params.model]);
     const updateParam = (key, val) => setParams(prev => {
       const next = { ...prev, [key]: val };
       if (key === 'model' && Array.isArray(config.thinking_models) && !config.thinking_models.includes(val)) {
@@ -767,7 +850,7 @@
       }
       if (key === 'api_key') {
         return (
-          <React.Fragment key={key}>
+          <div key={key} className="ws-apikey-row">
             <input
               type="password"
               id="ws-apikey-input"
@@ -779,11 +862,15 @@
               onBlur={(e) => onApiKeyCommit(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') onApiKeyCommit(e.currentTarget.value); }}
             />
-            <label className="ws-remember-key">
-              <input type="checkbox" checked={rememberKey} onChange={(e) => onToggleRememberKey(e.target.checked)} />
-              <span>{t('params.remember_key')}</span>
+            <label className="ws-remember-key" title={t('params.remember_key')}>
+              <input
+                type="checkbox"
+                checked={rememberKey}
+                aria-label={t('params.remember_key')}
+                onChange={(e) => onToggleRememberKey(e.target.checked)}
+              />
             </label>
-          </React.Fragment>
+          </div>
         );
       }
       if (key === 'agenda') {
@@ -814,7 +901,7 @@
       <aside className="ws-col-right" aria-label={t('nav.tools')}>
         <section className="ws-model-card hatched-card">{layout.top.map(renderField)}</section>
         <section className="ws-params-card hatched-card">
-          <div className="ws-params-group">{layout.params.map(renderField)}</div>
+          <div ref={paramsRef} className="ws-params-group scroll-fade">{layout.params.map(renderField)}</div>
           <div className="ws-params-footer">
             {layout.footer.filter(k => k === 'agenda').map(renderField)}
             <hr className="ws-divider" />

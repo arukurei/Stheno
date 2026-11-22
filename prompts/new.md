@@ -45,8 +45,6 @@
 
 {{VIEW_RULES}}
 
-{{CAMERA_RULES}}
-
 {{TONE_RULES}}
 
 {{STYLE_RULES}}

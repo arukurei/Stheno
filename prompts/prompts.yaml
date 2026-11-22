@@ -19,7 +19,6 @@ sidebar_layout:
     - style
     - tone
     - view
-    - camera
     - thinking
     - temperature
   footer:
@@ -147,18 +146,11 @@ params:
     default: auto
     options:
       none:
+      cinema: cinema.md
       cold: cold.md
       tense: tense.md
       ironic: ironic.md
       raw: raw.md
-
-  camera:
-    dir: camera
-    placeholder: "{{CAMERA_RULES}}"
-    default: auto
-    options:
-      off:
-      cinema: cinema.md
 
   view:
     dir: views
@@ -169,7 +161,6 @@ params:
       first: first.md
       omniscient_author: omniscient_author.md
       second: second.md
-
 
 input_schema:
   mode: auto
