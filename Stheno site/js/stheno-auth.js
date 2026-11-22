@@ -18,9 +18,8 @@
       body: JSON.stringify(payload)
     });
     const data = await res.json().catch(() => ({}));
-    const duration = Number(res.headers.get('X-Toast-Duration')) || undefined;
-    if (!res.ok) throw { data, duration };
-    return { data, duration };
+    if (!res.ok) throw { data };
+    return data;
   };
 
   const clearSavedApiKeys = () => {
@@ -50,7 +49,7 @@
           });
           location.href = 'vaults.html';
         } catch (err) {
-          window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
+          window.showToast?.('error', 'toast.error', errText(err?.data));
         }
       });
       return;
@@ -96,7 +95,7 @@
           });
           location.href = 'vaults.html';
         } catch (err) {
-          window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
+          window.showToast?.('error', 'toast.error', errText(err?.data));
         }
       });
       return;
@@ -151,7 +150,7 @@
         }
 
         try {
-          const { data, duration } = await postJson('/api/settings', {
+          const data = await postJson('/api/settings', {
             username: nextUser,
             email: nextEmail,
             password: nextPwd
@@ -164,9 +163,9 @@
           form.email.value = '';
           pwd1.value = '';
           pwd2.value = '';
-          window.showToast?.('success', 'toast.success', 'toast.settings_saved', duration);
+          window.showToast?.('success', 'toast.success', 'toast.settings_saved');
         } catch (err) {
-          window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
+          window.showToast?.('error', 'toast.error', errText(err?.data));
         }
       });
       return;
@@ -189,7 +188,7 @@
           clearSavedApiKeys();
           location.href = 'index.html';
         } catch (err) {
-          window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
+          window.showToast?.('error', 'toast.error', errText(err?.data));
         }
       });
     }

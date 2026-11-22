@@ -16,8 +16,9 @@ from typing import Any
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
-CODE_DIR = Path(__file__).resolve().parent # Добавляем папку code/ в sys.path, чтобы работали соседние импорты при запуске из корня проекта
-if str(CODE_DIR) not in sys.path: sys.path.insert(0, str(CODE_DIR))
+CODE_DIR = Path(__file__).resolve().parent  # Добавляем папку code/ в sys.path, чтобы работали соседние импорты при запуске из корня проекта
+if str(CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(CODE_DIR))
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -32,7 +33,16 @@ import web_vault
 import locks
 import gemini
 import pipeline
-from errors import SthenoError, ResourceLockedError, NameCollisionError, ValidationError, ApiKeyMissingError, ModelMissingError, ItemNotFoundError, NotAuthenticatedError
+from errors import (
+    SthenoError,
+    ResourceLockedError,
+    NameCollisionError,
+    ValidationError,
+    ApiKeyMissingError,
+    ModelMissingError,
+    ItemNotFoundError,
+    NotAuthenticatedError,
+)
 
 
 SITE_DIR = settings.PROJECT_ROOT / "Stheno site"
@@ -40,7 +50,7 @@ SITE_DIR = settings.PROJECT_ROOT / "Stheno site"
 app = FastAPI(title="Stheno Web API")
 
 # Пул фоновых задач веб-генерации и потокобезопасное хранилище их статусов
-WEB_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="stheno_web")
+WEB_EXECUTOR = ThreadPoolExecutor(max_workers=64, thread_name_prefix="stheno_web")
 WEB_JOBS_LOCK = threading.Lock()
 WEB_JOBS: dict[str, dict] = {}
 
@@ -160,7 +170,8 @@ def _build_quota_payload(ctx: vault.VaultContext, user_id: int | None = None) ->
 def _require_user(request: Request) -> dict:
     token = request.cookies.get(auth.SESSION_COOKIE_NAME)
     user = auth.get_user_by_session(token)
-    if not user: raise NotAuthenticatedError()
+    if not user:
+        raise NotAuthenticatedError()
     return user
 
 
@@ -172,23 +183,7 @@ def _set_session_cookie(response: Response, token: str) -> None:
         samesite="lax",
         max_age=auth.SESSION_TTL_SECONDS,
         path="/",
-        )
-
-
-TOAST_BASE_SEC = 3.5
-TOAST_STEP_SEC = 1.5
-_TOAST_LOCK = threading.Lock()
-_TOAST_QUEUE_UNTIL = 0.0
-
-
-def _next_toast_duration_ms() -> int:
-    """Назначает каждому следующему тосту +1.5с поверх хвоста очереди, чтобы они не исчезали пачкой."""
-    global _TOAST_QUEUE_UNTIL
-    now = time.monotonic()
-    with _TOAST_LOCK:
-        end_at = max(_TOAST_QUEUE_UNTIL + TOAST_STEP_SEC, now + TOAST_BASE_SEC)
-        _TOAST_QUEUE_UNTIL = end_at
-        return int((end_at - now) * 1000)
+    )
 
 
 def _ensure_not_locked(ctx: vault.VaultContext, rel_path: str) -> None:
@@ -204,28 +199,26 @@ def _ensure_not_locked(ctx: vault.VaultContext, rel_path: str) -> None:
 def _web_generation_worker(job_id: str, ctx: vault.VaultContext, plan: dict) -> None:
     """Фоновый воркер веб-генерации: фиксирует итог задачи в WEB_JOBS."""
     try:
-        result = pipeline.execute_generation(ctx, plan)
+        result = pipeline.execute_generation(ctx, plan, lock_owner_id=job_id, lock_preacquired=True)
         with WEB_JOBS_LOCK:
             WEB_JOBS[job_id].update({
                 "status": "success",
                 "output_type": result["output_type"],
                 "output_path": result["output_path"],
                 "draft_id": result["draft_id"],
-                "toast_duration": _next_toast_duration_ms(),
-                "finished_at": time.monotonic()
-                })
+                "finished_at": time.monotonic(),
+            })
     except SthenoError as e:
         err_dict = e.to_dict()
-        err_dict["toast_duration"] = _next_toast_duration_ms()
         with WEB_JOBS_LOCK:
             WEB_JOBS[job_id].update({"status": "error", "error": err_dict, "finished_at": time.monotonic()})
     except Exception as e:
         with WEB_JOBS_LOCK:
             WEB_JOBS[job_id].update({
                 "status": "error",
-                "error": {"message": str(e), "status_code": 500, "toast_duration": _next_toast_duration_ms()},
-                "finished_at": time.monotonic()
-                })
+                "error": {"message": str(e), "status_code": 500},
+                "finished_at": time.monotonic(),
+            })
 
 
 #region API Endpoints
@@ -270,7 +263,8 @@ def delete_account(req: DeleteAccountRequest, request: Request, response: Respon
     if (req.confirm_delete or "").strip() != "delete":
         raise ValidationError("Введите 'delete' для подтверждения.", code=1025)
     user_root = web_vault.get_user_vaults_root(user["id"])
-    if user_root.exists(): shutil.rmtree(user_root)
+    if user_root.exists():
+        shutil.rmtree(user_root)
     auth.delete_user(user["id"])
     response.delete_cookie(key=auth.SESSION_COOKIE_NAME, path="/")
     return {"status": "ok"}
@@ -293,7 +287,8 @@ def create_user_vault(req: VaultNameRequest, request: Request):
     user = _require_user(request)
     safe_name = web_vault.sanitize_vault_name(req.name)
     user_root = web_vault.get_user_vaults_root(user["id"])
-    if (user_root / safe_name).exists(): raise NameCollisionError(safe_name, safe_name)
+    if (user_root / safe_name).exists():
+        raise NameCollisionError(safe_name, safe_name)
     web_vault.resolve_web_vault(safe_name, user_id=user["id"])
     return {"name": safe_name, "vaults": web_vault.list_user_vaults(user["id"])}
 
@@ -301,22 +296,32 @@ def create_user_vault(req: VaultNameRequest, request: Request):
 @app.post("/api/vaults/import")
 def import_user_vault(req: VaultImportRequest, request: Request):
     user = _require_user(request)
-    safe_name, vaults = web_vault.import_user_vault(user["id"], req.name, [{"path": f.path, "content_b64": f.content_b64} for f in req.files])
+    safe_name, vaults = web_vault.import_user_vault(
+        user["id"], req.name, [{"path": f.path, "content_b64": f.content_b64} for f in req.files]
+    )
     used_bytes = sum(v["sizeBytes"] for v in vaults)
-    return {"name": safe_name, "vaults": vaults, "diskQuota": {"usedMB": round(used_bytes / (1024 * 1024), 2), "totalMB": settings.WEB_STORAGE_LIMIT_MB},}
+    return {
+        "name": safe_name,
+        "vaults": vaults,
+        "diskQuota": {"usedMB": round(used_bytes / (1024 * 1024), 2), "totalMB": settings.WEB_STORAGE_LIMIT_MB},
+    }
 
 
 @app.patch("/api/vaults/rename")
 def rename_user_vault(req: VaultRenameRequest, request: Request):
     user = _require_user(request)
     old_ctx = web_vault.resolve_web_vault(req.old_name, user_id=user["id"], create=False)
-    if not old_ctx.vault_path.exists(): raise ItemNotFoundError(req.old_name)
-    if locks.get_active_locks(str(old_ctx.vault_path)): raise ResourceLockedError(target_key=old_ctx.vault_path.name, lock_type="vault")
+    if not old_ctx.vault_path.exists():
+        raise ItemNotFoundError(req.old_name)
+    if locks.get_active_locks(str(old_ctx.vault_path)):
+        raise ResourceLockedError(target_key=old_ctx.vault_path.name, lock_type="vault")
 
     new_name = web_vault.sanitize_vault_name(req.new_name, fallback="")
-    if not new_name: raise ValidationError("Имя волта не может быть пустым.", code=1007)
+    if not new_name:
+        raise ValidationError("Имя волта не может быть пустым.", code=1007)
     dest = old_ctx.vault_path.parent / new_name
-    if dest.exists(): raise NameCollisionError(new_name, new_name)
+    if dest.exists():
+        raise NameCollisionError(new_name, new_name)
 
     old_ctx.vault_path.rename(dest)
     auth.rename_vault_settings(user["id"], old_ctx.vault_path.name, new_name)
@@ -327,8 +332,10 @@ def rename_user_vault(req: VaultRenameRequest, request: Request):
 def delete_user_vault(req: VaultNameRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.name, user_id=user["id"], create=False)
-    if not ctx.vault_path.exists(): raise ItemNotFoundError(req.name)
-    if locks.get_active_locks(str(ctx.vault_path)): raise ResourceLockedError(target_key=ctx.vault_path.name, lock_type="vault")
+    if not ctx.vault_path.exists():
+        raise ItemNotFoundError(req.name)
+    if locks.get_active_locks(str(ctx.vault_path)):
+        raise ResourceLockedError(target_key=ctx.vault_path.name, lock_type="vault")
 
     shutil.rmtree(ctx.vault_path)
     auth.delete_vault_settings(user["id"], ctx.vault_path.name)
@@ -339,7 +346,8 @@ def delete_user_vault(req: VaultNameRequest, request: Request):
 def export_user_vault(request: Request, vault_name: str = "Vault_1"):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(vault_name, user_id=user["id"], create=False)
-    if not ctx.vault_path.exists(): raise ItemNotFoundError(vault_name)
+    if not ctx.vault_path.exists():
+        raise ItemNotFoundError(vault_name)
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -368,7 +376,8 @@ def get_config():
     registry = copy.deepcopy(prompts.read_prompts_registry())
 
     for param_key, cfg in registry.get("params", {}).items():
-        if isinstance(cfg, dict): cfg["options"] = prompts.get_available_options(param_key)
+        if isinstance(cfg, dict):
+            cfg["options"] = prompts.get_available_options(param_key)
 
     registry["models"] = prompts.get_base_models()
     registry["default_model"] = prompts.get_default_model()
@@ -395,7 +404,7 @@ def get_vault_tree(request: Request, vault_name: str = "Vault_1"):
         "treeData": web_vault.build_vault_tree(ctx),
         "vaultSettings": auth.get_vault_settings(user["id"], ctx.vault_path.name),
         "diskQuota": _build_quota_payload(ctx, user["id"]),
-        }
+    }
 
 
 @app.put("/api/vault/file")
@@ -416,7 +425,11 @@ def create_file(req: CreateFileRequest, request: Request):
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     web_vault.ensure_storage_quota(ctx)
     created = web_vault.create_manual_file(ctx, req.parent_id, req.target_folder, req.structure)
-    return {"id": created.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx, user["id"])}
+    return {
+        "id": created.relative_to(ctx.vault_path).as_posix(),
+        "treeData": web_vault.build_vault_tree(ctx),
+        "diskQuota": _build_quota_payload(ctx, user["id"]),
+    }
 
 
 @app.post("/api/vault/folder")
@@ -425,15 +438,19 @@ def create_folder(req: CreateFolderRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     safe_name = vault.sanitize_item_name(req.name)
-    if not safe_name: raise ValidationError("Имя папки не может быть пустым.", code=1007)
+    if not safe_name:
+        raise ValidationError("Имя папки не может быть пустым.", code=1007)
 
     is_root = (not req.parent_id) or (req.parent_id == f"{req.target_folder}-root")
     base_dir = ctx.vault_path / req.target_folder if is_root else web_vault.resolve_safe_vault_subpath(ctx, req.parent_id)
-    if base_dir.is_file(): base_dir = base_dir.parent
+    if base_dir.is_file():
+        base_dir = base_dir.parent
 
     new_dir = (base_dir / safe_name).resolve()
-    if not ctx.is_inside_vault(new_dir): raise ValidationError("Недопустимый путь папки.", code=1014)
-    if new_dir.exists(): raise NameCollisionError(safe_name, new_dir.relative_to(ctx.vault_path).as_posix())
+    if not ctx.is_inside_vault(new_dir):
+        raise ValidationError("Недопустимый путь папки.", code=1014)
+    if new_dir.exists():
+        raise NameCollisionError(safe_name, new_dir.relative_to(ctx.vault_path).as_posix())
 
     new_dir.mkdir(parents=True, exist_ok=True)
     return {"id": new_dir.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
@@ -445,15 +462,18 @@ def rename_item(req: RenameItemRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
-    if not target.exists(): raise ItemNotFoundError(req.id)
-    _ensure_not_locked(ctx, req.id)
+    if not target.exists():
+        raise ItemNotFoundError(req.id)
+    _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
 
     safe_name = vault.sanitize_item_name(req.new_name)
-    if not safe_name: raise ValidationError("Новое имя не может быть пустым.", code=1007)
+    if not safe_name:
+        raise ValidationError("Новое имя не может быть пустым.", code=1007)
 
     new_name_full = f"{safe_name}.md" if (target.is_file() and not safe_name.lower().endswith(".md")) else safe_name
     dest = target.parent / new_name_full
-    if dest.exists(): raise NameCollisionError(new_name_full, dest.relative_to(ctx.vault_path).as_posix())
+    if dest.exists():
+        raise NameCollisionError(new_name_full, dest.relative_to(ctx.vault_path).as_posix())
 
     target.rename(dest)
     return {"new_id": dest.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
@@ -464,8 +484,8 @@ def move_item(req: MoveItemRequest, request: Request):
     """Перемещает файл или папку внутри раздела с проверкой активных блокировок."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    web_vault.resolve_safe_vault_subpath(ctx, req.id)
-    _ensure_not_locked(ctx, req.id)
+    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
 
     moved = web_vault.move_vault_item(ctx, req.id, req.target_parent_id)
     return {"new_id": moved.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
@@ -477,8 +497,10 @@ def copy_item(req: ItemActionRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
-    if not target.exists(): raise ItemNotFoundError(req.id)
-    if not target.is_file(): raise ValidationError("Копирование поддерживается только для файлов.", code=1012)
+    if not target.exists():
+        raise ItemNotFoundError(req.id)
+    if not target.is_file():
+        raise ValidationError("Копирование поддерживается только для файлов.", code=1012)
 
     web_vault.ensure_storage_quota(ctx, extra_bytes=target.stat().st_size)
 
@@ -486,7 +508,8 @@ def copy_item(req: ItemActionRequest, request: Request):
     while True:
         suffix = "_copy" if idx == 1 else f"_copy_{idx}"
         dest = target.parent / f"{target.stem}{suffix}{target.suffix}"
-        if not dest.exists(): break
+        if not dest.exists():
+            break
         idx += 1
 
     shutil.copy2(target, dest)
@@ -497,7 +520,11 @@ def copy_item(req: ItemActionRequest, request: Request):
             meta["canon"] = False
             vault.write_with_frontmatter(dest, meta, body)
 
-    return {"new_id": dest.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx, user["id"])}
+    return {
+        "new_id": dest.relative_to(ctx.vault_path).as_posix(),
+        "treeData": web_vault.build_vault_tree(ctx),
+        "diskQuota": _build_quota_payload(ctx, user["id"]),
+    }
 
 
 @app.delete("/api/vault/item")
@@ -506,11 +533,14 @@ def delete_item(req: ItemActionRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
-    if not target.exists(): raise ItemNotFoundError(req.id)
-    _ensure_not_locked(ctx, req.id)
+    if not target.exists():
+        raise ItemNotFoundError(req.id)
+    _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
 
-    if target.is_dir(): shutil.rmtree(target)
-    else:               target.unlink(missing_ok=True)
+    if target.is_dir():
+        shutil.rmtree(target)
+    else:
+        target.unlink(missing_ok=True)
 
     return {"treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx, user["id"])}
 
@@ -521,21 +551,29 @@ def canonize_item(req: ItemActionRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
-    if not target.exists(): raise ItemNotFoundError(req.id)
-    if not target.is_file(): raise ValidationError("Канонизировать можно только файл.", code=1012)
+    if not target.exists():
+        raise ItemNotFoundError(req.id)
+    if not target.is_file():
+        raise ValidationError("Канонизировать можно только файл.", code=1012)
     _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
 
     saved_file = vault.canonize_file(ctx, target, toggle=True)
 
-    return {"new_id": saved_file.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx, user["id"])}
+    return {
+        "new_id": saved_file.relative_to(ctx.vault_path).as_posix(),
+        "treeData": web_vault.build_vault_tree(ctx),
+        "diskQuota": _build_quota_payload(ctx, user["id"]),
+    }
 
 
 @app.post("/api/generate", status_code=202)
 def start_generation(req: GenerateRequest, request: Request):
-    """Синхронно валидирует параметры и запускает генерацию в фоновом потоке."""
+    """Синхронно валидирует параметры, захватывает блокировку и запускает генерацию в фоне."""
     user = _require_user(request)
-    if not (req.api_key or "").strip(): raise ApiKeyMissingError()
-    if not (req.model or "").strip():   raise ModelMissingError()
+    if not (req.api_key or "").strip():
+        raise ApiKeyMissingError()
+    if not (req.model or "").strip():
+        raise ModelMissingError()
 
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     web_vault.ensure_storage_quota(ctx)
@@ -550,36 +588,39 @@ def start_generation(req: GenerateRequest, request: Request):
         "thinking": req.thinking,
         "pinned_files": [],
         **req.params,
-        }
+    }
 
     plan = pipeline.prepare_generation_plan(ctx, meta, req.prompt, allow_env=False)
 
-    # Проверяем конфликт блокировок прямо до запуска потока (мгновенный 409)
+    # Атомарный захват замка до запуска фонового потока исключает гонку при параллельных кликах
+    job_id = str(uuid.uuid4())
     target_key = plan["target_key"]
     lock_type = plan["lock_type"]
-    if target_key and lock_type:
-        for item in locks.get_active_locks(str(ctx.vault_path)):
-            ak = item["target_key"]
-            if locks.is_lock_conflict(target_key, lock_type, ak): raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
+    locks.acquire_lock(str(ctx.vault_path), target_key, lock_type, owner_id=job_id)
 
-    job_id = str(uuid.uuid4())
-    with WEB_JOBS_LOCK:
-        WEB_JOBS[job_id] = {
-            "vault": str(ctx.vault_path),
-            "status": "running",
-            "lock_key": target_key,
-            "mode": req.mode,
-            "structure": plan["structure"],
-            "target_folder": plan["target_folder"]
+    try:
+        with WEB_JOBS_LOCK:
+            WEB_JOBS[job_id] = {
+                "vault": str(ctx.vault_path),
+                "status": "running",
+                "lock_key": target_key,
+                "mode": req.mode,
+                "structure": plan["structure"],
+                "target_folder": plan["target_folder"],
             }
+        WEB_EXECUTOR.submit(_web_generation_worker, job_id, ctx, plan)
+    except Exception:
+        with WEB_JOBS_LOCK:
+            WEB_JOBS.pop(job_id, None)
+        locks.release_lock(str(ctx.vault_path), target_key, job_id)
+        raise
 
-    WEB_EXECUTOR.submit(_web_generation_worker, job_id, ctx, plan)
     return {"job_id": job_id, "lock_key": target_key}
 
 
 @app.get("/api/status")
 def get_vault_status(request: Request, vault_name: str = "Vault_1"):
-    """Отдает активные SQLite-блокировки и статусы веб-задач для волта."""
+    """Отдает активные блокировки и статусы веб-задач для волта."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(vault_name, user_id=user["id"])
     active_locks = locks.get_active_locks(str(ctx.vault_path))
@@ -589,39 +630,25 @@ def get_vault_status(request: Request, vault_name: str = "Vault_1"):
         stale_ids = [
             jid for jid, info in WEB_JOBS.items()
             if info.get("status") != "running" and (now - info.get("finished_at", 0.0)) > 600.0
-            ]
-        for jid in stale_ids: del WEB_JOBS[jid]
+        ]
+        for jid in stale_ids:
+            del WEB_JOBS[jid]
 
         vault_jobs = {
             jid: dict(info)
             for jid, info in WEB_JOBS.items()
             if info.get("vault") == str(ctx.vault_path)
-            }
+        }
 
     return {"active_locks": active_locks, "jobs": vault_jobs}
 #endregion
 
 
-TOAST_SUCCESS_PATHS = {
-    "/api/settings",
-    "/api/vaults",
-    "/api/vaults/import",
-    "/api/vaults/rename",
-    "/api/vault/folder",
-    "/api/vault/rename",
-    "/api/vault/copy",
-    "/api/vault/item",
-    "/api/vault/canonize",
-}
-
-
 @app.middleware("http")
-async def toast_queue_and_nocache_middleware(request: Request, call_next):
-    """Выдает таймер тоста только для ошибок и операций с тостом; отключает кэш статики."""
+async def nocache_middleware(request: Request, call_next):
+    """Отключает браузерный кэш для статических файлов."""
     response = await call_next(request)
-    if request.url.path.startswith("/api/"):
-        if response.status_code >= 400 or request.url.path in TOAST_SUCCESS_PATHS: response.headers["X-Toast-Duration"] = str(_next_toast_duration_ms())
-    else:
+    if not request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -629,4 +656,5 @@ async def toast_queue_and_nocache_middleware(request: Request, call_next):
 
 
 # Монтируем статику сайта ПОСЛЕ всех /api маршрутов
-if SITE_DIR.exists(): app.mount("/", StaticFiles(directory=str(SITE_DIR), html=True), name="site")
+if SITE_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(SITE_DIR), html=True), name="site")

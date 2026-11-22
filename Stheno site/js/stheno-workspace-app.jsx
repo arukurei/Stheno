@@ -68,8 +68,7 @@
   const showErrorToast = (errObj) => {
     const errId = errObj?.error_id ?? errObj?.errorId;
     const isWarn = WARNING_ERROR_IDS.has(errId);
-    const duration = errObj?.toastDuration ?? errObj?.toast_duration;
-    window.showToast?.(isWarn ? 'warning' : 'error', isWarn ? 'toast.warning' : 'toast.error', formatApiError(errObj), duration);
+    window.showToast?.(isWarn ? 'warning' : 'error', isWarn ? 'toast.warning' : 'toast.error', formatApiError(errObj));
   };
 
   /** Executes JSON fetch against Stheno FastAPI backend with unified error extraction */
@@ -79,7 +78,6 @@
       ...options
     });
     const data = await res.json().catch(() => ({}));
-    const toastDuration = Number(res.headers.get('X-Toast-Duration')) || undefined;
     if (res.status === 401 && data.error_type === 'NotAuthenticatedError') {
       location.href = 'login.html';
       throw new Error('Unauthorized');
@@ -89,10 +87,8 @@
       err.status = res.status;
       err.errorType = data.error_type;
       err.errorId = data.error_id;
-      err.toastDuration = toastDuration;
       throw err;
     }
-    if (data && typeof data === 'object' && !Array.isArray(data) && toastDuration) { data._toastDuration = toastDuration; }
     return data;
   };
 
@@ -1057,7 +1053,7 @@
       }
     }, [vaultName]);
 
-    /** Fetches active SQLite locks and running/finished jobs from backend */
+    /** Fetches active locks and running/finished jobs from backend */
     const syncStatusFromServer = useCallback(async () => {
       try {
         const res = await apiRequest(`/api/status?vault_name=${encodeURIComponent(vaultName)}`);
@@ -1102,7 +1098,7 @@
             const isChatActive = (sj.output_type === 'chat') && (activeFolderRef.current === localInfo.targetFolder);
             if (!isChatActive) {
               const msgKey = (sj.output_type !== 'chat' && localInfo.hadCurrent) ? 'toast.file_updated' : 'toast.gen_complete';
-              window.showToast?.('success', 'toast.success', msgKey, sj.toast_duration);
+              window.showToast?.('success', 'toast.success', msgKey);
             }
           } else if (sj.status === 'error') {
             if (localInfo.structure === 'chat') setOptimisticChat(null);
@@ -1310,7 +1306,7 @@
             body: JSON.stringify({ vault: vaultName, parent_id: `${nameModal.targetFolder}-root`, target_folder: nameModal.targetFolder, name: val })
           });
           setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
-          window.showToast?.('success', 'toast.success', 'toast.created', res._toastDuration);
+          window.showToast?.('success', 'toast.success', 'toast.created');
         } else if (nameModal.mode === 'rename') {
           const res = await apiRequest('/api/vault/rename', {
             method: 'PATCH',
@@ -1321,7 +1317,7 @@
           if (activeFileId === nameModal.targetId && res.new_id) {
             setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: res.new_id } }));
           }
-          window.showToast?.('success', 'toast.success', 'toast.renamed', res._toastDuration);
+          window.showToast?.('success', 'toast.success', 'toast.renamed');
         }
         setNameModal({ open: false, mode: '', targetId: '', targetFolder: '', value: '' });
       } catch (err) {
@@ -1337,7 +1333,7 @@
         });
         setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
         if (res.diskQuota) setDiskQuota(res.diskQuota);
-        window.showToast?.('success', 'toast.success', 'toast.copied', res._toastDuration);
+        window.showToast?.('success', 'toast.success', 'toast.copied');
       } catch (err) {
         showErrorToast(err);
       }
@@ -1355,7 +1351,7 @@
         if (res.new_id) {
           setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: res.new_id } }));
         }
-        window.showToast?.('success', 'toast.success', 'toast.canonized', res._toastDuration);
+        window.showToast?.('success', 'toast.success', 'toast.canonized');
       } catch (err) {
         showErrorToast(err);
       }
@@ -1381,7 +1377,7 @@
         if (activeFileId === ctxMenu.targetId || (activeFileId && activeFileId.startsWith(`${ctxMenu.targetId}/`))) {
           setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: structure === 'chat' ? 'new' : null } }));
         }
-        window.showToast?.('success', 'toast.success', 'toast.deleted', res._toastDuration);
+        window.showToast?.('success', 'toast.success', 'toast.deleted');
       } catch (err) {
         showErrorToast(err);
       }

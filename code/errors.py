@@ -182,13 +182,13 @@ class VaultAccessDeniedError(AuthError):
 class ProviderGatewayError(SthenoError): pass
 
 
-class GeminiRetryableError(ProviderGatewayError):
-    """Сервис Google перегружен (503/UNAVAILABLE) после исчерпания всех ретраев."""
-    def __init__(self, attempts: int, last_error: str) -> None:
+class GeminiUnavailableError(ProviderGatewayError):
+    """Сервис Google временно недоступен или перегружен (503/UNAVAILABLE)."""
+    def __init__(self, last_error: str) -> None:
         super().__init__(
-            message=f"Сервис Gemini временно недоступен после {attempts} попыток.",
+            message="Сервис Gemini временно недоступен.",
             status_code=503,
-            details={"attempts": attempts, "last_error": last_error},
+            details={"last_error": last_error},
             code=1009)
 
 

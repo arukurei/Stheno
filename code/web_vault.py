@@ -10,10 +10,6 @@ import vault
 from errors import PathTraversalSecurityError, StorageLimitExceededError, ValidationError, NameCollisionError, ItemNotFoundError
 
 
-STORAGE_LIMIT_MB = 10
-STORAGE_LIMIT_BYTES = STORAGE_LIMIT_MB * 1024 * 1024
-
-
 def sanitize_vault_name(raw_name: str, fallback: str = "Vault_1") -> str:
     raw = str(raw_name or fallback).strip().strip("\"'")
     return re.sub(r'[\\/*?:"<>|]', "_", raw).strip(". ") or fallback
@@ -53,18 +49,18 @@ def get_user_used_bytes(user_id: int) -> int:
 
 
 def list_user_vaults(user_id: int) -> list[dict]:
-    """Возвращает список волтов пользователя с количеством файлов, размером и датой."""
+    """Возвращает список волтов пользователя с количеством видимых файлов, общим размером и датой."""
     user_root = get_user_vaults_root(user_id)
     vaults_info = []
     for entry in sorted(user_root.iterdir(), key=lambda p: p.name.lower()):
         if not entry.is_dir() or entry.name.startswith("."): continue
         vctx = vault.VaultContext(entry)
-        files = [p for p in entry.rglob("*") if vault.is_visible_file(vctx, p)]
-        size_bytes = sum(p.stat().st_size for p in files)
-        last_mtime = max((p.stat().st_mtime for p in files), default=entry.stat().st_mtime)
+        visible_files = [p for p in entry.rglob("*") if vault.is_visible_file(vctx, p)]
+        size_bytes = get_vault_size_bytes(vctx)
+        last_mtime = max((p.stat().st_mtime for p in visible_files), default=entry.stat().st_mtime)
         vaults_info.append({
             "name": entry.name,
-            "files": len(files),
+            "files": len(visible_files),
             "sizeBytes": size_bytes,
             "sizeMB": round(size_bytes / (1024 * 1024), 2),
             "modified": int(last_mtime),
@@ -107,7 +103,8 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
 
         vault.run_setup(ctx, include_cli_files=False)
     except Exception:
-        if target_path.exists(): shutil.rmtree(target_path, ignore_errors=True); raise
+        if target_path.exists(): shutil.rmtree(target_path, ignore_errors=True)
+        raise
 
     return safe_name, list_user_vaults(user_id)
 
@@ -122,10 +119,17 @@ def resolve_safe_vault_subpath(ctx: vault.VaultContext, rel_path: str) -> Path:
     return candidate
 
 
+def _is_quota_counted_file(ctx: vault.VaultContext, path: Path) -> bool:
+    """Учитывает в квоте все реальные файлы волта (включая скрытые .obsidian и т.п.), кроме системной папки logs/."""
+    if not path.is_file() or path.is_symlink() or not ctx.is_inside_vault(path): return False
+    rel_parts = path.relative_to(ctx.vault_path).parts
+    return bool(rel_parts) and rel_parts[0] != "logs"
+
+
 def get_vault_size_bytes(ctx: vault.VaultContext) -> int:
-    """Подсчитывает вес файлов пользователя в байтах (не учитывая системные логи logs/ и скрытые файлы)."""
+    """Подсчитывает вес всех файлов волта в байтах (включая скрытые файлы/папки), кроме logs/."""
     if not ctx.vault_path.exists(): return 0
-    return sum(p.stat().st_size for p in ctx.vault_path.rglob("*") if vault.is_visible_file(ctx, p))
+    return sum(p.stat().st_size for p in ctx.vault_path.rglob("*") if _is_quota_counted_file(ctx, p))
 
 
 def ensure_storage_quota(ctx: vault.VaultContext, extra_bytes: int = 0) -> None:

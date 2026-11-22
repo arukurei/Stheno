@@ -27,21 +27,6 @@
     return 'vaults.html';
   };
 
-  /** Persists workspace session state per vault into sessionStorage */
-  const saveWorkspaceState = (vaultName, state) => {
-    try { sessionStorage.setItem(`stheno_ws_${vaultName}`, JSON.stringify(state)); } catch (_) {}
-  };
-
-  /** Restores workspace session state per vault from sessionStorage */
-  const loadWorkspaceState = (vaultName) => {
-    try {
-      const raw = sessionStorage.getItem(`stheno_ws_${vaultName}`);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  };
-
   /** Automatically binds end-to-end Back links on settings and account deletion pages */
   document.addEventListener('DOMContentLoaded', () => {
     const currentFile = window.location.pathname.split('/').pop() || '';
@@ -73,8 +58,6 @@
     getVaultName,
     buildWorkspaceUrl,
     buildSettingsUrl,
-    getBackUrl,
-    saveWorkspaceState,
-    loadWorkspaceState
+    getBackUrl
   };
 })();

@@ -6,6 +6,7 @@ import time
 import hashlib
 import secrets
 import sqlite3
+import threading
 
 import settings
 from errors import ValidationError, NameCollisionError
@@ -15,34 +16,52 @@ DB_PATH = settings.PROJECT_ROOT / "stheno.db"
 SESSION_COOKIE_NAME = "stheno_session"
 SESSION_TTL_SECONDS = 7 * 24 * 3600  # 7 дней
 
+_DB_INIT_LOCK = threading.Lock()
+_DB_INITIALIZED = False
+
+
+def _ensure_db_initialized() -> None:
+    """Однократно включает WAL и создаёт таблицы БД при первом обращении процесса."""
+    global _DB_INITIALIZED
+    if _DB_INITIALIZED: return
+    with _DB_INIT_LOCK:
+        if _DB_INITIALIZED: return
+        conn = sqlite3.connect(str(DB_PATH), timeout=10.0)
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA foreign_keys=ON;")
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    password_hash TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS sessions (
+                    token TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    expires_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS vault_settings (
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    vault_name TEXT NOT NULL,
+                    data_json TEXT NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (user_id, vault_name)
+                );
+                """)
+            conn.commit()
+            _DB_INITIALIZED = True
+        finally:
+            conn.close()
+
 
 def _get_conn() -> sqlite3.Connection:
+    _ensure_db_initialized()
     conn = sqlite3.connect(str(DB_PATH), timeout=10.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA foreign_keys=ON;")
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-            email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-            password_hash TEXT NOT NULL,
-            created_at REAL NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS sessions (
-            token TEXT PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            expires_at REAL NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS vault_settings (
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            vault_name TEXT NOT NULL,
-            data_json TEXT NOT NULL,
-            updated_at REAL NOT NULL,
-            PRIMARY KEY (user_id, vault_name)
-        );
-        """)
-    conn.commit()
     return conn
 
 
@@ -97,10 +116,13 @@ def authenticate_user(identity: str, password: str) -> dict:
 
 def create_session(user_id: int) -> str:
     token = secrets.token_urlsafe(32)
-    expires_at = time.time() + SESSION_TTL_SECONDS
+    now = time.time()
+    expires_at = now + SESSION_TTL_SECONDS
     conn = _get_conn()
     try:
-        with conn: conn.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)", (token, user_id, expires_at))
+        with conn:
+            conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+            conn.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)", (token, user_id, expires_at))
         return token
     finally: conn.close()
 
@@ -110,14 +132,12 @@ def get_user_by_session(token: str | None) -> dict | None:
     now = time.time()
     conn = _get_conn()
     try:
-        with conn:
-            conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
-            row = conn.execute(
-                """
-                SELECT u.id, u.username, u.email
-                FROM sessions s JOIN users u ON u.id = s.user_id
-                WHERE s.token = ? AND s.expires_at > ?
-                """,(token, now)).fetchone()
+        row = conn.execute(
+            """
+            SELECT u.id, u.username, u.email
+            FROM sessions s JOIN users u ON u.id = s.user_id
+            WHERE s.token = ? AND s.expires_at > ?
+            """, (token, now)).fetchone()
         return {"id": row["id"], "username": row["username"], "email": row["email"]} if row else None
     finally: conn.close()
 
@@ -170,10 +190,8 @@ def get_vault_settings(user_id: int, vault_name: str) -> dict:
         row = conn.execute("SELECT data_json FROM vault_settings WHERE user_id = ? AND vault_name = ?",(user_id, vault_name)).fetchone()
         if not row: return {}
         try:
-            parsed = json.loads(row["data_json"])
-            return parsed if isinstance(parsed, dict) else {}
-        except json.JSONDecodeError:
-            return {}
+            parsed = json.loads(row["data_json"]); return parsed if isinstance(parsed, dict) else {}
+        except json.JSONDecodeError:               return {}
     finally: conn.close()
 
 

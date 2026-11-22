@@ -12,7 +12,7 @@ warnings.filterwarnings("ignore", category=UserWarning, module="google.genai")
 from google import genai
 from google.genai import types as genai_types
 from errors import (GeminiTimeoutError,
-                    GeminiRetryableError,
+                    GeminiUnavailableError,
                     GeminiQuotaError,
                     GeminiSafetyBlockedError,
                     GeminiModelNotFoundError,
@@ -20,9 +20,8 @@ from errors import (GeminiTimeoutError,
                     ApiKeyInvalidError)
 
 
-RETRYABLE_MARKERS = ("503", "unavailable", "overloaded", "high demand")
-SERVER_504_MARKERS = ("504", "deadline_exceeded", "deadline expired")
-TIMEOUT_MARKERS = ("timeout", "timed out", "deadline exceeded", "timeouterror", *SERVER_504_MARKERS)
+UNAVAILABLE_MARKERS = ("503", "unavailable", "overloaded", "high demand")
+TIMEOUT_MARKERS = ("timeout", "timed out", "deadline exceeded", "timeouterror", "504", "deadline_exceeded", "deadline expired")
 API_KEY_ERROR_MARKERS = ("api_key_invalid", "api key not valid", "invalid api key", "api key expired", "unauthenticated")
 QUOTA_MARKERS = ("429", "resource_exhausted", "quota", "rate limit")
 SAFETY_MARKERS = ("safety", "prohibited_content", "recitation", "block_reason")
@@ -32,9 +31,6 @@ ERROR_MAP = ((API_KEY_ERROR_MARKERS, ApiKeyInvalidError),
              (QUOTA_MARKERS, GeminiQuotaError),
              (SAFETY_MARKERS, GeminiSafetyBlockedError),
              (MODEL_NOT_FOUND_MARKERS, GeminiModelNotFoundError))
-
-MAX_RETRIES = 2
-BASE_DELAY = 1.5
 NON_TEXT_MODEL_MARKERS = (
     "image",
     "nano-banana",
@@ -66,25 +62,22 @@ def _error_has_marker(error: Exception, markers: tuple[str, ...]) -> bool:
     return any(m in text for m in markers)
 
 
-def _generate_with_retry(client, **kwargs):
-    for attempt in range(1, MAX_RETRIES + 1):
-        try: return client.models.generate_content(**kwargs)
-        except Exception as e:
-            err_lower = str(e).lower()
+def _generate_content(client, **kwargs):
+    """Выполняет одиночный запрос к Gemini API и преобразует ошибки провайдера в доменные исключения."""
+    try: return client.models.generate_content(**kwargs)
+    except Exception as e:
+        err_lower = str(e).lower()
 
-            if any(m in err_lower for m in SERVER_504_MARKERS) and attempt < MAX_RETRIES: time.sleep(BASE_DELAY); continue
-            if isinstance(e, TimeoutError) or any(m in err_lower for m in TIMEOUT_MARKERS): raise GeminiTimeoutError(timeout_seconds=300) from e
+        if isinstance(e, TimeoutError) or any(m in err_lower for m in TIMEOUT_MARKERS): raise GeminiTimeoutError(timeout_seconds=300) from e
 
-            for markers, err_cls in ERROR_MAP:
-                if any(m in err_lower for m in markers): raise err_cls(str(e)) from e
+        for markers, err_cls in ERROR_MAP:
+            if any(m in err_lower for m in markers): raise err_cls(str(e)) from e
 
-            if any(m in err_lower for m in RETRYABLE_MARKERS):
-                if attempt == MAX_RETRIES: raise GeminiRetryableError(attempts=MAX_RETRIES, last_error=str(e)) from e
-                time.sleep(BASE_DELAY); continue
+        if any(m in err_lower for m in UNAVAILABLE_MARKERS): raise GeminiUnavailableError(str(e)) from e
 
-            err_details = f"{type(e).__name__}: {e}"
-            if hasattr(e, "message"): err_details += f" | {e.message}"
-            raise RuntimeError(f"Google API Error [{err_details}]") from e
+        err_details = f"{type(e).__name__}: {e}"
+        if hasattr(e, "message"): err_details += f" | {e.message}"
+        raise RuntimeError(f"Google API Error [{err_details}]") from e
 
 
 def get_client(api_key: str):
@@ -337,22 +330,13 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
 
     try:
         start_time = time.perf_counter()
-        config_kwargs = {
-            "system_instruction": system_instruction,
-            "temperature": settings_dict["temperature"],
-            "safety_settings": SAFETY_OFF_SETTINGS,
-            }
+        config_kwargs = {"system_instruction": system_instruction, "temperature": settings_dict["temperature"], "safety_settings": SAFETY_OFF_SETTINGS,}
         thinking = str(settings_dict.get("thinking") or "default").strip().lower()
         if thinking != "default":
             level_val = getattr(genai_types.ThinkingLevel, thinking.upper(), thinking.upper())
             config_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_level=level_val)
 
-        response = _generate_with_retry(
-            client,
-            model=settings_dict["model"],
-            contents=contents,
-            config=genai_types.GenerateContentConfig(**config_kwargs),
-            )
+        response = _generate_content(client, model=settings_dict["model"], contents=contents, config=genai_types.GenerateContentConfig(**config_kwargs),)
         latency_ms = int((time.perf_counter() - start_time) * 1000)
         try:
             text = (response.text or "").strip()

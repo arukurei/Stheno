@@ -1,36 +1,16 @@
-import time
-import sqlite3
+import uuid
+import threading
 from pathlib import Path
 from contextlib import contextmanager
 from typing import Generator
 
-import settings
 import vault
 from errors import ResourceLockedError
 
 
-LOCK_TTL_SECONDS = 360.0
-DB_PATH = settings.PROJECT_ROOT / "stheno.db"
-
-
-def get_db_connection() -> sqlite3.Connection:
-    """
-    Создает подключение к локальной SQLite БД с включенным WAL-режимом
-    для безопасного параллельного доступа нескольких процессов одновременно.
-    """
-    conn = sqlite3.connect(str(DB_PATH), timeout=10.0)
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS generation_locks (
-            vault_id TEXT NOT NULL,
-            target_key TEXT NOT NULL,
-            lock_type TEXT NOT NULL,
-            locked_at REAL NOT NULL,
-            PRIMARY KEY (vault_id, target_key)
-        );
-    """)
-    conn.commit()
-    return conn
+_LOCKS_GUARD = threading.Lock()
+# Хранит активные блокировки в памяти процесса: vault_id -> {target_key: (lock_type, owner_id)}
+_ACTIVE_LOCKS: dict[str, dict[str, tuple[str, str]]] = {}
 
 
 def resolve_lock_target(ctx: vault.VaultContext, mode: str, current_path: Path | None, mode_settings: dict) -> tuple[str | None, str | None]:
@@ -47,8 +27,7 @@ def resolve_lock_target(ctx: vault.VaultContext, mode: str, current_path: Path |
         return f"file:{current_path.relative_to(ctx.vault_path).as_posix()}", "file"
 
     # 3. Файловый лок (если файл выбран — лочим файл, иначе всю папку)
-    if lock_type == "file" and has_file:
-        return f"file:{current_path.relative_to(ctx.vault_path).as_posix()}", "file"
+    if lock_type == "file" and has_file: return f"file:{current_path.relative_to(ctx.vault_path).as_posix()}", "file"
 
     # 4. Папочный лок (folder или file без выбранного файла)
     return f"folder:{target_folder}", "folder"
@@ -66,69 +45,52 @@ def is_lock_conflict(target_key: str, lock_type: str, active_target: str) -> boo
     return False
 
 
+def acquire_lock(vault_id: str, target_key: str | None, lock_type: str | None, owner_id: str | None = None) -> str | None:
+    """
+    Атомарно захватывает блокировку в памяти процесса и возвращает owner_id.
+    При конфликте с активной блокировкой выбрасывает ResourceLockedError.
+    """
+    if not target_key or not lock_type: return None
+
+    resolved_owner = owner_id or uuid.uuid4().hex
+    with _LOCKS_GUARD:
+        vault_locks = _ACTIVE_LOCKS.setdefault(vault_id, {})
+        for active_target, (active_type, _) in vault_locks.items():
+            if is_lock_conflict(target_key, lock_type, active_target): raise ResourceLockedError(target_key=active_target, lock_type=active_type)
+        vault_locks[target_key] = (lock_type, resolved_owner)
+    return resolved_owner
+
+
+def release_lock(vault_id: str, target_key: str | None, owner_id: str | None) -> None:
+    """Снимает блокировку только в том случае, если её owner_id совпадает с владельцем."""
+    if not target_key or not owner_id: return
+
+    with _LOCKS_GUARD:
+        vault_locks = _ACTIVE_LOCKS.get(vault_id)
+        if not vault_locks: return
+        entry = vault_locks.get(target_key)
+        if entry and entry[1] == owner_id:
+            del vault_locks[target_key]
+            if not vault_locks: del _ACTIVE_LOCKS[vault_id]
+
+
 @contextmanager
-def acquire_generation_lock(vault_id: str, target_key: str | None, lock_type: str | None) -> Generator[None, None, None]:
+def acquire_generation_lock(vault_id: str, target_key: str | None, lock_type: str | None, owner_id: str | None = None, preacquired: bool = False) -> Generator[None, None, None]:
     """
-    Контекстный менеджер атомарного захвата и автоматического снятия блокировки.
-    Если ресурс занят живым процессом (< LOCK_TTL_SECONDS / 360 сек) — выбрасывает ResourceLockedError.
-    Если лок протух (>= LOCK_TTL_SECONDS / 360 сек) — автоматически перехватывает его.
+    Контекстный менеджер захвата и снятия блокировки по owner_id.
+    При preacquired=True использует уже захваченный замок и гарантированно снимает его в finally.
     """
-    if not target_key or not lock_type: yield; return
-
-    now = time.time()
-    acquired = False
-    conn = get_db_connection()
-
-    try:
-        with conn:
-            # 1. Очистка протухших блокировок для данного vault
-            conn.execute("DELETE FROM generation_locks WHERE vault_id = ? AND (? - locked_at) >= ?",(vault_id, now, LOCK_TTL_SECONDS))
-
-            # 2. Проверка конфликтов блокировок
-            cursor = conn.execute("SELECT target_key, lock_type FROM generation_locks WHERE vault_id = ?", (vault_id,))
-            for active_target, active_type in cursor.fetchall():
-                if is_lock_conflict(target_key, lock_type, active_target): raise ResourceLockedError(target_key=active_target, lock_type=active_type)
-
-            # 3. Установка новой блокировки
-            conn.execute(
-                """
-                INSERT INTO generation_locks (vault_id, target_key, lock_type, locked_at)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(vault_id, target_key) DO UPDATE SET
-                    locked_at = excluded.locked_at,
-                    lock_type = excluded.lock_type
-                """,
-                (vault_id, target_key, lock_type, now))
-            acquired = True
-    finally:
-        conn.close()
-
-    try:
+    if not target_key or not lock_type:
         yield
-    finally:  # Снимаем замок, только если именно этот вызов его установил
-        if acquired:
-            cleanup_conn = get_db_connection()
-            try:
-                with cleanup_conn: cleanup_conn.execute("DELETE FROM generation_locks WHERE vault_id = ? AND target_key = ?", (vault_id, target_key))
-            except Exception:
-                pass
-            finally:
-                cleanup_conn.close()
+        return
+
+    resolved_owner = owner_id if preacquired else acquire_lock(vault_id, target_key, lock_type, owner_id=owner_id)
+    try: yield
+    finally: release_lock(vault_id, target_key, resolved_owner)
 
 
-def get_active_locks(vault_id: str) -> list[dict[str, str | float]]:
-    """
-    Очищает блокировки и возвращает список активных локов для указанного волта.
-    Используется веб-API для восстановления индикации блокировок (в т.ч. после F5).
-    """
-    now = time.time()
-    conn = get_db_connection()
-    try:
-        with conn:
-            conn.execute("DELETE FROM generation_locks WHERE vault_id = ? AND (? - locked_at) >= ?",(vault_id, now, LOCK_TTL_SECONDS))
-            cursor = conn.execute("SELECT target_key, lock_type, locked_at FROM generation_locks WHERE vault_id = ?",(vault_id,))
-            rows = cursor.fetchall()
-
-        return [{"target_key": row[0], "lock_type": row[1], "locked_at": row[2]} for row in rows]
-    finally:
-        conn.close()
+def get_active_locks(vault_id: str) -> list[dict[str, str]]:
+    """Возвращает снимок активных блокировок волта (в т.ч. для восстановления после F5)."""
+    with _LOCKS_GUARD:
+        vault_locks = _ACTIVE_LOCKS.get(vault_id, {})
+        return [{"target_key": target_key, "lock_type": lock_type} for target_key, (lock_type, _) in vault_locks.items()]

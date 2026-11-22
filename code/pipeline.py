@@ -278,7 +278,7 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
     return draft_path.relative_to(ctx.vault_path).as_posix(), draft_path.stem.split("_")[-1]
 
 
-def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
+def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id: str | None = None, lock_preacquired: bool = False) -> dict:
     """
     Чистый универсальный конвейер генерации без привязки к CLI.
     Выполняет блокировку, обращение к Gemini, запись результата и логирование.
@@ -306,7 +306,7 @@ def execute_generation(ctx: vault.VaultContext, plan: dict) -> dict:
         "output_path": None,
         }
 
-    with locks.acquire_generation_lock(str(ctx.vault_path), plan["target_key"], plan["lock_type"]):
+    with locks.acquire_generation_lock(str(ctx.vault_path), plan["target_key"], plan["lock_type"], owner_id=lock_owner_id, preacquired=lock_preacquired,):
         try:
             ai_out, latency_ms = gemini.call_gemini(
                 ctx=ctx,

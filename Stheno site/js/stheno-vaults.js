@@ -34,9 +34,8 @@
     });
     if (res.status === 401) { location.href = 'login.html'; throw new Error('Unauthorized'); }
     const data = await res.json().catch(() => ({}));
-    const duration = Number(res.headers.get('X-Toast-Duration')) || undefined;
-    if (!res.ok) throw { data, duration };
-    return { data, duration };
+    if (!res.ok) throw { data };
+    return data;
   };
 
   const renderQuota = (q) => {
@@ -95,11 +94,11 @@
 
   const loadVaults = async () => {
     try {
-      const { data } = await apiCall('/api/vaults');
+      const data = await apiCall('/api/vaults');
       renderVaults(data.vaults || []);
       renderQuota(data.diskQuota);
     } catch (err) {
-      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
+      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data));
     }
   };
 
@@ -141,11 +140,11 @@
     window.closeDeleteModal();
     if (!selectedVault) return;
     try {
-      const { duration } = await apiCall('/api/vaults', { method: 'DELETE', body: JSON.stringify({ name: selectedVault }) });
-      window.showToast?.('success', 'toast.success', 'toast.vault_deleted', duration);
+      await apiCall('/api/vaults', { method: 'DELETE', body: JSON.stringify({ name: selectedVault }) });
+      window.showToast?.('success', 'toast.success', 'toast.vault_deleted');
       await loadVaults();
     } catch (err) {
-      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
+      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data));
     }
   };
 
@@ -170,16 +169,16 @@
     if (!val) return;
     try {
       if (nameModalMode === 'create') {
-        const { duration } = await apiCall('/api/vaults', { method: 'POST', body: JSON.stringify({ name: val }) });
-        window.showToast?.('success', 'toast.success', 'toast.vault_created', duration);
+        await apiCall('/api/vaults', { method: 'POST', body: JSON.stringify({ name: val }) });
+        window.showToast?.('success', 'toast.success', 'toast.vault_created');
       } else {
-        const { duration } = await apiCall('/api/vaults/rename', { method: 'PATCH', body: JSON.stringify({ old_name: selectedVault, new_name: val }) });
-        window.showToast?.('success', 'toast.success', 'toast.vault_renamed', duration);
+        await apiCall('/api/vaults/rename', { method: 'PATCH', body: JSON.stringify({ old_name: selectedVault, new_name: val }) });
+        window.showToast?.('success', 'toast.success', 'toast.vault_renamed');
       }
       window.closeNameModal();
       await loadVaults();
     } catch (err) {
-      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
+      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data));
     }
   });
 
@@ -229,14 +228,14 @@
           content_b64: toBase64(await file.arrayBuffer())
         }))
       );
-      const { duration } = await apiCall('/api/vaults/import', {
+      await apiCall('/api/vaults/import', {
         method: 'POST',
         body: JSON.stringify({ name: folderName, files: payloadFiles })
       });
-      window.showToast?.('success', 'toast.success', 'toast.vault_imported', duration);
+      window.showToast?.('success', 'toast.success', 'toast.vault_imported');
       await loadVaults();
     } catch (err) {
-      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data), err.duration);
+      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data));
     }
   });
 

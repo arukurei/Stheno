@@ -1,5 +1,6 @@
 import re
 import json
+import threading
 from typing import Any
 from pathlib import Path
 from datetime import datetime
@@ -323,14 +324,24 @@ def get_structure_for_path(ctx: VaultContext, target_path: Path) -> str:
     return "sequence"
 
 
+_DRAFT_LOCKS_GUARD = threading.Lock()
+_DRAFT_VAULT_LOCKS: dict[Path, threading.Lock] = {}
+
+
+def _get_draft_lock(vault_path: Path) -> threading.Lock:
+    with _DRAFT_LOCKS_GUARD: return _DRAFT_VAULT_LOCKS.setdefault(vault_path, threading.Lock())
+
+
 def write_in_place_draft(ctx: VaultContext, target_dir: Path, text: str, mode: str) -> Path:
     """Записывает черновик с canon: false для последующей проверки и /star."""
     target_dir.mkdir(parents=True, exist_ok=True)
-    draft_num = max((int(DRAFT_FILENAME_RE.match(p.name).group(1)) for p in get_all_drafts(ctx)), default=0) + 1
-    draft_path = target_dir / f"draft_{draft_num}.md"
+    # Сериализуем выбор номера и создание файла, чтобы параллельные ветки (chapters + lore) не получили один draft_N
+    with _get_draft_lock(ctx.vault_path):
+        draft_num = max((int(DRAFT_FILENAME_RE.match(p.name).group(1)) for p in get_all_drafts(ctx)), default=0) + 1
+        draft_path = target_dir / f"draft_{draft_num}.md"
 
-    meta = {"draft_id": draft_num,"mode": mode,"canon": False,"generated_at": datetime.now().isoformat(timespec="seconds")}
-    write_with_frontmatter(draft_path, meta, text.strip())
+        meta = {"draft_id": draft_num, "mode": mode, "canon": False, "generated_at": datetime.now().isoformat(timespec="seconds")}
+        write_with_frontmatter(draft_path, meta, text.strip())
     return draft_path
 
 
