@@ -147,14 +147,18 @@ params:
     default: auto
     options:
       none:
+      cold: cold.md
+      tense: tense.md
+      ironic: ironic.md
+      raw: raw.md
 
-    camera:
-      dir: camera
-      placeholder: "{{CAMERA_RULES}}"
-      default: auto
-      options:
-        off:
-        cinema: cinema.md
+  camera:
+    dir: camera
+    placeholder: "{{CAMERA_RULES}}"
+    default: auto
+    options:
+      off:
+      cinema: cinema.md
 
   view:
     dir: views
