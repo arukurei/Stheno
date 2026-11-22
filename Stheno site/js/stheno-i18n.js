@@ -123,6 +123,7 @@
         'chat.send': 'send',
         'status.generating': 'Generating...',
         'status.loading': 'Loading Stheno Core...',
+        'status.stop': 'Stop',
         'common.cancel': 'Cancel',
         'modal.sure': 'Are you sure?',
 
@@ -150,12 +151,13 @@
         'toast.vault_renamed': 'Vault renamed.',
         'toast.local_only': 'Opening local folders is available only in CLI mode.',
         'toast.vault_imported': 'Vault imported.',
+        'toast.gen_stopped': 'Generation stopped.',
         'vaults.empty': 'No vaults yet. Create one!',
         'modal.new_vault_title': 'Create new vault',
         'params.remember_key': 'Remember API key',
 
         // ---------------------------------------------------------------------
-        // 7. ERROR IDS (1001-1009 — пользовательские; 1010+ выводятся номером)
+        // 7. ERROR IDS
         // ---------------------------------------------------------------------
         'err.generation_failed': 'Generation failed.',
         'err.1001': 'Prompt cannot be empty.',
@@ -167,6 +169,11 @@
         'err.1007': 'Name cannot be empty.',
         'err.1008': 'Storage limit exceeded.',
         'err.1009': 'Gemini service is unavailable or timed out. Please try again.',
+        'err.1010': 'Item not found.',
+        'err.1011': 'Cannot move item to this location.',
+        'err.1012': 'This action is supported only for files.',
+        'err.1013': 'Invalid mode or file metadata.',
+        'err.1014': 'Access to this path is forbidden.',
         'err.1015': 'Gemini API rate limit or quota exceeded. Wait a moment and try again.',
         'err.1016': 'Generation was blocked by the model safety filter.',
         'err.1017': 'Selected model is unavailable. Please choose another model.',
@@ -301,6 +308,7 @@
         'chat.send': 'надіслати',
         'status.generating': 'Генерація...',
         'status.loading': 'Завантаження Stheno Core...',
+        'status.stop': 'Зупинити',
         'common.cancel': 'Скасувати',
         'modal.sure': 'Ви впевнені?',
 
@@ -328,12 +336,13 @@
         'toast.vault_renamed': 'Сховище перейменовано.',
         'toast.local_only': 'Відкриття локальних папок доступне лише в CLI.',
         'toast.vault_imported': 'Сховище імпортовано.',
+        'toast.gen_stopped': 'Генерацію зупинено.',
         'vaults.empty': 'Сховищ ще немає. Створіть перше!',
         'modal.new_vault_title': 'Створити сховище',
         'params.remember_key': 'Запам’ятати API ключ',
 
         // ---------------------------------------------------------------------
-        // 7. ERROR IDS (1001-1009 — користувацькі; 1010+ виводяться номером)
+        // 7. ERROR IDS
         // ---------------------------------------------------------------------
         'err.generation_failed': 'Помилка генерації.',
         'err.1001': 'Поле запиту не може бути порожнім.',
@@ -345,6 +354,11 @@
         'err.1007': 'Назва не може бути порожньою.',
         'err.1008': 'Перевищено ліміт дискового простору.',
         'err.1009': 'Сервіс Gemini тимчасово недоступний або вийшов час очікування.',
+        'err.1010': 'Об’єкт не знайдено.',
+        'err.1011': 'Неможливо перемістити сюди.',
+        'err.1012': 'Ця дія підтримується лише для файлів.',
+        'err.1013': 'Некоректний режим або метадані файлу.',
+        'err.1014': 'Доступ до цього шляху заборонено.',
         'err.1015': 'Перевищено ліміт запитів Gemini API. Зачекайте трохи та спробуйте знову.',
         'err.1016': 'Генерацію заблоковано фільтром безпеки моделі.',
         'err.1017': 'Обрана модель недоступна. Оберіть іншу модель праворуч.',
@@ -479,6 +493,7 @@
         'chat.send': 'отправить',
         'status.generating': 'Генерация...',
         'status.loading': 'Загрузка Stheno Core...',
+        'status.stop': 'Остановить',
         'common.cancel': 'Отмена',
         'modal.sure': 'Вы уверены?',
 
@@ -506,12 +521,13 @@
         'toast.vault_renamed': 'Хранилище переименовано.',
         'toast.local_only': 'Открытие локальных папок доступно только в CLI.',
         'toast.vault_imported': 'Хранилище импортировано.',
+        'toast.gen_stopped': 'Генерация остановлена.',
         'vaults.empty': 'Хранилищ пока нет. Создайте первое!',
         'modal.new_vault_title': 'Создать хранилище',
         'params.remember_key': 'Запомнить API ключ',
 
         // ---------------------------------------------------------------------
-        // 7. ERROR IDS (1001-1009 — пользовательские; 1010+ выводятся номером)
+        // 7. ERROR IDS
         // ---------------------------------------------------------------------
         'err.generation_failed': 'Ошибка генерации.',
         'err.1001': 'Поле запроса не может быть пустым.',
@@ -523,6 +539,11 @@
         'err.1007': 'Название не может быть пустым.',
         'err.1008': 'Превышен лимит дискового пространства.',
         'err.1009': 'Сервис Gemini временно недоступен или истекло время ожидания.',
+        'err.1010': 'Объект не найден.',
+        'err.1011': 'Невозможно переместить элемент сюда.',
+        'err.1012': 'Это действие поддерживается только для файлов.',
+        'err.1013': 'Некорректный режим или метаданные файла.',
+        'err.1014': 'Доступ к этому пути запрещён.',
         'err.1015': 'Превышен лимит запросов Gemini API. Подождите немного и попробуйте снова.',
         'err.1016': 'Генерация заблокирована фильтром безопасности модели.',
         'err.1017': 'Выбранная модель недоступна. Выберите другую модель справа.',
