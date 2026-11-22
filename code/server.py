@@ -590,7 +590,7 @@ def start_generation(req: GenerateRequest, request: Request):
         **req.params,
     }
 
-    plan = pipeline.prepare_generation_plan(ctx, meta, req.prompt, allow_env=False)
+    plan = pipeline.prepare_generation_plan(ctx, meta, req.prompt)
 
     # Атомарный захват замка до запуска фонового потока исключает гонку при параллельных кликах
     job_id = str(uuid.uuid4())

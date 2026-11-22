@@ -26,36 +26,24 @@ class VaultContext:
     def __init__(self, vault_path: Path | str) -> None:
         self.vault_path = Path(vault_path).expanduser().resolve()
 
-        self.input_files: dict[int, Path] = {1: self.vault_path / "input_1.md",
-                                             2: self.vault_path / "input_2.md",
-                                             3: self.vault_path / "input_3.md"}
-
         self.stheno_dir = self.vault_path / "stheno"
-        self.config_file = self.vault_path / "config.md"
-
         self.lore_dir = self.vault_path / "lore"
         self.chapters_dir = self.vault_path / "chapters"
         self.refs_dir = self.vault_path / "refs"
         self.logs_dir = self.vault_path / "logs"
         self.required_dirs = (self.lore_dir, self.chapters_dir, self.refs_dir, self.logs_dir, self.stheno_dir)
 
-    def get_input_file(self, slot_num: int = 1) -> Path:
-        return self.input_files.get(slot_num, self.input_files[1])
-
     def is_inside_vault(self, target_path: Path) -> bool:
         try: target_path.resolve().relative_to(self.vault_path); return True
         except (ValueError, RuntimeError): return False
 
-def is_vault_ready(ctx: VaultContext, require_cli_files: bool = True) -> bool:
+
+def is_vault_ready(ctx: VaultContext) -> bool:
     core_dirs = (ctx.chapters_dir, ctx.lore_dir, ctx.stheno_dir, ctx.refs_dir)
-    if not all(d.exists() for d in core_dirs): return False
-    if not require_cli_files: return True
-    inputs_ready = all(f.exists() for f in ctx.input_files.values())
-    return inputs_ready and ctx.config_file.exists()
+    return all(d.exists() for d in core_dirs)
 
 
-#region blue Vault State & Setup
-def run_setup(ctx: VaultContext, include_cli_files: bool = True) -> list[str]:
+def run_setup(ctx: VaultContext) -> list[str]:
     created = []
     ctx.vault_path.mkdir(parents=True, exist_ok=True)
 
@@ -64,62 +52,7 @@ def run_setup(ctx: VaultContext, include_cli_files: bool = True) -> list[str]:
         d.mkdir(parents=True, exist_ok=True)
         if was_missing: created.append(str(d.relative_to(ctx.vault_path)) + "/")
 
-    if include_cli_files:
-        default_schema = get_default_input_schema()
-        for input_path in ctx.input_files.values():
-            if not input_path.exists():
-                write_with_frontmatter(input_path, default_schema, "")
-                created.append(input_path.name)
-
-        sync_input_files(ctx)
-
-        if not ctx.config_file.exists():
-            created.append(ctx.config_file.name)
-        sync_vault_config(ctx)
-
     return created
-
-
-def get_default_input_schema() -> dict:
-    """Собирает input_N.md напрямую из input_schema и params в prompts.yaml."""
-    reg = prompts.read_prompts_registry()
-    yaml_schema = reg.get("input_schema")
-    schema = dict(yaml_schema) if isinstance(yaml_schema, dict) else {}
-
-    for param_key, cfg in prompts.get_params_config().items():
-        if param_key not in schema and isinstance(cfg, dict): schema[param_key] = cfg.get("default", "")
-
-    for key, val in list(schema.items()):
-        if val == "auto":
-            opts = prompts.get_available_options(key)
-            if opts: schema[key] = opts[0]
-
-    return schema
-
-
-def sync_input_files(ctx: VaultContext) -> None:
-    """Синхронизирует ключи frontmatter в input_1..3.md со схемой из prompts.yaml."""
-    default_schema = get_default_input_schema()
-
-    for slot_path in ctx.input_files.values():
-        if not slot_path.exists(): continue
-        meta, body = read_frontmatter(slot_path)
-        if "_yaml_error" in meta: continue
-
-        new_meta = {k: meta.get(k, default_val) for k, default_val in default_schema.items()}
-        if "api_key" in meta and "api_key" not in new_meta: new_meta["api_key"] = meta["api_key"]
-
-        if list(meta.keys()) != list(new_meta.keys()): write_with_frontmatter(slot_path, new_meta, body)
-
-
-def sync_vault_config(ctx: VaultContext) -> None:
-    meta = {"mode": prompts.get_available_options("mode")}
-    for param_key in prompts.get_params_config():
-        meta[param_key] = prompts.get_available_options(param_key)
-    meta["thinking"] = prompts.get_thinking_levels()
-    meta["model"] = prompts.get_base_models()
-    write_with_frontmatter(ctx.config_file, meta, "")
-#endregion blue
 
 
 # region peach Frontmatter & Serialization
@@ -159,13 +92,6 @@ def update_yaml_field(path: Path, field: str, value) -> None:
     # Подменяем только срез шапки, оставляя всё тело заметки побайтово нетронутым
     new_text = text[:m.start(1)] + new_meta_raw + text[m.end(1):]
     path.write_text(new_text, encoding="utf-8")
-
-
-def update_config_models(ctx: VaultContext, model_names: list[str]) -> None:
-    if not ctx.config_file.exists(): run_setup(ctx)
-
-    meta, body = read_frontmatter(ctx.config_file)
-    if "_yaml_error" not in meta: meta["model"] = model_names; write_with_frontmatter(ctx.config_file, meta, body)
 # endregion peach
 
 
@@ -343,12 +269,6 @@ def write_in_place_draft(ctx: VaultContext, target_dir: Path, text: str, mode: s
         meta = {"draft_id": draft_num, "mode": mode, "canon": False, "generated_at": datetime.now().isoformat(timespec="seconds")}
         write_with_frontmatter(draft_path, meta, text.strip())
     return draft_path
-
-
-def find_draft_by_id(ctx: VaultContext, draft_id: int) -> Path | None:
-    for p in ctx.vault_path.rglob(f"draft_{draft_id}.md"):
-        if is_visible_file(ctx, p): return p
-    return None
 
 
 def _disable_canon(path: Path) -> None:

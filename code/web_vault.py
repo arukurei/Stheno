@@ -35,7 +35,7 @@ def resolve_web_vault(vault_name: str, user_id: int | None = None, create: bool 
     if base_dir not in target_path.parents: raise PathTraversalSecurityError(vault_name)
 
     ctx = vault.VaultContext(target_path)
-    if create and not vault.is_vault_ready(ctx, require_cli_files=False): vault.run_setup(ctx, include_cli_files=False)
+    if create and not vault.is_vault_ready(ctx): vault.run_setup(ctx)
     return ctx
 
 
@@ -101,7 +101,7 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(raw_bytes)
 
-        vault.run_setup(ctx, include_cli_files=False)
+        vault.run_setup(ctx)
     except Exception:
         if target_path.exists(): shutil.rmtree(target_path, ignore_errors=True)
         raise

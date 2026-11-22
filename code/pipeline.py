@@ -1,20 +1,13 @@
 import json
-import threading
 from pathlib import Path
 from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor
-from rich.markup import escape
-from rich.table import Table
 
-import ui
 import vault
 import prompts
 import gemini
 import locks
-from settings import COLORS
 from errors import (
     SthenoError,
-    ResourceLockedError,
     ApiKeyMissingError,
     ModelMissingError,
     EmptyUserTextError,
@@ -22,111 +15,24 @@ from errors import (
     FocusMarkersNotFoundError,
     UnknownModeError,
     GeminiFatalError,
-)
-
-
-#region blue CLI Slot Execution & Progress Stack
-class SlotState:
-    def __init__(self, slot_id: int) -> None:
-        self.slot_id = slot_id
-        self.is_active: bool = False
-        self.status: str = "IDLE" # IDLE, RUNNING, SUCCESS, ERROR
-        self.message: str = ""
-        self.transient_warning: str = ""  # Предупреждение о повторном клике без сброса флага is_active
-
-
-class SlotExecutionManager:
-    """Менеджер асинхронного выполнения задач генерации по слотам 1..3 (только для CLI)."""
-    def __init__(self, max_workers: int = 3) -> None:
-        self._lock = threading.Lock()
-        self._max_workers = max_workers
-        self._executor: ThreadPoolExecutor | None = None
-        self.slots: dict[int, SlotState] = {i: SlotState(i) for i in (1, 2, 3)}
-
-    def submit(self, fn, *args) -> None:
-        with self._lock:
-            if self._executor is None: self._executor = ThreadPoolExecutor(max_workers=self._max_workers, thread_name_prefix="stheno_slot")
-            self._executor.submit(fn, *args)
-
-    def is_running(self, slot_num: int) -> bool:
-        """Проверяет строго физическую активность потока, исключая race condition."""
-        with self._lock:
-            state = self.slots.get(slot_num)
-            return state.is_active if state else False
-
-    def mark_running(self, slot_num: int, message: str) -> None:
-        with self._lock:
-            state = self.slots.get(slot_num)
-            if state:
-                state.is_active = True
-                state.status = "RUNNING"
-                state.message = message
-                state.transient_warning = ""
-
-    def set_warning_notice(self, slot_num: int, warning_text: str) -> None:
-        """Выставляет временную плашку предупреждения, НЕ сбрасывая флаг is_active."""
-        with self._lock:
-            state = self.slots.get(slot_num)
-            if state: state.transient_warning = warning_text
-
-    def mark_finished(self, slot_num: int, status: str, message: str) -> None:
-        """Атомарно переводит слот в финальное состояние и освобождает его."""
-        with self._lock:
-            state = self.slots.get(slot_num)
-            if state:
-                state.is_active = False
-                state.status = status
-                state.message = message
-                state.transient_warning = ""
-
-    def render_stack(self):
-        """Отрисовывает компактный стек сообщений по всем активным слотам."""
-        with self._lock:
-            active_slots = [s for s in self.slots.values() if s.status != "IDLE"]
-            if not active_slots: return None
-
-            table = Table(box=None, pad_edge=False, show_header=False)
-            table.add_column("Слот", style="bold", width=6)
-            table.add_column("Сообщение", style="subtext")
-
-            for s in active_slots:
-                if s.is_active:
-                    color = COLORS["mauve"]
-                    msg = f"⏳ {s.message}"
-                    warn = f" [{COLORS['yellow']}][⚠ {s.transient_warning}][/{COLORS['yellow']}]" if s.transient_warning else ""
-                else:
-                    color = COLORS["green"] if s.status == "SUCCESS" else COLORS["red"]
-                    msg, warn = s.message, ""
-                table.add_row(f"[{color}][{s.slot_id}][/{color}]", f"[{color}]{msg}[/{color}]{warn}")
-
-            return ui.draw_box(table, border_color=COLORS["peach"], title=f"[bold {COLORS['peach']}]Стек задач[/bold {COLORS['peach']}]")
-
-    def shutdown(self) -> None:
-        with self._lock:
-            if self._executor is not None: self._executor.shutdown(wait=False, cancel_futures=True)
-
-
-TASK_MANAGER = SlotExecutionManager(max_workers=3)
-#endregion blue
+    )
 
 
 #region mauve Core Generation Pipeline (CLI + Web)
-def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str, allow_env: bool = False) -> dict:
+def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str) -> dict:
     """
     Валидирует параметры генерации, загружает промпт-рецепт и вычисляет ключ блокировки
-    до старта фонового потока (используется и в CLI, и в FastAPI).
+    до старта фонового потока.
     """
-    settings_dict = gemini.read_settings(meta, ctx=ctx, allow_env=allow_env)
+    settings_dict = gemini.read_settings(meta)
     if not settings_dict["api_key"]: raise ApiKeyMissingError()
     if not settings_dict["model"]:   raise ModelMissingError()
 
     mode = prompts.fm_str(meta.get("mode"), "new")
     active_params = {k: prompts.fm_str(meta.get(k)) for k in prompts.get_params_config()}
 
-    try:
-        prompt_meta, system_instruction = prompts.load_prompt_recipe(mode=mode, params=active_params)
-    except FileNotFoundError as e:
-        raise UnknownModeError(mode) from e
+    try: prompt_meta, system_instruction = prompts.load_prompt_recipe(mode=mode, params=active_params)
+    except FileNotFoundError as e: raise UnknownModeError(mode) from e
 
     mode_settings = dict(prompt_meta.get("settings", {}))
     structure = prompt_meta.get("structure", "sequence")
@@ -345,41 +251,3 @@ def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id: str |
 
     return {"output_type": output_type, "output_path": output_path_str, "draft_id": draft_id}
 #endregion mauve
-
-
-#region green CLI Worker
-def _run_slot_worker(ctx: vault.VaultContext, slot_num: int, meta: dict, body: str) -> None:
-    """Фоновый CLI-воркер: запускает пайплайн для слота input_N.md и обновляет стек задач."""
-    try:
-        plan = prepare_generation_plan(ctx, meta, body, allow_env=True)
-        res = execute_generation(ctx, plan)
-
-        if res["output_type"] == "chat": msg = f"✔ Ответ: {res['output_path']}"
-        elif res["draft_id"]:            msg = f"✔ Черновик: {res['output_path']} (/star {res['draft_id']})"
-        else:                            msg = f"✔ Обновлено: {res['output_path']}"
-
-        TASK_MANAGER.mark_finished(slot_num, "SUCCESS", msg)
-    except ResourceLockedError as e:
-        locked_target = e.details.get("target_key", "целевой ресурс")
-        TASK_MANAGER.mark_finished(slot_num, "ERROR", f"⚠ Ресурс заблокирован другим процессом ({locked_target})")
-    except SthenoError as e:
-        TASK_MANAGER.mark_finished(slot_num, "ERROR", f"✖ {escape(e.message)}")
-    except Exception as e:
-        TASK_MANAGER.mark_finished(slot_num, "ERROR", f"✖ Ошибка API: {escape(str(e))}")
-
-
-def run_slot_task(ctx: vault.VaultContext, slot_num: int) -> bool:
-    """Запускает один слот в пуле потоков. Возвращает False, если слот уже занят."""
-    if TASK_MANAGER.is_running(slot_num): TASK_MANAGER.set_warning_notice(slot_num, "генерация всё еще выполняется"); return False
-
-    input_file = ctx.get_input_file(slot_num)
-    meta, body = vault.read_frontmatter(input_file)
-    if "_yaml_error" in meta: TASK_MANAGER.mark_finished(slot_num, "ERROR", f"Ошибка YAML в {input_file.name}: {escape(str(meta['_yaml_error']))}"); return False
-
-    mode = prompts.fm_str(meta.get("mode"), "new")
-    model = prompts.fm_str(meta.get("model"), "не задана")
-
-    TASK_MANAGER.mark_running(slot_num, f"Генерация ({mode} | {model})")
-    TASK_MANAGER.submit(_run_slot_worker, ctx, slot_num, meta, body)
-    return True
-#endregion green

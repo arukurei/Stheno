@@ -150,7 +150,7 @@ class AuthError(SthenoError): pass
 class ApiKeyMissingError(AuthError):
     def __init__(self) -> None:
         super().__init__(
-            message="Gemini API-ключ не задан. Настройте ключ через /key или окружение.",
+            message="Gemini API-ключ не задан.",
             status_code=400,
             code=1004)
 

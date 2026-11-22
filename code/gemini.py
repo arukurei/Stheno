@@ -1,7 +1,6 @@
 import re
 import time
 import warnings
-import settings
 import vault
 import prompts
 
@@ -86,17 +85,14 @@ def get_client(api_key: str):
     return genai.Client(api_key=api_key, http_options=genai_types.HttpOptions(timeout=300_000))
 
 
-def read_settings(meta: dict | None = None, ctx: vault.VaultContext | None = None, slot_num: int = 1, allow_env: bool = False) -> dict:
-    """Читает параметры генерации, env используется ТОЛЬКО при явном allow_env=True (в CLI)."""
-    if meta is None and ctx is not None: meta, _ = vault.read_frontmatter(ctx.get_input_file(slot_num))
-    elif meta is None:                   meta = {}
-
-    env_key = settings.load_env_api_key() if allow_env else ""
-    api_key = prompts.fm_str(meta.get("api_key"), env_key)
-    model = prompts.fm_str(meta.get("model"))
-    temperature = prompts.fm_float(meta.get("temperature"), prompts.get_default_temperature())
-    thinking = prompts.fm_str(meta.get("thinking"), "default").lower()
-    return {"api_key": api_key, "model": model, "temperature": temperature, "thinking": thinking}
+def read_settings(meta: dict) -> dict:
+    """Читает и нормализует параметры генерации из переданного словаря метаданных."""
+    return {
+        "api_key": prompts.fm_str(meta.get("api_key")),
+        "model": prompts.fm_str(meta.get("model")),
+        "temperature": prompts.fm_float(meta.get("temperature"), prompts.get_default_temperature()),
+        "thinking": prompts.fm_str(meta.get("thinking"), "default").lower(),
+        }
 
 
 #region blue Models
@@ -108,42 +104,6 @@ def build_models_list(fetched_names: list[str]) -> list[str]:
     alive_set = set(alive_defaults)
     rest = [m for m in unique_fetched if m not in alive_set]
     return alive_defaults + rest
-
-
-def sync_cli_slots_models(ctx: vault.VaultContext, allowed_models: list[str], thinking_models: list[str] | None = None) -> None:
-    """Синхронизирует model и thinking во всех слотах input_1..3.md с актуальным списком моделей."""
-    if not allowed_models: return
-    default_model = allowed_models[0]
-    thinking_set = set(thinking_models) if thinking_models is not None else None
-
-    for slot_path in ctx.input_files.values():
-        if not slot_path.exists(): continue
-        meta, _ = vault.read_frontmatter(slot_path)
-        if "_yaml_error" in meta: continue
-
-        current_model = prompts.fm_str(meta.get("model"))
-        resolved_model = current_model if current_model in allowed_models else default_model
-        if resolved_model != current_model: vault.update_yaml_field(slot_path, "model", resolved_model)
-
-        current_thinking = prompts.fm_str(meta.get("thinking"), "default").lower()
-        if thinking_set is not None and current_thinking != "default" and resolved_model not in thinking_set:
-            vault.update_yaml_field(slot_path, "thinking", "default")
-
-
-def refresh_models(api_key: str, ctx: vault.VaultContext) -> list[str]:
-    """CLI-операция: обновляет config.md и синхронизирует model/thinking в input_1..3.md."""
-    names, _, thinking_models = fetch_models(api_key)
-    vault.update_config_models(ctx, names)
-    sync_cli_slots_models(ctx, names, thinking_models)
-    return names
-
-
-def reset_to_base_models(ctx: vault.VaultContext) -> list[str]:
-    """Откатывает config.md и слоты input_1..3.md на заглушку моделей из prompts.yaml."""
-    base_models = prompts.get_base_models()
-    vault.update_config_models(ctx, base_models)
-    sync_cli_slots_models(ctx, base_models)
-    return base_models
 
 
 def _is_supported_text_model(model_obj) -> bool:
