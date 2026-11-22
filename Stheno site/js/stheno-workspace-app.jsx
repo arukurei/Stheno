@@ -480,7 +480,7 @@
                   {t('stheno.new_chat')}
                 </button>
                 <span className="ws-history-section-title">{t('stheno.history_title')}</span>
-                <ul className="ws-chat-history-list">
+                <ul className="ws-chat-history-list" aria-label={t('stheno.history_aria')}>
                   {(treeData[targetFolder] || []).map(chat => (
                     <li key={chat.id}>
                       <button type="button" className={`ws-chat-item-btn ${activeFileId === chat.id ? 'is-active' : ''}`} onClick={() => handleSelect(chat.id)} onContextMenu={(e) => onOpenCtxMenu(e, chat.id, 'chat', chat.title)}>
@@ -649,7 +649,13 @@
           <div className="ws-empty-state-card">
             {structure === 'wiki' ? (
               <div className="ws-lore-manual-row">
-                <button type="button" className="ws-lore-pencil-btn" onClick={() => onCreateNewFile(targetFolder, structure)}>
+                <button
+                  type="button"
+                  className="ws-lore-pencil-btn"
+                  title={t('empty.lore_btn')}
+                  aria-label={t('empty.lore_btn')}
+                  onClick={() => onCreateNewFile(targetFolder, structure)}
+                >
                   <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m15 5 3 3"/></svg>
                 </button>
                 <span className="ws-lore-manual-text">{t('empty.lore_text')}</span>

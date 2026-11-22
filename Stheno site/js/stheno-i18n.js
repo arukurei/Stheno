@@ -107,7 +107,6 @@
         'empty.lore_btn': 'Create manually',
         'empty.lore_text': 'Create Manually',
 
-        'prompt.change_mode': 'Change mode',
         'prompt.placeholder': 'Start typing a prompt...',
         'params.apikey_placeholder': 'API key',
         'params.agenda_placeholder': 'Agenda',
@@ -149,7 +148,6 @@
         'toast.settings_saved': 'Settings saved.',
         'toast.vault_created': 'Vault created.',
         'toast.vault_renamed': 'Vault renamed.',
-        'toast.local_only': 'Opening local folders is available only in CLI mode.',
         'toast.vault_imported': 'Vault imported.',
         'toast.gen_stopped': 'Generation stopped.',
         'vaults.empty': 'No vaults yet. Create one!',
@@ -292,7 +290,6 @@
         'empty.lore_btn': 'Створити власноруч',
         'empty.lore_text': 'Створити Власноруч',
 
-        'prompt.change_mode': 'Змінити режим',
         'prompt.placeholder': 'Почніть вводити промпт...',
         'params.apikey_placeholder': 'API ключ',
         'params.agenda_placeholder': 'Agenda',
@@ -334,7 +331,6 @@
         'toast.settings_saved': 'Налаштування збережено.',
         'toast.vault_created': 'Сховище створено.',
         'toast.vault_renamed': 'Сховище перейменовано.',
-        'toast.local_only': 'Відкриття локальних папок доступне лише в CLI.',
         'toast.vault_imported': 'Сховище імпортовано.',
         'toast.gen_stopped': 'Генерацію зупинено.',
         'vaults.empty': 'Сховищ ще немає. Створіть перше!',
@@ -477,7 +473,6 @@
         'empty.lore_btn': 'Создать вручную',
         'empty.lore_text': 'Создать Вручную',
 
-        'prompt.change_mode': 'Сменить режим',
         'prompt.placeholder': 'Начните вводить промпт...',
         'params.apikey_placeholder': 'API ключ',
         'params.agenda_placeholder': 'Agenda',
@@ -519,7 +514,6 @@
         'toast.settings_saved': 'Настройки сохранены.',
         'toast.vault_created': 'Хранилище создано.',
         'toast.vault_renamed': 'Хранилище переименовано.',
-        'toast.local_only': 'Открытие локальных папок доступно только в CLI.',
         'toast.vault_imported': 'Хранилище импортировано.',
         'toast.gen_stopped': 'Генерация остановлена.',
         'vaults.empty': 'Хранилищ пока нет. Создайте первое!',
