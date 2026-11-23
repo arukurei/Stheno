@@ -82,7 +82,7 @@ async def _generate_content(client, **kwargs):
 def get_client(api_key: str):
     if not api_key: raise ApiKeyMissingError()
     if not api_key.isascii(): raise ApiKeyInvalidError("API key must contain ASCII characters only")
-    return genai.Client(api_key=api_key, http_options=genai_types.HttpOptions(timeout=300_000))
+    return genai.Client(api_key=api_key, http_options=genai_types.HttpOptions(timeout=300_000, api_version="v1beta"),)
 
 
 def read_settings(meta: dict) -> dict:
