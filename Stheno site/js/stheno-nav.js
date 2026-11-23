@@ -54,10 +54,49 @@
     }
   });
 
+  /** Removes stored Gemini API keys from web storage on logout or account deletion */
+  const clearSavedApiKeys = () => {
+    try {
+      [localStorage, sessionStorage].forEach(store => {
+        Object.keys(store).forEach(k => {
+          if (k === 'stheno_gemini_api_key' || k.startsWith('stheno_key_')) store.removeItem(k);
+        });
+      });
+    } catch (_) {}
+  };
+
+  const DOTS_ICON_SVG = '<svg class="stheno-dots-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
+
+  /** Attaches unified scroll-edge fade classes (.can-scroll-top / .can-scroll-bottom) to a scrollable element */
+  const bindScrollFade = (el) => {
+    if (!el) return { sync: () => {}, destroy: () => {} };
+    const sync = () => {
+      el.classList.toggle('can-scroll-top', el.scrollTop > 2);
+      el.classList.toggle('can-scroll-bottom', el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+    };
+
+    sync();
+    el.addEventListener('scroll', sync, { passive: true });
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+
+    return {
+      sync,
+      destroy: () => {
+        el.removeEventListener('scroll', sync);
+        ro.disconnect();
+      }
+    };
+  };
+
   window.SthenoNav = {
     getVaultName,
     buildWorkspaceUrl,
     buildSettingsUrl,
-    getBackUrl
+    getBackUrl,
+    clearSavedApiKeys,
+    DOTS_ICON_SVG,
+    bindScrollFade
   };
 })();

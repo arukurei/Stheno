@@ -3,15 +3,15 @@
 // ==========================================
 (() => {
   const listEl = document.getElementById('vault-list');
-  const tableBody = document.getElementById('storage-table-body');
+  const diskEl = document.getElementById('vault-disk-status');
   const contextMenu = document.getElementById('vault-context-menu');
   const deleteModal = document.getElementById('delete-modal-overlay');
-  const storageModal = document.getElementById('storage-modal-overlay');
   const nameModal = document.getElementById('vault-name-modal-overlay');
   const nameForm = document.getElementById('vault-name-form');
   const nameInput = document.getElementById('vault-name-input');
   const nameTitle = document.getElementById('vault-name-modal-title');
   const importInput = document.getElementById('vault-import-input');
+  const listScrollFade = window.SthenoNav?.bindScrollFade(listEl);
 
   let selectedVault = '';
   let nameModalMode = 'create';
@@ -38,21 +38,9 @@
     return data;
   };
 
-  const renderQuota = (q) => {
-    if (!q) return;
-    lastQuota = q;
-    const percent = Math.min(100, Math.round((q.usedMB / q.totalMB) * 100));
-    const isGb = q.totalMB >= 1024;
-    const totalVal = isGb ? (q.totalMB / 1024).toFixed(0) : q.totalMB;
-    document.getElementById('disk-used').textContent = String(q.usedMB);
-    document.getElementById('disk-total').textContent = String(totalVal);
-    document.getElementById('disk-percent').textContent = `(${percent}%)`;
-  };
-
   const renderVaults = (vaults) => {
-    if (!listEl || !tableBody) return;
+    if (!listEl) return;
     listEl.innerHTML = '';
-    tableBody.innerHTML = '';
 
     if (!vaults.length) {
       const emptyLi = document.createElement('li');
@@ -60,6 +48,7 @@
       emptyLi.setAttribute('data-i18n', 'vaults.empty');
       emptyLi.textContent = t('vaults.empty');
       listEl.appendChild(emptyLi);
+      listScrollFade?.sync();
       return;
     }
 
@@ -76,42 +65,47 @@
       btn.type = 'button';
       btn.className = 'vault-dots-btn';
       btn.setAttribute('aria-label', 'Vault options');
-      btn.textContent = '⋮';
+      btn.innerHTML = window.SthenoNav?.DOTS_ICON_SVG || '';
       btn.addEventListener('click', (e) => window.openContextMenu(e, v.name));
 
       li.append(link, btn);
       listEl.appendChild(li);
-
-      const tr = document.createElement('tr');
-      const tdName = document.createElement('td'); tdName.textContent = v.name;
-      const tdFiles = document.createElement('td'); tdFiles.textContent = String(v.files);
-      const tdSize = document.createElement('td'); tdSize.textContent = `${v.sizeMB} MB`;
-      const tdMod = document.createElement('td'); tdMod.textContent = new Date(v.modified * 1000).toLocaleDateString();
-      tr.append(tdName, tdFiles, tdSize, tdMod);
-      tableBody.appendChild(tr);
     });
+
+    listScrollFade?.sync();
   };
 
   const loadVaults = async () => {
     try {
       const data = await apiCall('/api/vaults');
-      renderVaults(data.vaults || []);
-      renderQuota(data.diskQuota);
+      const vaults = data.vaults || [];
+      if (data.diskQuota) lastQuota = data.diskQuota;
+      renderVaults(vaults);
+      diskEl?.setData?.(data.diskQuota, vaults);
     } catch (err) {
       if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data));
     }
   };
 
-  window.openContextMenu = (e, vaultName) => {
+window.openContextMenu = (e, vaultName) => {
     e.stopPropagation();
     selectedVault = vaultName;
     if (!contextMenu) return;
     contextMenu.style.display = 'flex';
-    contextMenu.style.left = `${e.pageX + 15}px`;
-    contextMenu.style.top = `${e.pageY - 10}px`;
+    const menuW = contextMenu.offsetWidth || 170;
+    const menuH = contextMenu.offsetHeight || 130;
+    const x = Math.max(8, Math.min(e.clientX + 10, window.innerWidth - menuW - 12)) + window.scrollX;
+    const y = Math.max(8, Math.min(e.clientY - 10, window.innerHeight - menuH - 12)) + window.scrollY;
+    contextMenu.style.left = `${x}px`;
+    contextMenu.style.top = `${y}px`;
   };
 
   document.addEventListener('click', () => { if (contextMenu) contextMenu.style.display = 'none'; });
+  [deleteModal, nameModal].forEach(overlay => {
+    overlay?.addEventListener('click', (e) => {
+      if (e.target === overlay) overlay.style.display = 'none';
+    });
+  });
 
   window.openNameModal = (mode) => {
     if (contextMenu) contextMenu.style.display = 'none';
@@ -148,18 +142,9 @@
     }
   };
 
-  window.openStorageModal = () => { if (storageModal) storageModal.style.display = 'flex'; };
-  window.closeStorageModal = () => { if (storageModal) storageModal.style.display = 'none'; };
-
   window.logoutAccount = async () => {
     try { await fetch('/api/logout', { method: 'POST' }); } catch (_) {}
-    try {
-      [localStorage, sessionStorage].forEach(store => {
-        Object.keys(store).forEach(k => {
-          if (k === 'stheno_gemini_api_key' || k.startsWith('stheno_key_')) store.removeItem(k);
-        });
-      });
-    } catch (_) {}
+    window.SthenoNav?.clearSavedApiKeys?.();
     location.href = 'index.html';
   };
 

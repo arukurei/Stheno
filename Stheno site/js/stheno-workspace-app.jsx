@@ -22,31 +22,24 @@
     return ref;
   };
 
-  /** Toggles .can-scroll-top / .can-scroll-bottom classes on scrollable containers for edge fade */
-  const useScrollFade = (deps = [], externalRef = null) => {
+  /** React wrapper around the shared SthenoNav.bindScrollFade helper */
+  const useScrollFade = (deps = [], externalRef = null, mountKey = null) => {
     const internalRef = useRef(null);
     const ref = externalRef || internalRef;
+    const ctrlRef = useRef(null);
 
     useEffect(() => {
       const el = ref.current;
-      if (!el) return;
-
-      const sync = () => {
-        el.classList.toggle('can-scroll-top', el.scrollTop > 2);
-        el.classList.toggle('can-scroll-bottom', el.scrollTop + el.clientHeight < el.scrollHeight - 2);
-      };
-
-      sync();
-      el.addEventListener('scroll', sync, { passive: true });
-      const ro = new ResizeObserver(sync);
-      ro.observe(el);
-      if (el.firstElementChild) ro.observe(el.firstElementChild);
-
+      if (!el || !window.SthenoNav?.bindScrollFade) return;
+      const ctrl = window.SthenoNav.bindScrollFade(el);
+      ctrlRef.current = ctrl;
       return () => {
-        el.removeEventListener('scroll', sync);
-        ro.disconnect();
+        ctrl.destroy();
+        if (ctrlRef.current === ctrl) ctrlRef.current = null;
       };
-    }, deps);
+    }, [ref, mountKey]);
+
+    useEffect(() => { ctrlRef.current?.sync(); }, deps);
 
     return ref;
   };
@@ -102,6 +95,27 @@
       }
     }
     return null;
+  };
+
+  /** Resets stale activeFiles entries that no longer exist in treeData */
+  const sanitizeActiveFiles = (cfg, activeFiles, tree) => {
+    const next = { ...(activeFiles || {}) };
+    Object.values(cfg?.modes || {}).forEach(m => {
+      if (!m || m.parent || !m.target_folder) return;
+      const folder = m.target_folder;
+      const structure = m.structure || 'sequence';
+      const curId = next[folder];
+      if (!curId) return;
+
+      const nodes = tree?.[folder] || [];
+      if (structure === 'chat') {
+        if (curId !== 'new' && !nodes.some(c => c.id === curId)) next[folder] = 'new';
+      } else {
+        const found = findNodeDeep(nodes, curId);
+        if (!found || found.type !== 'file') next[folder] = null;
+      }
+    });
+    return next;
   };
 
   /** Recursively updates file content immutably by ID */
@@ -300,8 +314,23 @@
     );
   };
 
+  const SHOW_TREE_DOTS = false;
+
+  /** Renders the shared 3-dot SVG menu button */
+  const DotsButton = ({ onClick }) => (
+    <button
+      type="button"
+      className="ws-item-dots-btn"
+      aria-label={t('nav.tools')}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      onClick={onClick}
+      dangerouslySetInnerHTML={{ __html: window.SthenoNav?.DOTS_ICON_SVG || '' }}
+    />
+  );
+
   /** Recursively renders file tree folders and document pills */
-  const FileTreeNodes = ({ nodes, activeFileId, targetFolder, structure, activeGenerations, dnd, onSelect, onToggleFolder, onAddFile, onContextMenu }) => {
+  const FileTreeNodes = ({ nodes, depth = 0, activeFileId, targetFolder, structure, activeGenerations, dnd, onSelect, onToggleFolder, onAddFile, onContextMenu }) => {
     const canDrag = structure === 'wiki';
 
     return nodes.map(node => {
@@ -340,11 +369,15 @@
                   <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 </button>
               )}
+              {SHOW_TREE_DOTS && !isRootFolder && structure !== 'sequence' && (
+                <DotsButton onClick={(e) => onContextMenu(e, node.id, 'folder', node.name)} />
+              )}
             </div>
             {node.isOpen && node.children && (
               <div className="ws-tree-branch">
                 <FileTreeNodes
                   nodes={node.children}
+                  depth={depth + 1}
                   activeFileId={activeFileId}
                   targetFolder={targetFolder}
                   structure={structure}
@@ -370,6 +403,7 @@
         <div
           key={node.id}
           className={`ws-file-pill ${activeClass} ${isDragging ? 'is-dragging-source' : ''}`}
+          style={{ '--depth': depth }}
           onPointerDown={canDrag ? (e) => dnd?.startDrag(e, node) : undefined}
           onClick={() => { if (!dnd?.shouldSuppressClick()) onSelect(node.id); }}
           onContextMenu={(e) => onContextMenu(e, node.id, 'file', node.name)}
@@ -377,6 +411,7 @@
           <span className="ws-file-name">{node.name}</span>
           {isFileLocked && <span className="ws-tree-generating-dot" title={t('status.generating')}/>}
           {node.isCanon && !isFileLocked && <span className="ws-canon-star">★</span>}
+          {SHOW_TREE_DOTS && <DotsButton onClick={(e) => onContextMenu(e, node.id, 'file', node.name)} />}
         </div>
       );
     });
@@ -388,7 +423,7 @@
   /** Renders controlled markdown textarea locked as readOnly during generation */
   const MarkdownContentEditor = ({ fileId, fileContent, isEditorBlocked, scrollToBottom, onContentChange }) => {
     const textareaRef = useRef(null);
-    useScrollFade([fileId, fileContent], textareaRef);
+    useScrollFade([fileContent], textareaRef, fileId);
 
     useEffect(() => {
       if (!scrollToBottom || !textareaRef.current) return;
@@ -414,11 +449,18 @@
   // 4. WORKSPACE PANELS
   // ==========================================
   /** Renders left navigation sidebar with file tree, chat history, and action bar */
-  const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerations, dnd, onToggleFolder, onToggleAllFolders, onAddFile, onOpenNewFolderModal, onOpenCtxMenu }) => {
+  const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerations, dnd, onToggleFolder, onToggleAllFolders, onAddFile, onOpenNewFolderModal, onOpenCtxMenu, onBeforeNavigate }) => {
     const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
     const treeRef = useScrollFade([treeData, targetFolder, structure]);
     const settingsHref = window.SthenoNav ? window.SthenoNav.buildSettingsUrl() : 'settings.html?from=workspace';
     const isDropRoot = structure === 'wiki' && dnd?.dragState?.dropTargetId === '';
+
+    const handleLinkNavigate = async (e, url) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      if (onBeforeNavigate) await onBeforeNavigate();
+      location.href = url;
+    };
 
     const defocus = () => setActiveCtx(prev => ({
       ...prev,
@@ -439,70 +481,90 @@
               <area shape="default" href="#" onClick={(e) => { e.preventDefault(); defocus(); }} alt={t('tree.deselect')} title={t('tree.deselect')} />
             </map>
           </div>
-          <hr className="ws-divider" />
+          <hr className="stheno-divider" />
+
+          {structure === 'wiki' && (
+            <div className="ws-lore-toolbar">
+              <button type="button" className="ws-lore-tool-btn" title={t('lore.new_file')} onClick={() => onAddFile(`${targetFolder}-root`, targetFolder, structure)}>
+                <svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"/></svg>
+              </button>
+              <button type="button" className="ws-lore-tool-btn" title={t('lore.new_folder')} onClick={() => onOpenNewFolderModal(targetFolder)}>
+                <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              </button>
+              <button type="button" className="ws-lore-tool-btn" title={t('lore.toggle_all')} onClick={() => onToggleAllFolders(targetFolder)}>
+                <svg viewBox="0 0 24 24"><polyline points="7 15 12 20 17 15"/><polyline points="7 9 12 4 17 9"/></svg>
+              </button>
+            </div>
+          )}
+
+          {structure === 'chat' && (
+            <>
+              <button type="button" className={`ws-stheno-new-btn ${activeFileId === 'new' ? 'is-active' : ''}`} onClick={() => handleSelect('new')}>
+                {t('stheno.new_chat')}
+              </button>
+              <span className="ws-history-section-title">{t('stheno.history_title')}</span>
+            </>
+          )}
 
           <div
-            ref={treeRef}
-            className={`ws-tree-container scroll-fade ${isDropRoot ? 'is-drop-root-target' : ''}`}
+            className={`ws-tree-drop-zone ${isDropRoot ? 'is-drop-root-target' : ''}`}
             data-drop-root={structure === 'wiki' ? targetFolder : undefined}
           >
-            {structure !== 'chat' ? (
-              <div className={`ws-mode-view ws-mode-view-${targetFolder}`} data-structure={structure}>
-                {structure === 'wiki' && (
-                  <div className="ws-lore-toolbar">
-                    <button type="button" className="ws-lore-tool-btn" title={t('lore.new_file')} onClick={() => onAddFile(`${targetFolder}-root`, targetFolder, structure)}>
-                      <svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"/></svg>
-                    </button>
-                    <button type="button" className="ws-lore-tool-btn" title={t('lore.new_folder')} onClick={() => onOpenNewFolderModal(targetFolder)}>
-                      <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-                    </button>
-                    <button type="button" className="ws-lore-tool-btn" title={t('lore.toggle_all')} onClick={() => onToggleAllFolders(targetFolder)}>
-                      <svg viewBox="0 0 24 24"><polyline points="7 15 12 20 17 15"/><polyline points="7 9 12 4 17 9"/></svg>
-                    </button>
-                  </div>
-                )}
-                <FileTreeNodes
-                  nodes={treeData[targetFolder] || []}
-                  activeFileId={activeFileId}
-                  targetFolder={targetFolder}
-                  structure={structure}
-                  activeGenerations={activeGenerations}
-                  dnd={dnd}
-                  onSelect={handleSelect}
-                  onToggleFolder={onToggleFolder}
-                  onAddFile={onAddFile}
-                  onContextMenu={onOpenCtxMenu}
-                />
-              </div>
-            ) : (
-              <div className="ws-mode-view ws-mode-view-stheno" data-structure="chat">
-                <button type="button" className={`ws-stheno-new-btn ${activeFileId === 'new' ? 'is-active' : ''}`} onClick={() => handleSelect('new')}>
-                  {t('stheno.new_chat')}
-                </button>
-                <span className="ws-history-section-title">{t('stheno.history_title')}</span>
-                <ul className="ws-chat-history-list" aria-label={t('stheno.history_aria')}>
-                  {(treeData[targetFolder] || []).map(chat => (
-                    <li key={chat.id}>
-                      <button type="button" className={`ws-chat-item-btn ${activeFileId === chat.id ? 'is-active' : ''}`} onClick={() => handleSelect(chat.id)} onContextMenu={(e) => onOpenCtxMenu(e, chat.id, 'chat', chat.title)}>
-                        <span>{chat.title}</span>
-                        {(Boolean(activeGenerations[`file:${chat.id}`]) || Boolean(activeGenerations[`chat:${chat.id}`])) && <span className="ws-tree-generating-dot" title={t('status.generating')}/>}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <div ref={treeRef} className="ws-tree-container scroll-fade">
+              {structure !== 'chat' ? (
+                <div className={`ws-mode-view ws-mode-view-${targetFolder}`} data-structure={structure}>
+                  <FileTreeNodes
+                    nodes={treeData[targetFolder] || []}
+                    activeFileId={activeFileId}
+                    targetFolder={targetFolder}
+                    structure={structure}
+                    activeGenerations={activeGenerations}
+                    dnd={dnd}
+                    onSelect={handleSelect}
+                    onToggleFolder={onToggleFolder}
+                    onAddFile={onAddFile}
+                    onContextMenu={onOpenCtxMenu}
+                  />
+                </div>
+              ) : (
+                <div className="ws-mode-view ws-mode-view-stheno" data-structure="chat">
+                  <ul className="ws-chat-history-list" aria-label={t('stheno.history_aria')}>
+                    {(treeData[targetFolder] || []).map(chat => (
+                      <li key={chat.id}>
+                        <div
+                          className={`ws-chat-item-btn ${activeFileId === chat.id ? 'is-active' : ''}`}
+                          onClick={() => handleSelect(chat.id)}
+                          onContextMenu={(e) => onOpenCtxMenu(e, chat.id, 'chat', chat.title)}
+                        >
+                          <span className="ws-chat-title">{chat.title}</span>
+                          {(Boolean(activeGenerations[`file:${chat.id}`]) || Boolean(activeGenerations[`chat:${chat.id}`])) && <span className="ws-tree-generating-dot" title={t('status.generating')}/>}
+                          <DotsButton onClick={(e) => onOpenCtxMenu(e, chat.id, 'chat', chat.title)} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         <footer className="ws-bottom-bar hatched-card">
-          <a href="vaults.html" className="ws-circle-btn btn-ws-logout" title={t('nav.exit_vault')}>
+          <a href="vaults.html" className="ws-circle-btn btn-ws-logout" title={t('nav.exit_vault')} onClick={(e) => handleLinkNavigate(e, 'vaults.html')}>
             <svg viewBox="0 0 100 100" strokeWidth="8.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor"><rect x="20" y="24" width="28" height="52" rx="4"/><line x1="24" y1="42" x2="38" y2="28" strokeWidth="7"/><line x1="24" y1="60" x2="44" y2="40" strokeWidth="7"/><line x1="30" y1="72" x2="44" y2="58" strokeWidth="7"/><polygon points="48,16 76,26 76,74 48,84"/><path d="M 76 36 L 84 36"/><path d="M 76 64 L 84 64"/></svg>
           </a>
-          <a href={settingsHref} className="ws-circle-btn btn-ws-settings" title={t('nav.settings')}>
+          <a href={settingsHref} className="ws-circle-btn btn-ws-settings" title={t('nav.settings')} onClick={(e) => handleLinkNavigate(e, settingsHref)}>
             <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
           </a>
-          <button type="button" className="ws-circle-btn btn-ws-export" title={t('nav.export')} onClick={() => { location.href = `/api/vaults/export?vault_name=${encodeURIComponent(window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1')}`; }}>
+          <button
+            type="button"
+            className="ws-circle-btn btn-ws-export"
+            title={t('nav.export')}
+            onClick={async () => {
+              if (onBeforeNavigate) await onBeforeNavigate();
+              location.href = `/api/vaults/export?vault_name=${encodeURIComponent(window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1')}`;
+            }}
+          >
             <svg viewBox="0 0 24 24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor"><path d="M12 3v13"/><polyline points="7 11 12 16 17 11"/><line x1="5" y1="20" x2="19" y2="20"/></svg>
           </button>
         </footer>
@@ -728,7 +790,7 @@
     const isInputAllowed = structure === 'chat' || Boolean(activeFileId) || newIfEmpty;
     const hasFile = isInputAllowed && !isSectionLocked;
     const canSend = promptText.trim().length > 0 && !isSectionLocked;
-    const promptRef = useScrollFade([promptText, hasFile]);
+    const promptRef = useScrollFade([promptText], null, hasFile);
 
     const barStyle = { '--bar-accent': ui.accent_color, '--bar-accent-bg': ui.accent_bg };
 
@@ -828,6 +890,11 @@
   const RightSidebar = ({ config, diskQuota, params, setParams, isApiKeyError, rememberKey, onToggleRememberKey, onApiKeyChange, onApiKeyCommit }) => {
     const layout = config.sidebar_layout || { top: [], params: [], footer: [] };
     const paramsRef = useScrollFade([config, params.model]);
+    const diskRef = useRef(null);
+
+    useEffect(() => {
+      diskRef.current?.setData?.(diskQuota, null);
+    }, [diskQuota, config]);
     const updateParam = (key, val) => setParams(prev => {
       const next = { ...prev, [key]: val };
       if (key === 'model' && Array.isArray(config.thinking_models) && !config.thinking_models.includes(val)) {
@@ -905,17 +972,7 @@
         return <input key={key} type="text" id="ws-agenda-input" className="stheno-input ws-agenda-input" placeholder={t('params.agenda_placeholder')} value={params.agenda} onChange={(e) => updateParam('agenda', e.target.value)} />;
       }
       if (key === 'disk_quota') {
-        const q = diskQuota || { usedMB: 0, totalMB: 10 };
-        const percent = Math.min(100, Math.round((q.usedMB / q.totalMB) * 100));
-        return (
-          <div key={key} className="vault-disk-status" id="workspace-disk-status">
-            <span className="disk-label">DISK :</span>
-            <span className="disk-value">{q.usedMB}</span><span className="disk-unit">MB</span>
-            <span className="disk-sep">/</span>
-            <span className="disk-value">{q.totalMB >= 1024 ? (q.totalMB / 1024).toFixed(0) : q.totalMB}</span><span className="disk-unit">{q.totalMB >= 1024 ? 'GB' : 'MB'}</span>
-            <span className="disk-badge">({percent}%)</span>
-          </div>
-        );
+        return <stheno-disk key={key} id="workspace-disk-status" ref={diskRef}></stheno-disk>;
       }
 
       const items = resolveOptionsList(config, key);
@@ -932,7 +989,7 @@
           <div ref={paramsRef} className="ws-params-group scroll-fade">{layout.params.map(renderField)}</div>
           <div className="ws-params-footer">
             {layout.footer.filter(k => k === 'agenda').map(renderField)}
-            <hr className="ws-divider" />
+            <hr className="stheno-divider" />
             {layout.footer.filter(k => k === 'disk_quota').map(renderField)}
           </div>
         </section>
@@ -994,6 +1051,8 @@
     const lastCheckedKeyRef = useRef('');
     const apiKeyRef = useRef('');
     apiKeyRef.current = inputParams.apiKey || '';
+    const configRef = useRef(null);
+    configRef.current = config;
     const baseModelsRef = useRef([]);
     const foldersCollapsedRef = useRef(false);
     const activeFolderRef = useRef('');
@@ -1078,7 +1137,14 @@
     const refreshTreeFromServer = useCallback(async (revealFileId = null) => {
       try {
         const res = await apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`);
-        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}, revealFileId));
+        const nextTree = res.treeData || {};
+        setTreeData(prev => mergeTreeOpenState(prev, nextTree, revealFileId));
+        if (configRef.current) {
+          setActiveCtx(prev => ({
+            ...prev,
+            activeFiles: sanitizeActiveFiles(configRef.current, prev.activeFiles, nextTree)
+          }));
+        }
         if (res.diskQuota) setDiskQuota(res.diskQuota);
       } catch (err) {
         showErrorToast(err);
@@ -1167,16 +1233,25 @@
           ]);
 
           const savedState = treeRes.vaultSettings || {};
-          setTreeData(applyCollapsedFolders(treeRes.treeData || {}, savedState.collapsedFolders));
+          const loadedTree = applyCollapsedFolders(treeRes.treeData || {}, savedState.collapsedFolders);
+          setTreeData(loadedTree);
           if (treeRes.diskQuota) setDiskQuota(treeRes.diskQuota);
 
           const uid = treeRes.user?.id || null;
           setUserId(uid);
           if (savedState?.activeCtx && cfg.modes?.[savedState.activeCtx.rootModeKey]) {
-            setActiveCtx(savedState.activeCtx);
+            setActiveCtx({
+              ...savedState.activeCtx,
+              activeFiles: sanitizeActiveFiles(cfg, savedState.activeCtx.activeFiles, loadedTree)
+            });
           } else {
             const firstRoot = Object.keys(cfg.modes || {}).find(k => !cfg.modes[k].parent) || 'new';
-            setActiveCtx(prev => ({ ...prev, rootModeKey: firstRoot, activeModeKey: firstRoot }));
+            setActiveCtx(prev => ({
+              ...prev,
+              rootModeKey: firstRoot,
+              activeModeKey: firstRoot,
+              activeFiles: sanitizeActiveFiles(cfg, prev.activeFiles, loadedTree)
+            }));
           }
 
           const baseModels = resolveOptionsList(cfg, 'model');
@@ -1303,6 +1378,27 @@
       }
     }, []);
 
+    useEffect(() => {
+      const flushOnLeave = () => {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        const pending = pendingSaveRef.current;
+        if (!pending) return;
+        pendingSaveRef.current = null;
+
+        const payload = JSON.stringify({ vault: pending.vaultName, id: pending.fileId, content: pending.content });
+        const useKeepalive = new Blob([payload]).size <= 60000;
+        fetch('/api/vault/file', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+          keepalive: useKeepalive
+        }).catch(() => {});
+      };
+      window.addEventListener('pagehide', flushOnLeave);
+      return () => window.removeEventListener('pagehide', flushOnLeave);
+    }, []);
+
     /** Optimistically updates UI and debounces PUT /api/vault/file to disk */
     const handleFileContentChange = useCallback((fileId, targetFolder, newContent) => {
       setTreeData(prev => ({ ...prev, [targetFolder]: updateNodeContentDeep(prev[targetFolder] || [], fileId, newContent) }));
@@ -1364,6 +1460,7 @@
 
     const handleCopyItem = async () => {
       try {
+        await flushPendingSave();
         const res = await apiRequest('/api/vault/copy', {
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, id: ctxMenu.targetId })
@@ -1378,6 +1475,7 @@
 
     const handleCanonizeItem = async () => {
       try {
+        await flushPendingSave();
         const res = await apiRequest('/api/vault/canonize', {
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, id: ctxMenu.targetId })
@@ -1448,17 +1546,6 @@
 
       const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
       const currentParam = (structure === 'chat' && activeFileId === 'new') ? '' : (activeFileId || '');
-      if (restoreInputOnError) setPromptText("");
-
-      if (structure === 'chat') {
-        setOptimisticChat({
-          chatId: activeFileId,
-          messages: [
-            { id: 'opt-u', role: 'user', text: prompt },
-            { id: 'opt-ai', role: 'model', isLoading: true }
-          ]
-        });
-      }
 
       const dynamicParams = {};
       Object.keys(config.params || {}).forEach(k => {if (inputParams[k] !== undefined) dynamicParams[k] = inputParams[k];});
@@ -1482,6 +1569,16 @@
           })
         });
 
+        if (restoreInputOnError) setPromptText("");
+        if (structure === 'chat') {
+          setOptimisticChat({
+            chatId: activeFileId,
+            messages: [
+              { id: 'opt-u', role: 'user', text: prompt },
+              { id: 'opt-ai', role: 'model', isLoading: true }
+            ]
+          });
+        }
         if (res.lock_key) { setActiveGenerations(prev => ({ ...prev, [res.lock_key]: res.job_id || true })); }
         updatePendingJobs(prev => ({
           ...prev,
@@ -1494,8 +1591,6 @@
           }
         }));
       } catch (err) {
-        if (restoreInputOnError) setPromptText(rawText);
-        if (structure === 'chat') setOptimisticChat(null);
         if (err.errorType === 'ApiKeyMissingError' || err.errorType === 'ApiKeyInvalidError') {
           setIsApiKeyError(true);
           document.getElementById('ws-apikey-input')?.focus();
@@ -1579,7 +1674,15 @@
 
     const openCtxMenu = (e, id, type, label = '') => {
       e.preventDefault();
-      setCtxMenu({ visible: true, x: e.pageX + 10, y: e.pageY - 10, targetId: id, type, label });
+      e.stopPropagation();
+      const menuW = 185;
+      const menuH = 165;
+      const rect = e.currentTarget?.getBoundingClientRect();
+      const clientX = e.clientX || rect?.right || 100;
+      const clientY = e.clientY || rect?.top || 100;
+      const x = Math.max(8, Math.min(clientX + 10, window.innerWidth - menuW - 12)) + window.scrollX;
+      const y = Math.max(8, Math.min(clientY - 10, window.innerHeight - menuH - 12)) + window.scrollY;
+      setCtxMenu({ visible: true, x, y, targetId: id, type, label });
     };
 
     if (!config) return <div style={{display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)'}}>{t('status.loading')}</div>;
@@ -1600,6 +1703,7 @@
           onAddFile={handleAddFile}
           onOpenNewFolderModal={(tf) => setNameModal({ open: true, mode: 'folder', targetId: '', targetFolder: tf, value: '' })}
           onOpenCtxMenu={openCtxMenu}
+          onBeforeNavigate={flushPendingSave}
         />
         <main className="ws-col-center">
           <CenterViewport
@@ -1648,7 +1752,13 @@
 
         {/* Name Input Modal (Rename / New Folder) */}
         {nameModal.open && (
-          <div className="modal-overlay" style={{ display: 'flex' }} role="dialog" aria-modal="true">
+          <div
+            className="modal-overlay"
+            style={{ display: 'flex' }}
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => { if (e.target === e.currentTarget) setNameModal({ open: false, mode: '', targetId: '', targetFolder: '', value: '' }); }}
+          >
             <form className="modal-box" onSubmit={handleNameModalSubmit}>
               <h2 className="modal-title">{t(nameModal.mode === 'folder' ? 'modal.new_folder_title' : 'modal.rename_title')}</h2>
               <input
@@ -1669,7 +1779,14 @@
 
         {/* Delete Confirmation Modal */}
         {isDeleteModalOpen && (
-          <div id="ws-delete-modal" className="modal-overlay" style={{ display: 'flex' }} role="dialog" aria-modal="true">
+          <div
+            id="ws-delete-modal"
+            className="modal-overlay"
+            style={{ display: 'flex' }}
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => { if (e.target === e.currentTarget) setIsDeleteModalOpen(false); }}
+          >
             <div className="modal-box">
               <h2 className="modal-title">{t('modal.sure')}</h2>
               <div className="actions-row">

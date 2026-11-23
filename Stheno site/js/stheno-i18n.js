@@ -111,15 +111,15 @@
         'params.apikey_placeholder': 'API key',
         'params.agenda_placeholder': 'Agenda',
 
-        'ctx.rename': 'rename',
-        'ctx.canonize': 'canonize',
-        'ctx.copy': 'copy',
-        'ctx.delete': 'delete',
+        'ctx.rename': 'Rename',
+        'ctx.canonize': 'Canonize',
+        'ctx.copy': 'Copy',
+        'ctx.delete': 'Delete',
         'ctx.edit': 'Edit',
         'ctx.regenerate': 'Regenerate',
         'chat.you': 'You',
         'chat.thinking': 'Thinking',
-        'chat.send': 'send',
+        'chat.send': 'Send',
         'status.generating': 'Generating...',
         'status.loading': 'Loading Stheno Core...',
         'status.stop': 'Stop',
@@ -182,7 +182,9 @@
         'err.1022': 'Password must be at least 4 characters.',
         'err.1023': 'Please enter login/email and password.',
         'err.1024': 'Invalid login or password.',
-        'err.1025': 'Type "delete" to confirm.'
+        'err.1025': 'Type "delete" to confirm.',
+        'err.1026': 'Authentication required.',
+        'err.1027': 'Access to this vault is denied.'
       }
     },
 
@@ -294,15 +296,15 @@
         'params.apikey_placeholder': 'API ключ',
         'params.agenda_placeholder': 'Agenda',
 
-        'ctx.rename': 'перейменувати',
-        'ctx.canonize': 'до канону',
-        'ctx.copy': 'копіювати',
-        'ctx.delete': 'видалити',
+        'ctx.rename': 'Перейменувати',
+        'ctx.canonize': 'До канону',
+        'ctx.copy': 'Копіювати',
+        'ctx.delete': 'Видалити',
         'ctx.edit': 'Редагувати',
         'ctx.regenerate': 'Перегенерувати',
         'chat.you': 'Ви',
         'chat.thinking': 'Думає',
-        'chat.send': 'надіслати',
+        'chat.send': 'Надіслати',
         'status.generating': 'Генерація...',
         'status.loading': 'Завантаження Stheno Core...',
         'status.stop': 'Зупинити',
@@ -365,7 +367,9 @@
         'err.1022': 'Пароль має містити щонайменше 4 символи.',
         'err.1023': 'Введіть логін/email та пароль.',
         'err.1024': 'Невірний логін або пароль.',
-        'err.1025': 'Введіть "delete" для підтвердження.'
+        'err.1025': 'Введіть "delete" для підтвердження.',
+        'err.1026': 'Потрібна авторизація.',
+        'err.1027': 'Доступ до цього сховища заборонено.'
       }
     },
 
@@ -477,15 +481,15 @@
         'params.apikey_placeholder': 'API ключ',
         'params.agenda_placeholder': 'Agenda',
 
-        'ctx.rename': 'переименовать',
-        'ctx.canonize': 'в канон',
-        'ctx.copy': 'копировать',
-        'ctx.delete': 'удалить',
+        'ctx.rename': 'Переименовать',
+        'ctx.canonize': 'В канон',
+        'ctx.copy': 'Копировать',
+        'ctx.delete': 'Удалить',
         'ctx.edit': 'Редактировать',
         'ctx.regenerate': 'Перегенерировать',
         'chat.you': 'Вы',
         'chat.thinking': 'Думает',
-        'chat.send': 'отправить',
+        'chat.send': 'Отправить',
         'status.generating': 'Генерация...',
         'status.loading': 'Загрузка Stheno Core...',
         'status.stop': 'Остановить',
@@ -548,7 +552,9 @@
         'err.1022': 'Пароль должен содержать минимум 4 символа.',
         'err.1023': 'Введите логин/email и пароль.',
         'err.1024': 'Неверный логин или пароль.',
-        'err.1025': 'Введите "delete" для подтверждения.'
+        'err.1025': 'Введите "delete" для подтверждения.',
+        'err.1026': 'Требуется авторизация.',
+        'err.1027': 'Доступ к этому хранилищу запрещён.'
       }
     }
   };

@@ -22,16 +22,6 @@
     return data;
   };
 
-  const clearSavedApiKeys = () => {
-    try {
-      [localStorage, sessionStorage].forEach(store => {
-        Object.keys(store).forEach(k => {
-          if (k === 'stheno_gemini_api_key' || k.startsWith('stheno_key_')) store.removeItem(k);
-        });
-      });
-    } catch (_) {}
-  };
-
   document.addEventListener('DOMContentLoaded', async () => {
     const form = document.querySelector('.auth-form');
     if (!form) return;
@@ -185,7 +175,7 @@
         e.preventDefault();
         try {
           await postJson('/api/account/delete', { confirm_delete: form.confirm_delete.value });
-          clearSavedApiKeys();
+          window.SthenoNav?.clearSavedApiKeys?.();
           location.href = 'index.html';
         } catch (err) {
           window.showToast?.('error', 'toast.error', errText(err?.data));
