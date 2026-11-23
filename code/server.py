@@ -435,7 +435,7 @@ def rename_item(req: RenameItemRequest, request: Request):
     """Переименовывает файл или папку с защитой от перезаписи и path traversal."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    target = ctx.resolve_subpath(req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
 
@@ -455,7 +455,7 @@ def move_item(req: MoveItemRequest, request: Request):
     """Перемещает файл или папку внутри раздела с проверкой активных блокировок."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    target = ctx.resolve_subpath(req.id)
     locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
 
     moved = web_vault.move_vault_item(ctx, req.id, req.target_parent_id)
@@ -467,7 +467,7 @@ def copy_item(req: ItemActionRequest, request: Request):
     """Создает дубликат файла в той же папке (со сбросом флага canon)."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    target = ctx.resolve_subpath(req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Копирование поддерживается только для файлов.", code=1012)
 
@@ -500,7 +500,7 @@ def delete_item(req: ItemActionRequest, request: Request):
     """Безопасно удаляет файл или папку внутри волта."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    target = ctx.resolve_subpath(req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
 
@@ -517,7 +517,7 @@ def canonize_item(req: ItemActionRequest, request: Request):
     """Переключает статус канона (canon: true <-> false) с сохранением инвариантов раздела."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    target = ctx.resolve_subpath(req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Канонизировать можно только файл.", code=1012)
     locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
