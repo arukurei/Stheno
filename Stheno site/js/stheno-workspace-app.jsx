@@ -105,71 +105,15 @@
       return n;
     });
 
-  /** Recursively toggles open/collapsed state of all folder nodes */
-  const toggleAllFoldersDeep = (nodes, openState) =>
-    nodes.map(n => {
+  /** Collects all folder IDs inside a section tree */
+  const collectFolderIds = (nodes, out = []) => {
+    (nodes || []).forEach(n => {
       if (n.type === 'folder') {
-        return { ...n, isOpen: openState, children: n.children ? toggleAllFoldersDeep(n.children, openState) : [] };
-      }
-      return n;
-    });
-
-  /** Preserves folder collapsed/expanded states across server tree reloads, expanding path to revealFileId */
-  const mergeTreeOpenState = (prevTree, nextTree, revealFileId = null) => {
-    const collectOpenMap = (nodes, map = {}) => {
-      (nodes || []).forEach(n => {
-        if (n.type === 'folder') {
-          map[n.id] = n.isOpen;
-          if (n.children) collectOpenMap(n.children, map);
-        }
-      });
-      return map;
-    };
-    const applyOpenMap = (nodes, map, section, shouldRevealSection) =>
-      (nodes || []).map(n => {
-        if (n.type !== 'folder') return n;
-        const onRevealPath = shouldRevealSection && (n.id === `${section}-root` || revealFileId.startsWith(`${n.id}/`));
-        const isOpen = onRevealPath ? true : (n.id in map ? map[n.id] : n.isOpen);
-        return { ...n, isOpen, children: n.children ? applyOpenMap(n.children, map, section, shouldRevealSection) : [] };
-      });
-
-    const result = {};
-    Object.entries(nextTree || {}).forEach(([section, nodes]) => {
-      const prevNodes = prevTree?.[section];
-      const shouldRevealSection = Boolean(revealFileId && revealFileId.startsWith(`${section}/`));
-      result[section] = Array.isArray(nodes) && prevNodes
-        ? applyOpenMap(nodes, collectOpenMap(prevNodes), section, shouldRevealSection)
-        : nodes;
-    });
-    return result;
-  };
-
-  /** Collects IDs of all collapsed folders and applies them back on initial load */
-  const getCollapsedFolders = (tree) => {
-    const ids = [];
-    const walk = (nodes) => (nodes || []).forEach(n => {
-      if (n.type === 'folder') {
-        if (!n.isOpen) ids.push(n.id);
-        if (n.children) walk(n.children);
+        out.push(n.id);
+        if (n.children) collectFolderIds(n.children, out);
       }
     });
-    Object.values(tree || {}).forEach(nodes => { if (Array.isArray(nodes)) walk(nodes); });
-    return ids;
-  };
-
-  const applyCollapsedFolders = (tree, collapsedIds) => {
-    if (!Array.isArray(collapsedIds) || !collapsedIds.length) return tree;
-    const collapsedSet = new Set(collapsedIds);
-    const apply = (nodes) => (nodes || []).map(n => (
-      n.type === 'folder'
-        ? { ...n, isOpen: !collapsedSet.has(n.id), children: apply(n.children) }
-        : n
-    ));
-    const result = {};
-    Object.entries(tree || {}).forEach(([section, nodes]) => {
-      result[section] = Array.isArray(nodes) ? apply(nodes) : nodes;
-    });
-    return result;
+    return out;
   };
 
   /** Resolves option lists directly from config.params (or config.models for API models) */
@@ -309,11 +253,12 @@
   );
 
   /** Recursively renders file tree folders and document pills */
-  const FileTreeNodes = ({ nodes, depth = 0, activeFileId, targetFolder, structure, activeGenerations, dnd, onSelect, onToggleFolder, onAddFile, onContextMenu }) => {
+  const FileTreeNodes = ({ nodes, depth = 0, activeFileId, collapsedSet, targetFolder, structure, activeGenerations, dnd, onSelect, onToggleFolder, onAddFile, onContextMenu }) => {
     const canDrag = structure === 'wiki';
 
     return nodes.map(node => {
       if (node.type === 'folder') {
+        const isOpen = !collapsedSet.has(node.id);
         const isRootFolder = node.id.endsWith('-root');
         const isFolderLocked = isRootFolder && structure !== 'sequence' && Boolean(activeGenerations[`folder:${targetFolder}`]);
         const buttonTitle = structure === 'sequence' && isRootFolder ? t('tree.add_chapter') : t('tree.add_chapter_file');
@@ -323,7 +268,7 @@
         return (
           <React.Fragment key={node.id}>
             <div
-              className={`ws-folder-pill ${node.isOpen ? '' : 'is-collapsed'} ${isDragging ? 'is-dragging-source' : ''} ${isDropTarget ? 'is-drop-target' : ''}`}
+              className={`ws-folder-pill ${isOpen ? '' : 'is-collapsed'} ${isDragging ? 'is-dragging-source' : ''} ${isDropTarget ? 'is-drop-target' : ''}`}
               data-drop-folder={canDrag && !isRootFolder ? node.id : undefined}
               onPointerDown={canDrag && !isRootFolder ? (e) => dnd?.startDrag(e, node) : undefined}
               onContextMenu={(e) => { if (!isRootFolder) onContextMenu(e, node.id, 'folder', node.name); }}
@@ -331,8 +276,8 @@
               <button
                 type="button"
                 className="ws-folder-toggle-btn"
-                aria-expanded={node.isOpen}
-                onClick={() => { if (!dnd?.shouldSuppressClick()) onToggleFolder(node.id, targetFolder); }}
+                aria-expanded={isOpen}
+                onClick={() => { if (!dnd?.shouldSuppressClick()) onToggleFolder(node.id); }}
               >
                 <SthenoIcon name="chevron" className="ws-folder-chevron" />
                 <span>{node.name}</span>
@@ -352,12 +297,13 @@
                 <DotsButton onClick={(e) => onContextMenu(e, node.id, 'folder', node.name)} />
               )}
             </div>
-            {node.isOpen && node.children && (
+            {isOpen && node.children && (
               <div className="ws-tree-branch">
                 <FileTreeNodes
                   nodes={node.children}
                   depth={depth + 1}
                   activeFileId={activeFileId}
+                  collapsedSet={collapsedSet}
                   targetFolder={targetFolder}
                   structure={structure}
                   activeGenerations={activeGenerations}
@@ -402,7 +348,22 @@
   /** Renders controlled markdown textarea locked as readOnly during generation */
   const MarkdownContentEditor = ({ fileId, fileContent, isEditorBlocked, scrollToBottom, onContentChange }) => {
     const textareaRef = useRef(null);
-    useScrollFade([fileContent], textareaRef, fileId);
+    const [localText, setLocalText] = useState(fileContent);
+    const latestLocalRef = useRef(fileContent);
+    const dirtyRef = useRef(false);
+
+    useScrollFade([localText], textareaRef, fileId);
+
+    useEffect(() => {
+      if (fileContent === latestLocalRef.current) {
+        dirtyRef.current = false;
+        return;
+      }
+      if (!dirtyRef.current) {
+        latestLocalRef.current = fileContent;
+        setLocalText(fileContent);
+      }
+    }, [fileContent]);
 
     useEffect(() => {
       if (!scrollToBottom || !textareaRef.current) return;
@@ -410,14 +371,22 @@
       requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
     }, [fileId, scrollToBottom]);
 
+    const handleChange = (e) => {
+      const val = e.target.value;
+      dirtyRef.current = true;
+      latestLocalRef.current = val;
+      setLocalText(val);
+      onContentChange(val);
+    };
+
     return (
       <div className="ws-md-editor-card">
         <textarea
           ref={textareaRef}
           className="ws-md-textarea scroll-fade"
-          value={fileContent}
+          value={localText}
           readOnly={isEditorBlocked}
-          onChange={(e) => onContentChange(e.target.value)}
+          onChange={handleChange}
           placeholder="# Markdown..."
         />
       </div>
@@ -428,9 +397,9 @@
   // 4. WORKSPACE PANELS
   // ==========================================
   /** Renders left navigation sidebar with file tree, chat history, and action bar */
-  const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, activeGenerations, dnd, onToggleFolder, onToggleAllFolders, onAddFile, onOpenNewFolderModal, onOpenCtxMenu, onBeforeNavigate }) => {
+  const LeftSidebar = ({ config, activeCtx, setActiveCtx, treeData, collapsedSet, activeGenerations, dnd, onToggleFolder, onToggleAllFolders, onAddFile, onOpenNewFolderModal, onOpenCtxMenu, onBeforeNavigate }) => {
     const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
-    const treeRef = useScrollFade([treeData, targetFolder, structure]);
+    const treeRef = useScrollFade([treeData, collapsedSet, targetFolder, structure]);
     const settingsHref = window.SthenoNav ? window.SthenoNav.buildSettingsUrl() : 'settings.html?from=workspace';
     const isDropRoot = structure === 'wiki' && dnd?.dragState?.dropTargetId === '';
 
@@ -495,6 +464,7 @@
                   <FileTreeNodes
                     nodes={treeData[targetFolder] || []}
                     activeFileId={activeFileId}
+                    collapsedSet={collapsedSet}
                     targetFolder={targetFolder}
                     structure={structure}
                     activeGenerations={activeGenerations}
@@ -717,8 +687,9 @@
     const activeNode = findNodeDeep(treeData[targetFolder] || [], activeFileId);
     return (
       <div className="ws-editor-viewport has-file-open">
-        <div className="ws-active-document-view" style={{display: 'flex'}}>
+        <div className="ws-active-document-view">
           <MarkdownContentEditor
+            key={activeFileId}
             fileId={activeFileId}
             fileContent={activeNode?.content || ""}
             isEditorBlocked={isGeneratingInThisFile}
@@ -983,6 +954,16 @@
   const WorkspaceApp = () => {
     const [config, setConfig] = useState(null);
     const [treeData, setTreeData] = useState({});
+    const [collapsedFolders, setCollapsedFolders] = useState([]);
+    const collapsedSet = React.useMemo(() => new Set(collapsedFolders), [collapsedFolders]);
+
+    const revealInFolders = useCallback((fileId) => {
+      if (!fileId) return;
+      const section = fileId.split('/')[0];
+      setCollapsedFolders(prev => prev.filter(folderId => (
+        folderId !== `${section}-root` && !fileId.startsWith(`${folderId}/`)
+      )));
+    }, []);
     const [diskQuota, setDiskQuota] = useState({ usedMB: 0, totalMB: 10 });
     const [inputParams, setInputParams] = useState({ apiKey: '', agenda: '' });
     const [promptText, setPromptText] = useState("");
@@ -1058,7 +1039,7 @@
       lastCheckedKeyRef.current = trimmed;
 
       try {
-        const res = await apiRequest('/api/models', {
+        const res = await window.SthenoNav.apiRequest('/api/models', {
           method: 'POST',
           body: JSON.stringify({ api_key: trimmed })
         });
@@ -1077,7 +1058,7 @@
       } catch (err) {
         setIsApiKeyError(true);
         rollbackToBase();
-        showErrorToast(err);
+        window.SthenoNav.showErrorToast(err);
       }
     }, []);
 
@@ -1114,9 +1095,10 @@
     /** Fetches current file tree and disk quota from backend */
     const refreshTreeFromServer = useCallback(async (revealFileId = null) => {
       try {
-        const res = await apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`);
+        const res = await window.SthenoNav.apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`);
         const nextTree = res.treeData || {};
-        setTreeData(prev => mergeTreeOpenState(prev, nextTree, revealFileId));
+        setTreeData(nextTree);
+        if (revealFileId) revealInFolders(revealFileId);
         if (configRef.current) {
           setActiveCtx(prev => ({
             ...prev,
@@ -1125,14 +1107,14 @@
         }
         if (res.diskQuota) setDiskQuota(res.diskQuota);
       } catch (err) {
-        showErrorToast(err);
+        window.SthenoNav.showErrorToast(err);
       }
     }, [vaultName]);
 
     /** Fetches active locks and running/finished jobs from backend */
     const syncStatusFromServer = useCallback(async () => {
       try {
-        const res = await apiRequest(`/api/status?vault_name=${encodeURIComponent(vaultName)}`);
+        const res = await window.SthenoNav.apiRequest(`/api/status?vault_name=${encodeURIComponent(vaultName)}`);
         const nextLocks = {};
         (res.active_locks || []).forEach(l => { nextLocks[l.target_key] = l.job_id || true; });
         setActiveGenerations(nextLocks);
@@ -1190,7 +1172,7 @@
               lastCheckedKeyRef.current = '';
               verifyAndSyncModels(apiKeyRef.current);
             }
-            showErrorToast(sj.error);
+            window.SthenoNav.showErrorToast(sj.error);
           }
         });
 
@@ -1203,13 +1185,14 @@
       const init = async () => {
         try {
           const [cfg, treeRes] = await Promise.all([
-            apiRequest('/api/config'),
-            apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`)
+            window.SthenoNav.apiRequest('/api/config'),
+            window.SthenoNav.apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`)
           ]);
 
           const savedState = treeRes.vaultSettings || {};
-          const loadedTree = applyCollapsedFolders(treeRes.treeData || {}, savedState.collapsedFolders);
+          const loadedTree = treeRes.treeData || {};
           setTreeData(loadedTree);
+          if (Array.isArray(savedState.collapsedFolders)) setCollapsedFolders(savedState.collapsedFolders);
           if (treeRes.diskQuota) setDiskQuota(treeRes.diskQuota);
 
           const uid = treeRes.user?.id || null;
@@ -1264,14 +1247,13 @@
           if (storedKey) { await verifyAndSyncModels(storedKey); }
           await syncStatusFromServer();
         } catch (err) {
-          showErrorToast(err);
+          window.SthenoNav.showErrorToast(err);
         }
       };
       init();
     }, [vaultName, syncStatusFromServer, verifyAndSyncModels]);
 
     const { apiKey: _ignoredKey, ...safeInputParams } = inputParams;
-    const collapsedFolders = getCollapsedFolders(treeData);
     const settingsPayloadStr = JSON.stringify({ activeCtx, inputParams: safeInputParams, collapsedFolders });
 
     // Сохраняем выбранные параметры и открытые вкладки волта в SQLite (только при реальных изменениях)
@@ -1286,7 +1268,7 @@
       clearTimeout(settingsSaveTimerRef.current);
       settingsSaveTimerRef.current = setTimeout(() => {
         lastSavedSettingsRef.current = settingsPayloadStr;
-        apiRequest('/api/vault/settings', {
+        window.SthenoNav.apiRequest('/api/vault/settings', {
           method: 'PUT',
           body: JSON.stringify({ vault: vaultName, settings: JSON.parse(settingsPayloadStr) })
         }).catch(() => {});
@@ -1319,21 +1301,21 @@
       return () => document.removeEventListener('click', close);
     }, []);
 
-    const handleToggleFolder = useCallback((folderId, targetFolder) => {
-      setTreeData(prev => {
-        const toggle = (nodes) => nodes.map(n => n.id === folderId && n.type === 'folder' ? { ...n, isOpen: !n.isOpen } : (n.children ? { ...n, children: toggle(n.children) } : n));
-        return { ...prev, [targetFolder]: toggle(prev[targetFolder] || []) };
-      });
+    const handleToggleFolder = useCallback((folderId) => {
+      setCollapsedFolders(prev => (
+        prev.includes(folderId) ? prev.filter(id => id !== folderId) : [...prev, folderId]
+      ));
     }, []);
 
     const handleToggleAllFolders = useCallback((targetFolder) => {
       foldersCollapsedRef.current = !foldersCollapsedRef.current;
-      const nextState = !foldersCollapsedRef.current;
-      setTreeData(prev => ({
-        ...prev,
-        [targetFolder]: toggleAllFoldersDeep(prev[targetFolder] || [], nextState)
-      }));
-    }, []);
+      const sectionIds = collectFolderIds(treeData[targetFolder]);
+      const sectionSet = new Set(sectionIds);
+      setCollapsedFolders(prev => {
+        const rest = prev.filter(id => !sectionSet.has(id));
+        return foldersCollapsedRef.current ? [...rest, ...sectionIds] : rest;
+      });
+    }, [treeData]);
 
     const flushPendingSave = useCallback(async () => {
       clearTimeout(saveTimerRef.current);
@@ -1342,14 +1324,19 @@
       if (!pending) return;
       pendingSaveRef.current = null;
 
+      setTreeData(prev => ({
+        ...prev,
+        [pending.targetFolder]: updateNodeContentDeep(prev[pending.targetFolder] || [], pending.fileId, pending.content)
+      }));
+
       try {
-        const res = await apiRequest('/api/vault/file', {
+        const res = await window.SthenoNav.apiRequest('/api/vault/file', {
           method: 'PUT',
           body: JSON.stringify({ vault: pending.vaultName, id: pending.fileId, content: pending.content })
         });
         if (res.diskQuota) setDiskQuota(res.diskQuota);
       } catch (err) {
-        showErrorToast(err);
+        window.SthenoNav.showErrorToast(err);
       }
     }, []);
 
@@ -1374,29 +1361,36 @@
       return () => window.removeEventListener('pagehide', flushOnLeave);
     }, []);
 
-    /** Optimistically updates UI and debounces PUT /api/vault/file to disk */
+    /** Debounces PUT /api/vault/file without re-rendering the whole workspace on every keystroke */
     const handleFileContentChange = useCallback((fileId, targetFolder, newContent) => {
-      setTreeData(prev => ({ ...prev, [targetFolder]: updateNodeContentDeep(prev[targetFolder] || [], fileId, newContent) }));
       if (pendingSaveRef.current && pendingSaveRef.current.fileId !== fileId) {
         flushPendingSave();
       }
       clearTimeout(saveTimerRef.current);
-      pendingSaveRef.current = { vaultName, fileId, content: newContent };
+      pendingSaveRef.current = { vaultName, fileId, targetFolder, content: newContent };
       saveTimerRef.current = setTimeout(() => { flushPendingSave(); }, 500);
     }, [vaultName, flushPendingSave]);
+
+    const activeFileForFlush = config ? resolveModeContext(config, activeCtx).activeFileId : null;
+    useEffect(() => {
+      if (pendingSaveRef.current && pendingSaveRef.current.fileId !== activeFileForFlush) {
+        flushPendingSave();
+      }
+    }, [activeFileForFlush, flushPendingSave]);
 
     /** Creates an empty file on server via POST /api/vault/file */
     const handleAddFile = useCallback(async (parentId, targetFolder, structure) => {
       try {
-        const res = await apiRequest('/api/vault/file', {
+        const res = await window.SthenoNav.apiRequest('/api/vault/file', {
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, parent_id: parentId, target_folder: targetFolder, structure })
         });
-        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}, res.id));
+        setTreeData(res.treeData || {});
+        if (res.id) revealInFolders(res.id);
         if (res.diskQuota) setDiskQuota(res.diskQuota);
         setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: res.id } }));
       } catch (err) {
-        showErrorToast(err);
+        window.SthenoNav.showErrorToast(err);
       }
     }, [vaultName]);
 
@@ -1409,18 +1403,18 @@
           try {
             if (mode === 'rename') await flushPendingSave();
             if (mode === 'folder') {
-              const res = await apiRequest('/api/vault/folder', {
+              const res = await window.SthenoNav.apiRequest('/api/vault/folder', {
                 method: 'POST',
                 body: JSON.stringify({ vault: vaultName, parent_id: `${tf}-root`, target_folder: tf, name: val })
               });
-              setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
+              setTreeData(res.treeData || {});
               window.showToast?.('success', 'toast.success', 'toast.created');
             } else {
-              const res = await apiRequest('/api/vault/rename', {
+              const res = await window.SthenoNav.apiRequest('/api/vault/rename', {
                 method: 'PATCH',
                 body: JSON.stringify({ vault: vaultName, id: targetId, new_name: val })
               });
-              setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
+              setTreeData(res.treeData || {});
               const { targetFolder: curFolder, activeFileId } = resolveModeContext(config, activeCtx);
               if (activeFileId === targetId && res.new_id) {
                 setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [curFolder]: res.new_id } }));
@@ -1429,7 +1423,7 @@
             }
             return true;
           } catch (err) {
-            showErrorToast(err);
+            window.SthenoNav.showErrorToast(err);
             return false;
           }
         }
@@ -1439,26 +1433,26 @@
     const handleCopyItem = async () => {
       try {
         await flushPendingSave();
-        const res = await apiRequest('/api/vault/copy', {
+        const res = await window.SthenoNav.apiRequest('/api/vault/copy', {
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, id: ctxMenu.targetId })
         });
-        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
+        setTreeData(res.treeData || {});
         if (res.diskQuota) setDiskQuota(res.diskQuota);
         window.showToast?.('success', 'toast.success', 'toast.copied');
       } catch (err) {
-        showErrorToast(err);
+        window.SthenoNav.showErrorToast(err);
       }
     };
 
     const handleCanonizeItem = async () => {
       try {
         await flushPendingSave();
-        const res = await apiRequest('/api/vault/canonize', {
+        const res = await window.SthenoNav.apiRequest('/api/vault/canonize', {
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, id: ctxMenu.targetId })
         });
-        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
+        setTreeData(res.treeData || {});
         if (res.diskQuota) setDiskQuota(res.diskQuota);
         const { targetFolder } = resolveModeContext(config, activeCtx);
         if (res.new_id) {
@@ -1466,7 +1460,7 @@
         }
         window.showToast?.('success', 'toast.success', 'toast.canonized');
       } catch (err) {
-        showErrorToast(err);
+        window.SthenoNav.showErrorToast(err);
       }
     };
 
@@ -1480,11 +1474,11 @@
               saveTimerRef.current = null;
               pendingSaveRef.current = null;
             }
-            const res = await apiRequest('/api/vault/item', {
+            const res = await window.SthenoNav.apiRequest('/api/vault/item', {
               method: 'DELETE',
               body: JSON.stringify({ vault: vaultName, id: targetId })
             });
-            setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
+            setTreeData(res.treeData || {});
             if (res.diskQuota) setDiskQuota(res.diskQuota);
 
             const { targetFolder: curFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
@@ -1493,7 +1487,7 @@
             }
             window.showToast?.('success', 'toast.success', 'toast.deleted');
           } catch (err) {
-            showErrorToast(err);
+            window.SthenoNav.showErrorToast(err);
           }
         }
       });
@@ -1506,13 +1500,13 @@
         [targetFolder]: (prev[targetFolder] || []).map(c => (c.id === chatId ? { ...c, messages: nextMessages } : c))
       }));
       try {
-        const res = await apiRequest('/api/vault/file', {
+        const res = await window.SthenoNav.apiRequest('/api/vault/file', {
           method: 'PUT',
           body: JSON.stringify({ vault: vaultName, id: chatId, content: serializeChatMessages(nextMessages) })
         });
         if (res.diskQuota) setDiskQuota(res.diskQuota);
       } catch (err) {
-        showErrorToast(err);
+        window.SthenoNav.showErrorToast(err);
       }
     }, [vaultName]);
 
@@ -1521,7 +1515,7 @@
       const prompt = rawText.trim();
       if (!prompt) return;
       if (!inputParams.model) {
-        showErrorToast({ error_id: 1019 });
+        window.SthenoNav.showErrorToast({ error_id: 1019 });
         return;
       }
 
@@ -1534,7 +1528,7 @@
 
       try {
         await flushPendingSave();
-        const res = await apiRequest('/api/generate', {
+        const res = await window.SthenoNav.apiRequest('/api/generate', {
           method: 'POST',
           body: JSON.stringify({
             vault: vaultName,
@@ -1576,7 +1570,7 @@
           setIsApiKeyError(true);
           document.getElementById('ws-apikey-input')?.focus();
         }
-        showErrorToast(err);
+        window.SthenoNav.showErrorToast(err);
       }
     }, [config, activeCtx, vaultName, inputParams, flushPendingSave, updatePendingJobs]);
 
@@ -1586,7 +1580,7 @@
     const handleStopGeneration = useCallback(async ({ jobId, lockKey, structure, chatId }) => {
       if (!jobId && !lockKey) return;
       try {
-        await apiRequest('/api/generate/cancel', {
+        await window.SthenoNav.apiRequest('/api/generate/cancel', {
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, job_id: jobId || '', lock_key: lockKey || '' })
         });
@@ -1612,7 +1606,7 @@
         }
         window.showToast?.('info', 'toast.info', 'toast.gen_stopped');
       } catch (err) {
-        showErrorToast(err);
+        window.SthenoNav.showErrorToast(err);
       }
     }, [vaultName, updatePendingJobs]);
 
@@ -1629,11 +1623,12 @@
     const handleMoveItem = useCallback(async (sourceId, targetParentId) => {
       try {
         await flushPendingSave();
-        const res = await apiRequest('/api/vault/move', {
+        const res = await window.SthenoNav.apiRequest('/api/vault/move', {
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, id: sourceId, target_parent_id: targetParentId })
         });
-        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}, res.new_id));
+        setTreeData(res.treeData || {});
+        if (res.new_id) revealInFolders(res.new_id);
 
         if (config && res.new_id) {
           const { targetFolder, activeFileId } = resolveModeContext(config, activeCtx);
@@ -1645,7 +1640,7 @@
           }
         }
       } catch (err) {
-        showErrorToast(err);
+        window.SthenoNav.showErrorToast(err);
       }
     }, [vaultName, config, activeCtx, flushPendingSave]);
 
@@ -1673,6 +1668,7 @@
           activeCtx={activeCtx}
           setActiveCtx={setActiveCtx}
           treeData={treeData}
+          collapsedSet={collapsedSet}
           activeGenerations={activeGenerations}
           dnd={dnd}
           onToggleFolder={handleToggleFolder}
