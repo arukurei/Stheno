@@ -11,14 +11,28 @@ from errors import PathTraversalSecurityError, InvalidFrontmatterError
 
 
 #region green Regex & Constants
-WIKILINK_RE =             re.compile(r"\[\[(.*?)(?:\|.*?)?\]\]")
 DRAFT_FILENAME_RE =       re.compile(r"^draft_(\d+)\.md$")
 FORBIDDEN_NAME_CHARS_RE = re.compile(r'[\\/*?:"<>|#^\[\]]')
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
-KNOWN_REF_EXTS = IMAGE_EXTS | {".md", ".txt"}
 
 def sanitize_item_name(raw_name: str, max_len: int = 100) -> str: return FORBIDDEN_NAME_CHARS_RE.sub("", str(raw_name or "")).strip(" .")[:max_len].strip(" .")
+
+
+def resolve_inside_dir(base_dir: Path, rel_path: Any, *, allow_base: bool = False) -> Path:
+    """Единая проверка границ: резолвит относительный путь внутри base_dir и запрещает выход наружу."""
+    base = base_dir.resolve()
+    clean_rel = str(rel_path or "").strip().lstrip("/\\")
+    if not clean_rel:
+        if allow_base: return base
+        raise PathTraversalSecurityError(str(rel_path or ""))
+
+    candidate = (base / clean_rel).resolve()
+    try: candidate.relative_to(base)
+    except (ValueError, RuntimeError) as exc: raise PathTraversalSecurityError(clean_rel) from exc
+
+    if not allow_base and candidate == base: raise PathTraversalSecurityError(clean_rel)
+    return candidate
 #endregion green
 
 
@@ -36,6 +50,10 @@ class VaultContext:
     def is_inside_vault(self, target_path: Path) -> bool:
         try: target_path.resolve().relative_to(self.vault_path); return True
         except (ValueError, RuntimeError): return False
+
+    def resolve_subpath(self, rel_path: Any, *, allow_root: bool = False) -> Path:
+        """Безопасно резолвит относительный путь внутри волта."""
+        return resolve_inside_dir(self.vault_path, rel_path, allow_base=allow_root)
 
 
 def is_vault_ready(ctx: VaultContext) -> bool:
@@ -148,37 +166,12 @@ def read_folder_canon(ctx: VaultContext, folder: Path, exts=(".md",), exclude_pa
 
 
 def resolve_file_from_ref(ctx: VaultContext, ref_str: Any) -> Path | None:
+    """Преобразует строковый относительный путь к файлу внутри волта в Path или None."""
     raw = prompts.fm_str(ref_str)
     if not raw: return None
 
-    # 1. Если передано число N — ищем канонический файл в chapters/N/
-    if raw.isascii() and raw.isdigit(): return _find_canon_in_dir(ctx.chapters_dir / raw)
-
-    # 2. Вики-ссылка [[...]] или путь
-    m = WIKILINK_RE.search(raw)
-    clean = (m.group(1).strip() if m else raw.strip("\"' ")).lstrip("/\\")
-    if not clean or clean in (".", ".."): return None
-
-    candidate = ctx.vault_path / clean
-    if not ctx.is_inside_vault(candidate): raise PathTraversalSecurityError(clean)
-
-    if candidate.is_file(): return candidate
-
-    if candidate.suffix.lower() not in KNOWN_REF_EXTS:
-        md_candidate = Path(f"{candidate}.md")
-        if ctx.is_inside_vault(md_candidate) and md_candidate.is_file(): return md_candidate
-
-    target_name = Path(clean).name
-    if not target_name or target_name in (".", ".."): return None
-
-    wanted_names = {target_name.lower()}
-    if Path(target_name).suffix.lower() not in KNOWN_REF_EXTS:
-        wanted_names.add(f"{target_name}.md".lower())
-
-    for p in sorted(ctx.vault_path.rglob("*")):
-        if is_visible_file(ctx, p) and p.name.lower() in wanted_names: return p
-
-    return None
+    candidate = ctx.resolve_subpath(raw)
+    return candidate if candidate.is_file() else None
 
 
 def gather_pinned_files(ctx: VaultContext, meta: dict) -> list[Path]:

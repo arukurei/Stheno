@@ -7,7 +7,7 @@ from pathlib import Path
 import settings
 import prompts
 import vault
-from errors import PathTraversalSecurityError, StorageLimitExceededError, ValidationError, NameCollisionError, ItemNotFoundError
+from errors import StorageLimitExceededError, ValidationError, NameCollisionError, ItemNotFoundError
 
 
 def sanitize_vault_name(raw_name: str, fallback: str = "Vault_1") -> str:
@@ -30,9 +30,7 @@ def resolve_web_vault(vault_name: str, user_id: int | None = None, create: bool 
     """
     base_dir = get_user_vaults_root(user_id)
     safe_name = sanitize_vault_name(vault_name)
-    target_path = (base_dir / safe_name).resolve()
-
-    if base_dir not in target_path.parents: raise PathTraversalSecurityError(vault_name)
+    target_path = vault.resolve_inside_dir(base_dir, safe_name)
 
     ctx = vault.VaultContext(target_path)
     if create and not vault.is_vault_ready(ctx): vault.run_setup(ctx)
@@ -72,31 +70,28 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
     """Импортирует локальную папку как новый волт пользователя, сохраняя структуру как есть."""
     safe_name = sanitize_vault_name(vault_name, fallback="Imported_Vault")
     user_root = get_user_vaults_root(user_id)
-    target_path = (user_root / safe_name).resolve()
-    if user_root not in target_path.parents: raise PathTraversalSecurityError(vault_name)
+    target_path = vault.resolve_inside_dir(user_root, safe_name)
     if target_path.exists(): raise NameCollisionError(safe_name, safe_name)
 
     used_bytes = get_user_used_bytes(user_id)
     limit_bytes = settings.WEB_STORAGE_LIMIT_MB * 1024 * 1024
-    decoded_files: list[tuple[str, bytes]] = []
+    decoded_files: list[tuple[Path, bytes]] = []
     total_import_bytes = 0
+    ctx = vault.VaultContext(target_path)
+
     for item in files:
         raw_rel = str(item.get("path") or "").replace("\\", "/").strip().lstrip("/")
         if not raw_rel: continue
-        rel_parts = Path(raw_rel).parts
-        if not rel_parts or any(part in ("", ".", "..") for part in rel_parts): raise PathTraversalSecurityError(raw_rel)
-        if rel_parts[0] == "logs": continue
+        dest = ctx.resolve_subpath(raw_rel)
+        if dest.relative_to(ctx.vault_path).parts[0] == "logs": continue
 
         raw_bytes = base64.b64decode(item.get("content_b64") or "")
         total_import_bytes += len(raw_bytes)
         if used_bytes + total_import_bytes > limit_bytes: raise StorageLimitExceededError(used_bytes, limit_bytes)
-        decoded_files.append((raw_rel, raw_bytes))
+        decoded_files.append((dest, raw_bytes))
 
-    ctx = vault.VaultContext(target_path)
     try:
-        for rel_str, raw_bytes in decoded_files:
-            dest = (target_path / rel_str).resolve()
-            if not ctx.is_inside_vault(dest): raise PathTraversalSecurityError(rel_str)
+        for dest, raw_bytes in decoded_files:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(raw_bytes)
 
@@ -109,13 +104,8 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
 
 
 def resolve_safe_vault_subpath(ctx: vault.VaultContext, rel_path: str) -> Path:
-    """Преобразует относительный путь в абсолютный с жесткой проверкой границ хранилища."""
-    clean_rel = str(rel_path or "").strip().lstrip("/\\")
-    if not clean_rel: raise PathTraversalSecurityError(rel_path)
-
-    candidate = (ctx.vault_path / clean_rel).resolve()
-    if not ctx.is_inside_vault(candidate) or candidate == ctx.vault_path: raise PathTraversalSecurityError(clean_rel)
-    return candidate
+    """Преобразует относительный путь в абсолютный с проверкой границ волта."""
+    return ctx.resolve_subpath(rel_path)
 
 
 def _is_quota_counted_file(ctx: vault.VaultContext, path: Path) -> bool:
@@ -228,17 +218,24 @@ def build_vault_tree(ctx: vault.VaultContext) -> dict[str, list[dict]]:
 
 
 def save_manual_file_content(ctx: vault.VaultContext, rel_path: str, new_body: str) -> None:
-    """Сохраняет отредактированный текст из браузера на диск, сохраняя YAML frontmatter."""
-    target_path = resolve_safe_vault_subpath(ctx, rel_path)
+    """Сохраняет отредактированный текст из браузера на диск, побайтово сохраняя исходный YAML frontmatter."""
+    target_path = ctx.resolve_subpath(rel_path)
     if not target_path.exists() or not target_path.is_file(): raise ItemNotFoundError(rel_path)
 
+    existing_text = target_path.read_text(encoding="utf-8").lstrip("\ufeff")
+    m = prompts.FRONTMATTER_RE.match(existing_text)
+    if m:
+        fm_block = existing_text[:m.end(1)] + "---"
+        clean_body = new_body.strip("\n")
+        final_text = f"{fm_block}\n\n{clean_body}\n" if clean_body else f"{fm_block}\n"
+    else:
+        final_text = new_body
+
     # Проверяем квоту только на прирост размера, чтобы пользователь мог сокращать или очищать файл при лимите
-    delta_bytes = max(0, len(new_body.encode("utf-8")) - target_path.stat().st_size)
+    delta_bytes = max(0, len(final_text.encode("utf-8")) - target_path.stat().st_size)
     if delta_bytes > 0: ensure_storage_quota(ctx, extra_bytes=delta_bytes)
 
-    meta, _ = vault.read_frontmatter(target_path)
-    if meta and "_yaml_error" not in meta: vault.write_with_frontmatter(target_path, meta, new_body)
-    else:                                  target_path.write_text(new_body, encoding="utf-8")
+    target_path.write_text(final_text, encoding="utf-8")
 
 
 def create_manual_file(ctx: vault.VaultContext, parent_id: str, target_folder: str, structure: str) -> Path:

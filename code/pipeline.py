@@ -199,22 +199,16 @@ def _persist_generation_logs(ctx: vault.VaultContext, settings_dict: dict, log_e
     )
 
 
-async def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id: str | None = None, lock_preacquired: bool = False) -> dict:
+async def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id: str | None = None) -> dict:
     """
-    Асинхронный конвейер генерации: блокировка, неблокирующее чтение контекста,
-    await к Gemini, запись результата и логирование.
+    Асинхронный конвейер генерации: неблокирующее чтение контекста,
+    await к Gemini, запись результата, логирование и гарантированное снятие блокировки.
     """
     settings_dict = plan["settings_dict"]
     output_type = plan["output_type"]
     ack_text = prompts.get_ack_message(plan["params"].get("lang", ""))
 
-    with locks.acquire_generation_lock(
-        str(ctx.vault_path),
-        plan["target_key"],
-        plan["lock_type"],
-        owner_id=lock_owner_id,
-        preacquired=lock_preacquired,
-        ):
+    try:
         bg_ctx, active_ctx, media_paths, history_messages = await asyncio.to_thread(_build_contexts, ctx, plan)
 
         log_entry = {
@@ -264,6 +258,8 @@ async def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id:
             raise GeminiFatalError(str(e)) from e
         finally:
             await asyncio.shield(asyncio.to_thread(_persist_generation_logs, ctx, settings_dict, log_entry, plan["mode"]))
+    finally:
+        locks.release_lock(str(ctx.vault_path), plan["target_key"], lock_owner_id)
 
     return {"output_type": output_type, "output_path": output_path_str, "draft_id": draft_id}
 #endregion mauve

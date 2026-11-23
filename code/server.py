@@ -37,8 +37,6 @@ from errors import (
     ResourceLockedError,
     NameCollisionError,
     ValidationError,
-    ApiKeyMissingError,
-    ModelMissingError,
     ItemNotFoundError,
     NotAuthenticatedError,
     )
@@ -202,7 +200,7 @@ def _ensure_not_locked(ctx: vault.VaultContext, rel_path: str) -> None:
 async def _web_generation_worker(job_id: str, ctx: vault.VaultContext, plan: dict) -> None:
     """Фоновая корутина веб-генерации: фиксирует итог задачи в WEB_JOBS."""
     try:
-        result = await pipeline.execute_generation(ctx, plan, lock_owner_id=job_id, lock_preacquired=True)
+        result = await pipeline.execute_generation(ctx, plan, lock_owner_id=job_id)
         with WEB_JOBS_LOCK:
             if job_id in WEB_JOBS:
                 WEB_JOBS[job_id].update({
@@ -436,11 +434,10 @@ def create_folder(req: CreateFolderRequest, request: Request):
     if not safe_name: raise ValidationError("Имя папки не может быть пустым.", code=1007)
 
     is_root = (not req.parent_id) or (req.parent_id == f"{req.target_folder}-root")
-    base_dir = ctx.vault_path / req.target_folder if is_root else web_vault.resolve_safe_vault_subpath(ctx, req.parent_id)
+    base_dir = ctx.resolve_subpath(req.target_folder if is_root else req.parent_id)
     if base_dir.is_file(): base_dir = base_dir.parent
 
-    new_dir = (base_dir / safe_name).resolve()
-    if not ctx.is_inside_vault(new_dir): raise ValidationError("Недопустимый путь папки.", code=1014)
+    new_dir = vault.resolve_inside_dir(base_dir, safe_name)
     if new_dir.exists(): raise NameCollisionError(safe_name, new_dir.relative_to(ctx.vault_path).as_posix())
 
     new_dir.mkdir(parents=True, exist_ok=True)
@@ -549,9 +546,6 @@ def canonize_item(req: ItemActionRequest, request: Request):
 @app.post("/api/generate", status_code=202)
 async def start_generation(req: GenerateRequest, request: Request):
     """Валидирует параметры, атомарно захватывает блокировку и запускает asyncio.Task генерации."""
-    if not (req.api_key or "").strip(): raise ApiKeyMissingError()
-    if not (req.model or "").strip(): raise ModelMissingError()
-
     def _prepare():
         user = _require_user(request)
         ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])

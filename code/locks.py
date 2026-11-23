@@ -1,12 +1,9 @@
 import uuid
 import threading
 from pathlib import Path
-from contextlib import contextmanager
-from typing import Generator
 
 import vault
 from errors import ResourceLockedError
-
 
 _LOCKS_GUARD = threading.Lock()
 # Хранит активные блокировки в памяти процесса: vault_id -> {target_key: (lock_type, owner_id)}
@@ -72,21 +69,6 @@ def release_lock(vault_id: str, target_key: str | None, owner_id: str | None) ->
         if entry and entry[1] == owner_id:
             del vault_locks[target_key]
             if not vault_locks: del _ACTIVE_LOCKS[vault_id]
-
-
-@contextmanager
-def acquire_generation_lock(vault_id: str, target_key: str | None, lock_type: str | None, owner_id: str | None = None, preacquired: bool = False) -> Generator[None, None, None]:
-    """
-    Контекстный менеджер захвата и снятия блокировки по owner_id.
-    При preacquired=True использует уже захваченный замок и гарантированно снимает его в finally.
-    """
-    if not target_key or not lock_type:
-        yield
-        return
-
-    resolved_owner = owner_id if preacquired else acquire_lock(vault_id, target_key, lock_type, owner_id=owner_id)
-    try: yield
-    finally: release_lock(vault_id, target_key, resolved_owner)
 
 
 def get_active_locks(vault_id: str) -> list[dict[str, str]]:

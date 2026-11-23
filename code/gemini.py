@@ -120,10 +120,8 @@ def _is_supported_text_model(model_obj) -> bool:
 
 def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
     """Загружает реестр моделей Google, фильтрует текстовые generateContent-модели и приоритизирует prompts.yaml."""
-    clean_key = (api_key or "").strip()
-    if not clean_key: raise ApiKeyInvalidError("empty api key")
     try:
-        client = get_client(clean_key)
+        client = get_client((api_key or "").strip())
         raw_models = list(client.models.list())
     except Exception as e:
         if _error_has_marker(e, API_KEY_ERROR_MARKERS): raise ApiKeyInvalidError(str(e)) from e
@@ -136,8 +134,7 @@ def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
 
     thinking_models = [
         m.name.replace("models/", "") for m in filtered_raw
-        if getattr(m, "thinking", False) is True
-        ]
+        if getattr(m, "thinking", False) is True]
 
     return models, models[0], thinking_models
 #endregion blue

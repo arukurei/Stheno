@@ -166,7 +166,7 @@ class ApiKeyInvalidError(AuthError):
 
 class NotAuthenticatedError(AuthError):
     def __init__(self) -> None:
-        super().__init__(message="Требуется авторизация.", status_code=401)
+        super().__init__(message="Требуется авторизация.", status_code=401, code=1026)
 
 
 class VaultAccessDeniedError(AuthError):
@@ -174,7 +174,8 @@ class VaultAccessDeniedError(AuthError):
         super().__init__(
             message="Доступ к данному хранилищу запрещен.",
             status_code=403,
-            details={"vault_id": vault_id})
+            details={"vault_id": vault_id},
+            code=1027)
 #endregion green
 
 

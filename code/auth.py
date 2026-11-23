@@ -9,7 +9,7 @@ import sqlite3
 import threading
 
 import settings
-from errors import ValidationError, NameCollisionError
+from errors import ValidationError, NameCollisionError, ItemNotFoundError
 
 
 DB_PATH = settings.PROJECT_ROOT / "stheno.db"
@@ -157,7 +157,7 @@ def update_user(user_id: int, username: str = "", email: str = "", new_password:
     try:
         with conn:
             cur_row = conn.execute("SELECT id, username, email, password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
-            if not cur_row: raise ValidationError("Пользователь не найден.", code=1010)
+            if not cur_row: raise ItemNotFoundError(f"user:{user_id}")
 
             next_user = clean_user or cur_row["username"]
             next_email = clean_email or cur_row["email"]
