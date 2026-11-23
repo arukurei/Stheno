@@ -59,7 +59,7 @@
     try {
       [localStorage, sessionStorage].forEach(store => {
         Object.keys(store).forEach(k => {
-          if (k === 'stheno_gemini_api_key' || k.startsWith('stheno_key_')) store.removeItem(k);
+          if (k.startsWith('stheno_key_')) store.removeItem(k);
         });
       });
     } catch (_) {}

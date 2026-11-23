@@ -179,9 +179,7 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
         )
     final_text = (
         prompts.unpack_slots_and_patch(plan["current_text"], ai_text, plan["focus_slots"], keep_analysis=keep_analysis)
-        if plan["focus_slots"]
-        else clean_ai
-        )
+        if plan["focus_slots"] else clean_ai)
 
     draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, plan["mode"])
     return draft_path.relative_to(ctx.vault_path).as_posix(), draft_path.stem.split("_")[-1]
@@ -198,7 +196,7 @@ def _persist_generation_logs(ctx: vault.VaultContext, settings_dict: dict, log_e
         output_path=log_entry["output_path"],
         error=log_entry["error"],
         mode=mode,
-    )
+        )
 
 
 async def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id: str | None = None) -> dict:

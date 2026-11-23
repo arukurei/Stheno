@@ -205,8 +205,6 @@ def get_default_mode() -> str:
     if root_modes: return next(iter(root_modes))
     modes = read_prompts_registry().get("modes", {})
     return next(iter(modes), "") if isinstance(modes, dict) else ""
-
-
 # endregion blue
 
 

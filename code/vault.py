@@ -246,7 +246,7 @@ def get_structure_for_path(ctx: VaultContext, target_path: Path) -> str:
     root_folder = rel_parts[0]
 
     for mode_cfg in prompts.get_root_modes().values():
-        tf = mode_cfg.get("target_folder") or (mode_cfg.get("settings") or {}).get("target_folder")
+        tf = mode_cfg.get("target_folder")
         if tf == root_folder: return mode_cfg.get("structure") or "sequence"
 
     return "sequence"

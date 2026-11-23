@@ -103,11 +103,6 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
     return safe_name, list_user_vaults(user_id)
 
 
-def resolve_safe_vault_subpath(ctx: vault.VaultContext, rel_path: str) -> Path:
-    """Преобразует относительный путь в абсолютный с проверкой границ волта."""
-    return ctx.resolve_subpath(rel_path)
-
-
 def _is_quota_counted_file(ctx: vault.VaultContext, path: Path) -> bool:
     """Учитывает в квоте все реальные файлы волта (включая скрытые .obsidian и т.п.), кроме системной папки logs/."""
     if not path.is_file() or path.is_symlink() or not ctx.is_inside_vault(path): return False
@@ -253,7 +248,7 @@ def create_manual_file(ctx: vault.VaultContext, parent_id: str, target_folder: s
     elif not parent_id or parent_id == f"{target_folder}-root":
         target_dir = base_dir
     else:
-        target_dir = resolve_safe_vault_subpath(ctx, parent_id)
+        target_dir = ctx.resolve_subpath(parent_id)
         if target_dir.is_file(): target_dir = target_dir.parent
 
     return vault.write_in_place_draft(ctx, target_dir, "", mode="manual")
@@ -264,7 +259,7 @@ def move_vault_item(ctx: vault.VaultContext, source_rel: str, target_parent_rel:
     Перемещает файл или папку в другую директорию того же корневого раздела.
     Защищает от path traversal, циклов (папка в саму себя) и коллизий имён.
     """
-    source = resolve_safe_vault_subpath(ctx, source_rel)
+    source = ctx.resolve_subpath(source_rel)
     if not source.exists(): raise ItemNotFoundError(source_rel)
 
     rel_parts = source.relative_to(ctx.vault_path).parts
@@ -276,7 +271,7 @@ def move_vault_item(ctx: vault.VaultContext, source_rel: str, target_parent_rel:
     if not clean_target or clean_target == f"{root_folder}-root":
         dest_dir = section_root
     else:
-        dest_candidate = resolve_safe_vault_subpath(ctx, clean_target)
+        dest_candidate = ctx.resolve_subpath(clean_target)
         if not dest_candidate.exists(): raise ItemNotFoundError(clean_target)
         dest_dir = dest_candidate if dest_candidate.is_dir() else dest_candidate.parent
 

@@ -67,14 +67,12 @@ async def _generate_content(client, **kwargs):
     try: return await client.aio.models.generate_content(**kwargs)
     except asyncio.CancelledError: raise
     except Exception as e:
-        err_lower = str(e).lower()
-
-        if isinstance(e, TimeoutError) or any(m in err_lower for m in TIMEOUT_MARKERS): raise GeminiTimeoutError(timeout_seconds=300) from e
+        if isinstance(e, TimeoutError) or _error_has_marker(e, TIMEOUT_MARKERS): raise GeminiTimeoutError(timeout_seconds=300) from e
 
         for markers, err_cls in ERROR_MAP:
-            if any(m in err_lower for m in markers): raise err_cls(str(e)) from e
+            if _error_has_marker(e, markers): raise err_cls(str(e)) from e
 
-        if any(m in err_lower for m in UNAVAILABLE_MARKERS): raise GeminiUnavailableError(str(e)) from e
+        if _error_has_marker(e, UNAVAILABLE_MARKERS): raise GeminiUnavailableError(str(e)) from e
 
         err_details = f"{type(e).__name__}: {e}"
         if hasattr(e, "message"): err_details += f" | {e.message}"
@@ -157,7 +155,7 @@ def dump_knowledge_snapshot(
     media_paths: list | None = None,
     mode: str = "",
     ack_text: str = "",
-) -> None:
+    ) -> None:
     """Всегда сохраняет в logs/knowledge.md точный снимок того, что получил ИИ (1-в-1)."""
     ctx.logs_dir.mkdir(parents=True, exist_ok=True)
     knowledge_file = ctx.logs_dir / "knowledge.md"
@@ -166,8 +164,7 @@ def dump_knowledge_snapshot(
     if background_context:
         turns.append(("user", "Пассивный фон: `parts[0]` (text)", background_context))
         turns.append(("model", "Симулированное подтверждение: `parts[0]` (text)", ack_text))
-    for msg in history_messages:
-        turns.append((msg["role"], "История диалога: `parts[0]` (text)", msg["text"]))
+    for msg in history_messages: turns.append((msg["role"], "История диалога: `parts[0]` (text)", msg["text"]))
     turns.append(("user", "Активная задача: `parts[0]` (text)", active_payload))
 
     roles_chain = " -> ".join(f"`{r}`" for r, _, _ in turns)
@@ -197,8 +194,7 @@ def dump_knowledge_snapshot(
             block += f"\n\n> [!NOTE] Прикреплённые файлы: `parts[1..{len(media_paths)}]` (Google Files API)\n{files_lines}"
         sections.append(block)
 
-    try:
-        knowledge_file.write_text("\n\n---\n\n".join(sections) + "\n", encoding="utf-8")
+    try: knowledge_file.write_text("\n\n---\n\n".join(sections) + "\n", encoding="utf-8")
     except Exception: pass
 
 
@@ -229,8 +225,7 @@ def dump_output_snapshot(ctx: vault.VaultContext, settings_dict: dict, raw_text:
             "> [!ABSTRACT] До вырезки `<analysis>` и распаковки слотов\n\n"
             + _wrap_code_block(raw_text or ""))
 
-    try:
-        output_file.write_text("\n\n---\n\n".join(sections) + "\n", encoding="utf-8")
+    try: output_file.write_text("\n\n---\n\n".join(sections) + "\n", encoding="utf-8")
     except Exception: pass
 
 
@@ -254,8 +249,7 @@ async def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instr
         contents.append(genai_types.Content(role="model", parts=[genai_types.Part.from_text(text=ack_text)]))
 
     # 2. Нативные ходы истории чата
-    for msg in history_messages:
-        contents.append(genai_types.Content(role=msg["role"], parts=[genai_types.Part.from_text(text=msg["text"])]))
+    for msg in history_messages: contents.append(genai_types.Content(role=msg["role"], parts=[genai_types.Part.from_text(text=msg["text"])]))
 
     # 3. Активная задача (<task> ставится только при наличии active_context, чтобы отделить приказ от сцены/файлов)
     if active_context:

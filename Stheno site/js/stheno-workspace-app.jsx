@@ -3,7 +3,6 @@
  */
 (() => {
   const { useState, useEffect, useRef, useCallback } = React;
-  const API_KEY_STORAGE = 'stheno_gemini_api_key';
 
   // ==========================================
   // 1. HELPERS
@@ -44,9 +43,6 @@
     return ref;
   };
 
-  const showErrorToast = (errObj) => window.SthenoNav.showErrorToast(errObj);
-  const apiRequest = (url, options) => window.SthenoNav.apiRequest(url, options);
-
   /** Builds initial activeFiles map dynamically from root modes in prompts.yaml */
   const buildDefaultActiveFiles = (cfg) => {
     const map = {};
@@ -60,7 +56,11 @@
   /** Renders an inline SVG icon from the shared SthenoUI.ICONS registry */
   const SthenoIcon = ({ name, className = '' }) => {
     const raw = window.SthenoUI?.ICONS?.[name] || '';
-    const html = className ? raw.replace('<svg ', `<svg class="${className}" `) : raw;
+    const html = className
+      ? (/\bclass="/.test(raw)
+        ? raw.replace(/class="([^"]*)"/, `class="$1 ${className}"`)
+        : raw.replace('<svg ', `<svg class="${className}" `))
+      : raw;
     return <span style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: html }} />;
   };
 
@@ -271,7 +271,7 @@
         <div className={`ws-dropdown-wrapper ${isOpen ? 'is-open' : ''}`}>
           <button ref={btnRef} type="button" className="ws-select-pill-btn" onClick={() => setIsOpen(o => !o)} aria-expanded={isOpen}>
             <span className="ws-select-value">{value}</span>
-            <svg className="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            <SthenoIcon name="chevron" className="ws-pill-chevron" />
           </button>
           {isOpen && menuStyle && ReactDOM.createPortal(
             <div ref={menuRef} className="stheno-dropdown-menu ws-dropdown-menu" role="listbox" style={menuStyle}>
@@ -334,7 +334,7 @@
                 aria-expanded={node.isOpen}
                 onClick={() => { if (!dnd?.shouldSuppressClick()) onToggleFolder(node.id, targetFolder); }}
               >
-                <svg className="ws-folder-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                <SthenoIcon name="chevron" className="ws-folder-chevron" />
                 <span>{node.name}</span>
               </button>
               {isFolderLocked && <span className="ws-tree-generating-dot" title={t('status.generating')}/>}
@@ -345,7 +345,7 @@
                   title={buttonTitle}
                   onClick={(e) => { e.stopPropagation(); onAddFile(node.id, targetFolder, structure); }}
                 >
-                  <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <SthenoIcon name="plus" />
                 </button>
               )}
               {SHOW_TREE_DOTS && !isRootFolder && structure !== 'sequence' && (
@@ -614,7 +614,7 @@
     if (structure === 'chat') {
       return (
         <div className="ws-editor-viewport has-file-open">
-          <div className="ws-active-document-view" style={{display: 'flex'}}>
+          <div className="ws-active-document-view">
             <div className="ws-chat-thread-card scroll-fade" ref={chatScrollRef}>
               {chatMessages.map((m, idx) => {
                 const bubbleKey = m.id ?? idx;
@@ -642,12 +642,12 @@
                         </button>
                         {canRegen && (
                           <button type="button" className="bubble-tool-btn" title={t('ctx.regenerate')} onClick={() => onRegenerateMessage(activeFileId, targetFolder, baseMessages, idx)}>
-                            <svg viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>
+                            <SthenoIcon name="regen" />
                           </button>
                         )}
                         <button type="button" className="bubble-tool-btn" title={t('ctx.copy')} onClick={() => handleCopyBubble(idx, m.text)}>
                           {copiedIdx === idx ? (
-                            <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                              <SthenoIcon name="check" />
                           ) : (
                             <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                           )}
@@ -705,7 +705,7 @@
               <>
                 <span className="ws-empty-state-title">{t('empty.chapters_title')}</span>
                 <button type="button" className="ws-empty-add-btn" title={t('empty.chapters_btn')} onClick={() => onCreateNewFile(targetFolder, structure)}>
-                  <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <SthenoIcon name="plus" />
                 </button>
               </>
             )}
@@ -838,7 +838,7 @@
 
           {hasFile && (
             <>
-              <div className="ws-prompt-input-box" style={{display: 'block'}}>
+              <div className="ws-prompt-input-box">
                 <textarea
                   ref={promptRef}
                   className="ws-prompt-textarea scroll-fade"
@@ -1014,10 +1014,11 @@
       pendingJobsRef.current = next;
       setPendingJobs(next);
     }, []);
-    const getApiKeyStorageName = useCallback((uid) => (uid ? `stheno_key_u${uid}_${vaultName}` : API_KEY_STORAGE), [vaultName]);
+    const getApiKeyStorageName = useCallback((uid) => (uid ? `stheno_key_u${uid}_${vaultName}` : null), [vaultName]);
 
     const persistApiKey = useCallback((uid, val, shouldRemember) => {
       const storageKey = getApiKeyStorageName(uid);
+      if (!storageKey) return;
       const trimmed = (val || '').trim();
       localStorage.removeItem(storageKey);
       sessionStorage.removeItem(storageKey);
@@ -1195,11 +1196,7 @@
 
         if (jobsChanged) updatePendingJobs(remaining);
         if (shouldRefreshTree) refreshTreeFromServer(revealedPath);
-
-        return Object.keys(nextLocks).length > 0;
-      } catch {
-        return false;
-      }
+      } catch {}
     }, [vaultName, refreshTreeFromServer, updatePendingJobs, verifyAndSyncModels]);
 
     useEffect(() => {
@@ -1235,9 +1232,9 @@
           const baseModels = resolveOptionsList(cfg, 'model');
           baseModelsRef.current = baseModels;
 
-          const storageKey = uid ? `stheno_key_u${uid}_${vaultName}` : API_KEY_STORAGE;
-          const localKey = localStorage.getItem(storageKey) || '';
-          const sessKey = sessionStorage.getItem(storageKey) || '';
+          const storageKey = uid ? `stheno_key_u${uid}_${vaultName}` : null;
+          const localKey = storageKey ? (localStorage.getItem(storageKey) || '') : '';
+          const sessKey = storageKey ? (sessionStorage.getItem(storageKey) || '') : '';
           const storedKey = localKey || sessKey;
           setRememberKey(Boolean(localKey));
 
@@ -1670,7 +1667,7 @@
     const { targetFolder } = resolveModeContext(config, activeCtx);
 
     return (
-      <div className="workspace-layout" data-mode={targetFolder}>
+      <div className="workspace-layout">
         <LeftSidebar
           config={config}
           activeCtx={activeCtx}

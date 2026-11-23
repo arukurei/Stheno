@@ -391,7 +391,7 @@ def save_file_content(req: FileSaveRequest, request: Request):
     """Сохраняет ручные изменения текста документа из редактора на диск."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
+    target = ctx.resolve_subpath(req.id)
     locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
     web_vault.save_manual_file_content(ctx, req.id, req.content, user_id=user["id"])
     return {"status": "ok", "diskQuota": web_vault.build_quota_payload(ctx, user["id"])}

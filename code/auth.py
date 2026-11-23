@@ -1,5 +1,3 @@
-"""Модуль пользователей, сессий (cookies) и настроек волтов в SQLite (stheno.db)"""
-
 import hmac
 import json
 import time
