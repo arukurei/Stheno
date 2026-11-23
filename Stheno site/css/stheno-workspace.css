@@ -749,7 +749,23 @@ body.is-tree-dragging {
   display: flex;
   align-items: center;
   margin-left: auto;
-  padding-right: 6px;
+}
+
+.ws-stop-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 11px;
+  border-radius: 999px;
+  background-color: transparent;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.ws-stop-pill-btn:hover {
+  background-color: var(--btn-secondary-hover);
+  border-color: var(--text-muted);
 }
 
 .chat-bubble-loader {
@@ -1011,7 +1027,7 @@ body.is-tree-dragging {
 .stheno-input.ws-apikey-input:focus,
 .stheno-input.ws-agenda-input:focus {
   border-color: var(--heading-1);
-  background-color: #31353c;
+  background-color: var(--btn-secondary-bg);
 }
 
 .ws-apikey-row {

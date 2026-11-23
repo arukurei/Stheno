@@ -76,6 +76,8 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
     if user_root not in target_path.parents: raise PathTraversalSecurityError(vault_name)
     if target_path.exists(): raise NameCollisionError(safe_name, safe_name)
 
+    used_bytes = get_user_used_bytes(user_id)
+    limit_bytes = settings.WEB_STORAGE_LIMIT_MB * 1024 * 1024
     decoded_files: list[tuple[str, bytes]] = []
     total_import_bytes = 0
     for item in files:
@@ -87,11 +89,8 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
 
         raw_bytes = base64.b64decode(item.get("content_b64") or "")
         total_import_bytes += len(raw_bytes)
+        if used_bytes + total_import_bytes > limit_bytes: raise StorageLimitExceededError(used_bytes, limit_bytes)
         decoded_files.append((raw_rel, raw_bytes))
-
-    used_bytes = get_user_used_bytes(user_id)
-    limit_bytes = settings.WEB_STORAGE_LIMIT_MB * 1024 * 1024
-    if used_bytes + total_import_bytes > limit_bytes: raise StorageLimitExceededError(used_bytes, limit_bytes)
 
     ctx = vault.VaultContext(target_path)
     try:

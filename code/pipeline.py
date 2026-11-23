@@ -1,4 +1,5 @@
 import json
+import asyncio
 from pathlib import Path
 from datetime import datetime
 
@@ -184,37 +185,58 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
     return draft_path.relative_to(ctx.vault_path).as_posix(), draft_path.stem.split("_")[-1]
 
 
-def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id: str | None = None, lock_preacquired: bool = False) -> dict:
+def _persist_generation_logs(ctx: vault.VaultContext, settings_dict: dict, log_entry: dict, mode: str) -> None:
+    """Синхронно сохраняет запись в generation_log.jsonl и снимок output.md."""
+    vault.log_generation(ctx, log_entry)
+    gemini.dump_output_snapshot(
+        ctx=ctx,
+        settings_dict=settings_dict,
+        raw_text=log_entry["raw_response_text"],
+        latency_ms=log_entry["latency_ms"],
+        output_path=log_entry["output_path"],
+        error=log_entry["error"],
+        mode=mode,
+    )
+
+
+async def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id: str | None = None, lock_preacquired: bool = False) -> dict:
     """
-    Чистый универсальный конвейер генерации без привязки к CLI.
-    Выполняет блокировку, обращение к Gemini, запись результата и логирование.
+    Асинхронный конвейер генерации: блокировка, неблокирующее чтение контекста,
+    await к Gemini, запись результата и логирование.
     """
     settings_dict = plan["settings_dict"]
     output_type = plan["output_type"]
     ack_text = prompts.get_ack_message(plan["params"].get("lang", ""))
-    bg_ctx, active_ctx, media_paths, history_messages = _build_contexts(ctx, plan)
 
-    log_entry = {
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "mode": plan["mode"],
-        "params": plan["params"],
-        "model": settings_dict["model"],
-        "temperature": settings_dict["temperature"],
-        "system_instruction": plan["system_instruction"],
-        "background_context": bg_ctx,
-        "active_context": active_ctx,
-        "user_text": plan["user_text"],
-        "media_paths": [str(p) for p in media_paths],
-        "raw_response_text": None,
-        "latency_ms": 0,
-        "error": None,
-        "output_type": output_type,
-        "output_path": None,
-        }
+    with locks.acquire_generation_lock(
+        str(ctx.vault_path),
+        plan["target_key"],
+        plan["lock_type"],
+        owner_id=lock_owner_id,
+        preacquired=lock_preacquired,
+        ):
+        bg_ctx, active_ctx, media_paths, history_messages = await asyncio.to_thread(_build_contexts, ctx, plan)
 
-    with locks.acquire_generation_lock(str(ctx.vault_path), plan["target_key"], plan["lock_type"], owner_id=lock_owner_id, preacquired=lock_preacquired,):
+        log_entry = {
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "mode": plan["mode"],
+            "params": plan["params"],
+            "model": settings_dict["model"],
+            "temperature": settings_dict["temperature"],
+            "system_instruction": plan["system_instruction"],
+            "background_context": bg_ctx,
+            "active_context": active_ctx,
+            "user_text": plan["user_text"],
+            "media_paths": [str(p) for p in media_paths],
+            "raw_response_text": None,
+            "latency_ms": 0,
+            "error": None,
+            "output_type": output_type,
+            "output_path": None,
+            }
+
         try:
-            ai_out, latency_ms = gemini.call_gemini(
+            ai_out, latency_ms = await gemini.call_gemini(
                 ctx=ctx,
                 settings_dict=settings_dict,
                 system_instruction=plan["system_instruction"],
@@ -229,8 +251,11 @@ def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id: str |
             log_entry["raw_response_text"] = ai_out
             log_entry["latency_ms"] = latency_ms
 
-            output_path_str, draft_id = _save_generation_output(ctx, plan, ai_out or "")
+            output_path_str, draft_id = await asyncio.to_thread(_save_generation_output, ctx, plan, ai_out or "")
             log_entry["output_path"] = output_path_str
+        except asyncio.CancelledError:
+            log_entry["error"] = "Cancelled by user"
+            raise
         except SthenoError as e:
             log_entry["error"] = e.message
             raise
@@ -238,16 +263,7 @@ def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id: str |
             log_entry["error"] = str(e)
             raise GeminiFatalError(str(e)) from e
         finally:
-            vault.log_generation(ctx, log_entry)
-            gemini.dump_output_snapshot(
-                ctx=ctx,
-                settings_dict=settings_dict,
-                raw_text=log_entry["raw_response_text"],
-                latency_ms=log_entry["latency_ms"],
-                output_path=log_entry["output_path"],
-                error=log_entry["error"],
-                mode=plan["mode"],
-                )
+            await asyncio.shield(asyncio.to_thread(_persist_generation_logs, ctx, settings_dict, log_entry, plan["mode"]))
 
     return {"output_type": output_type, "output_path": output_path_str, "draft_id": draft_id}
 #endregion mauve

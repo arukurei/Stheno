@@ -57,7 +57,7 @@
   --btn-action-bg: var(--heading-1);
   --btn-action-hover: #ff5285;
   --btn-action-active: #d91b53;
-  --btn-action-text: #ffffff;
+  --btn-action-text: var(--text-primary);
 
   /* Inputs */
   --input-bg: #2b2e34;
@@ -235,12 +235,12 @@ body {
 }
 
 .stheno-input:hover:not(:focus) {
-  background-color: #33373f;
+  background-color: var(--btn-secondary-hover);
 }
 
 .stheno-input:focus {
   border: var(--input-border-width) solid var(--heading-1) !important;
-  background-color: #31353c !important;
+  background-color: var(--btn-secondary-bg) !important;
   box-shadow: none !important;
 }
 
@@ -257,24 +257,24 @@ body {
 .stheno-input:-webkit-autofill:active {
   animation: cancelAutofillBg 0.001s forwards !important;
   -webkit-animation: cancelAutofillBg 0.001s forwards !important;
-  -webkit-box-shadow: 0 0 0 1000px #2b2e34 inset !important;
-  box-shadow: 0 0 0 1000px #2b2e34 inset !important;
-  -webkit-text-fill-color: #fbfbfb !important;
-  color: #fbfbfb !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--input-bg) inset !important;
+  box-shadow: 0 0 0 1000px var(--input-bg) inset !important;
+  -webkit-text-fill-color: var(--text-primary) !important;
+  color: var(--text-primary) !important;
   caret-color: var(--heading-1) !important;
   border: var(--input-border-width) solid var(--btn-dark-border) !important;
   transition: background-color 9999999s ease-out 0s, color 9999999s ease-out 0s !important;
 }
 
 .stheno-input:-webkit-autofill:hover:not(:focus) {
-  -webkit-box-shadow: 0 0 0 1000px #33373f inset !important;
-  box-shadow: 0 0 0 1000px #33373f inset !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--btn-secondary-hover) inset !important;
+  box-shadow: 0 0 0 1000px var(--btn-secondary-hover) inset !important;
   border-color: var(--btn-dark-border) !important;
 }
 
 .stheno-input:-webkit-autofill:focus {
-  -webkit-box-shadow: 0 0 0 1000px #31353c inset !important;
-  box-shadow: 0 0 0 1000px #31353c inset !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--btn-secondary-bg) inset !important;
+  box-shadow: 0 0 0 1000px var(--btn-secondary-bg) inset !important;
   border-color: var(--heading-1) !important;
 }
 
@@ -344,7 +344,7 @@ body.no-hover .stheno-btn-primary:hover {
 }
 .stheno-btn-secondary:hover {
   background-color: var(--btn-secondary-hover);
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .stheno-btn-primary {
@@ -354,7 +354,7 @@ body.no-hover .stheno-btn-primary:hover {
 .stheno-btn-primary:hover {
   background-color: var(--btn-action-hover);
   border-color: var(--btn-dark-border);
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 
@@ -395,7 +395,7 @@ stheno-footer {
 }
 .footer-help-btn:hover {
   background-color: var(--btn-secondary-hover);
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .footer-select-container {
@@ -425,7 +425,7 @@ stheno-footer {
 .lang-trigger-btn:hover,
 .lang-trigger-btn.active {
   background-color: var(--btn-secondary-hover);
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .lang-label-text {
@@ -445,7 +445,7 @@ stheno-footer {
 }
 .lang-trigger-btn:hover .lang-chevron,
 .lang-trigger-btn.active .lang-chevron {
-  stroke: #fff;
+  stroke: var(--text-primary);
 }
 .lang-trigger-btn.active .lang-chevron {
   transform: rotate(180deg);
@@ -498,7 +498,7 @@ stheno-footer {
 }
 .lang-item.selected {
   background-color: var(--btn-secondary-hover);
-  color: #fff;
+  color: var(--text-primary);
   font-weight: 700;
 }
 
@@ -682,7 +682,7 @@ stheno-footer {
   box-sizing: border-box;
 }
 .context-item:hover { background-color: var(--btn-secondary-hover); }
-.context-item.danger:hover { background-color: var(--heading-1); color: #fff; }
+.context-item.danger:hover { background-color: var(--heading-1); color: var(--text-primary); }
 
 .modal-overlay {
   display: none;

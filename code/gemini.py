@@ -1,5 +1,6 @@
 import re
 import time
+import asyncio
 import warnings
 import vault
 import prompts
@@ -61,9 +62,10 @@ def _error_has_marker(error: Exception, markers: tuple[str, ...]) -> bool:
     return any(m in text for m in markers)
 
 
-def _generate_content(client, **kwargs):
-    """Выполняет одиночный запрос к Gemini API и преобразует ошибки провайдера в доменные исключения."""
-    try: return client.models.generate_content(**kwargs)
+async def _generate_content(client, **kwargs):
+    """Выполняет асинхронный запрос к Gemini API и преобразует ошибки провайдера в доменные исключения."""
+    try: return await client.aio.models.generate_content(**kwargs)
+    except asyncio.CancelledError: raise
     except Exception as e:
         err_lower = str(e).lower()
 
@@ -235,11 +237,11 @@ def dump_output_snapshot(ctx: vault.VaultContext, settings_dict: dict, raw_text:
     except Exception: pass
 
 
-def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str,
-                active_context: str, user_text: str, media_paths: list | None = None,
-                history_messages: list[dict] | None = None, mode: str = "", ack_text: str = "") -> tuple[str, int]:
+async def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction: str, background_context: str,
+                      active_context: str, user_text: str, media_paths: list | None = None,
+                      history_messages: list[dict] | None = None, mode: str = "", ack_text: str = "") -> tuple[str, int]:
     """
-    Вызов Gemini с нативной структурой диалога:
+    Асинхронный вызов Gemini с нативной структурой диалога:
     - Пассивный фон (главы/лор) + подтверждение model (если фон не пуст).
     - Нативные ходы истории чата (user / model).
     - Финальный ход user с активной задачей и медиафайлами.
@@ -268,27 +270,28 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
     active_parts = [genai_types.Part.from_text(text=active_payload)]
 
     uploaded_files = []
-    if media_paths:
-        for p in media_paths:
-            uploaded_file = client.files.upload(file=str(p))
-            uploaded_files.append(uploaded_file)
-        active_parts.extend(uploaded_files)
-
-    contents.append(genai_types.Content(role="user", parts=active_parts))
-
-    dump_knowledge_snapshot(
-        ctx=ctx,
-        settings_dict=settings_dict,
-        system_instruction=system_instruction,
-        background_context=background_context,
-        history_messages=history_messages,
-        active_payload=active_payload,
-        media_paths=media_paths,
-        mode=mode,
-        ack_text=ack_text,
-        )
-
     try:
+        if media_paths:
+            for p in media_paths:
+                uploaded_file = await client.aio.files.upload(file=str(p))
+                uploaded_files.append(uploaded_file)
+            active_parts.extend(uploaded_files)
+
+        contents.append(genai_types.Content(role="user", parts=active_parts))
+
+        await asyncio.to_thread(
+            dump_knowledge_snapshot,
+            ctx=ctx,
+            settings_dict=settings_dict,
+            system_instruction=system_instruction,
+            background_context=background_context,
+            history_messages=history_messages,
+            active_payload=active_payload,
+            media_paths=media_paths,
+            mode=mode,
+            ack_text=ack_text,
+            )
+
         start_time = time.perf_counter()
         config_kwargs = {"system_instruction": system_instruction, "temperature": settings_dict["temperature"], "safety_settings": SAFETY_OFF_SETTINGS,}
         thinking = str(settings_dict.get("thinking") or "default").strip().lower()
@@ -296,7 +299,12 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
             level_val = getattr(genai_types.ThinkingLevel, thinking.upper(), thinking.upper())
             config_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_level=level_val)
 
-        response = _generate_content(client, model=settings_dict["model"], contents=contents, config=genai_types.GenerateContentConfig(**config_kwargs),)
+        response = await _generate_content(
+            client,
+            model=settings_dict["model"],
+            contents=contents,
+            config=genai_types.GenerateContentConfig(**config_kwargs),
+            )
         latency_ms = int((time.perf_counter() - start_time) * 1000)
         try:
             text = (response.text or "").strip()
@@ -308,5 +316,8 @@ def call_gemini(ctx: vault.VaultContext, settings_dict: dict, system_instruction
         return text, latency_ms
     finally:
         for f in uploaded_files:
-            try: client.files.delete(name=f.name)
-            except Exception: pass
+            try: await asyncio.shield(client.aio.files.delete(name=f.name))
+            except BaseException: pass
+        if hasattr(client.aio, "aclose"):
+            try: await asyncio.shield(client.aio.aclose())
+            except BaseException: pass

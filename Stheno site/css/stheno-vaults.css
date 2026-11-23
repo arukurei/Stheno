@@ -185,7 +185,7 @@ body {
   transition: background-color 0.15s ease;
   flex-shrink: 0;
 }
-.btn-create-pink { background-color: var(--heading-1); color: #fff; }
+.btn-create-pink { background-color: var(--heading-1); color: var(--btn-action-text); }
 .btn-create-pink:hover { background-color: var(--btn-action-hover); }
 .btn-open-grey { background-color: var(--btn-secondary-bg); color: var(--text-primary); }
 .btn-open-grey:hover { background-color: var(--btn-secondary-hover); }
@@ -219,7 +219,7 @@ body {
 .storage-table td {
   color: var(--text-primary);
   padding: 0.65rem 0.75rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--surface-border);
 }
 .storage-table tbody tr:hover {
   background-color: var(--surface-2);

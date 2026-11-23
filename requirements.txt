@@ -1,6 +1,5 @@
-google-genai>=0.1.1
-pyyaml>=6.0
-rich>=13.7.0
-fastapi
-pydantic
-python-dotenv
+fastapi>=0.110.0
+uvicorn[standard]>=0.29.0
+pydantic>=2.6.0
+google-genai>=0.5.0
+pyyaml>=6.0.1

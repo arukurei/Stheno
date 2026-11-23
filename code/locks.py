@@ -90,7 +90,7 @@ def acquire_generation_lock(vault_id: str, target_key: str | None, lock_type: st
 
 
 def get_active_locks(vault_id: str) -> list[dict[str, str]]:
-    """Возвращает снимок активных блокировок волта (в т.ч. для восстановления после F5)."""
+    """Возвращает снимок активных блокировок волта с job_id (для восстановления и отмены после F5)."""
     with _LOCKS_GUARD:
         vault_locks = _ACTIVE_LOCKS.get(vault_id, {})
-        return [{"target_key": target_key, "lock_type": lock_type} for target_key, (lock_type, _) in vault_locks.items()]
+        return [{"target_key": target_key, "lock_type": lock_type, "job_id": owner_id} for target_key, (lock_type, owner_id) in vault_locks.items()]

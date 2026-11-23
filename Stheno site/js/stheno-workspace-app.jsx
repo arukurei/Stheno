@@ -689,8 +689,8 @@
     );
   };
 
-  /** Renders bottom prompt dock with nested mode selector and lock-aware input area */
-  const PromptDock = ({ config, activeCtx, setActiveCtx, promptText, setPromptText, activeGenerations, optimisticChat, onSendPrompt }) => {
+  /** Renders bottom prompt dock with nested mode selector, lock-aware input area, and hidden stop pill */
+  const PromptDock = ({ config, activeCtx, setActiveCtx, promptText, setPromptText, activeGenerations, pendingJobs, optimisticChat, onSendPrompt, onStopGeneration }) => {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const menuRef = useClickOutside(() => setIsMenuOpen(false));
 
@@ -700,12 +700,30 @@
     const rootModes = Object.keys(modes).filter(key => !modes[key].parent);
     const childModes = Object.keys(modes).filter(key => modes[key].parent?.includes(activeCtx.rootModeKey));
 
-    const isFolderLocked = Boolean(activeGenerations[`folder:${targetFolder}`]);
-    const isFileLocked = Boolean(activeGenerations[`file:${activeFileId}`]);
-    const isChatLocked = Boolean(activeGenerations[`file:${activeFileId}`])
-      || Boolean(activeGenerations[`chat:${activeFileId}`])
+    const folderLockKey = `folder:${targetFolder}`;
+    const fileLockKey = activeFileId ? `file:${activeFileId}` : '';
+    const chatLockKey = activeFileId ? `chat:${activeFileId}` : '';
+
+    const isFolderLocked = Boolean(activeGenerations[folderLockKey]);
+    const isFileLocked = Boolean(fileLockKey && activeGenerations[fileLockKey]);
+    const isChatLocked = isFileLocked
+      || Boolean(chatLockKey && activeGenerations[chatLockKey])
       || (optimisticChat && optimisticChat.chatId === activeFileId);
     const isSectionLocked = structure === 'chat' ? isChatLocked : (isFolderLocked || isFileLocked);
+
+    let activeLockKey = '';
+    if (isFileLocked) activeLockKey = fileLockKey;
+    else if (structure !== 'chat' && isFolderLocked) activeLockKey = folderLockKey;
+    else if (structure === 'chat' && chatLockKey && activeGenerations[chatLockKey]) activeLockKey = chatLockKey;
+
+    const lockJobVal = activeLockKey ? activeGenerations[activeLockKey] : null;
+    let activeJobId = typeof lockJobVal === 'string' ? lockJobVal : '';
+    if (!activeJobId) {
+      const matched = Object.entries(pendingJobs || {}).find(([, info]) => (
+        info.targetFolder === targetFolder && (structure !== 'chat' || info.chatId === activeFileId)
+      ));
+      if (matched) activeJobId = matched[0];
+    }
 
     const isInputAllowed = structure === 'chat' || Boolean(activeFileId) || newIfEmpty;
     const hasFile = isInputAllowed && !isSectionLocked;
@@ -758,13 +776,21 @@
               </div>
             </div>
 
-            {structure !== 'chat' && (isFolderLocked || isFileLocked) && (
+            {isSectionLocked && (
               <div className="ws-prompt-dock-loader">
-                <span className="ws-inline-loader">
-                  <span className="loader-dot" style={{ backgroundColor: ui.accent_color }}/>
-                  <span className="loader-dot" style={{ backgroundColor: ui.accent_color }}/>
-                  <span className="loader-dot" style={{ backgroundColor: ui.accent_color }}/>
-                </span>
+                <button
+                  type="button"
+                  className="ws-stop-pill-btn"
+                  title={t('status.stop')}
+                  aria-label={t('status.stop')}
+                  onClick={() => onStopGeneration({ jobId: activeJobId, lockKey: activeLockKey, structure, chatId: activeFileId })}
+                >
+                  <span className="ws-inline-loader">
+                    <span className="loader-dot" style={{ backgroundColor: ui.accent_color }}/>
+                    <span className="loader-dot" style={{ backgroundColor: ui.accent_color }}/>
+                    <span className="loader-dot" style={{ backgroundColor: ui.accent_color }}/>
+                  </span>
+                </button>
               </div>
             )}
           </div>
@@ -1064,7 +1090,7 @@
       try {
         const res = await apiRequest(`/api/status?vault_name=${encodeURIComponent(vaultName)}`);
         const nextLocks = {};
-        (res.active_locks || []).forEach(l => { nextLocks[l.target_key] = true; });
+        (res.active_locks || []).forEach(l => { nextLocks[l.target_key] = l.job_id || true; });
         setActiveGenerations(nextLocks);
 
         const serverJobs = res.jobs || {};
@@ -1091,6 +1117,11 @@
           }
 
           jobsChanged = true;
+          if (sj.status === 'cancelled') {
+            if (localInfo.structure === 'chat') setOptimisticChat(null);
+            return;
+          }
+
           shouldRefreshTree = true;
           if (sj.status === 'success') {
             if (localInfo.structure === 'chat') setOptimisticChat(null);
@@ -1451,10 +1482,16 @@
           })
         });
 
-        if (res.lock_key) { setActiveGenerations(prev => ({ ...prev, [res.lock_key]: true })); }
+        if (res.lock_key) { setActiveGenerations(prev => ({ ...prev, [res.lock_key]: res.job_id || true })); }
         updatePendingJobs(prev => ({
           ...prev,
-          [res.job_id]: { targetFolder, structure, hadCurrent: Boolean(currentParam), prompt: restoreInputOnError ? rawText : '' }
+          [res.job_id]: {
+            targetFolder,
+            structure,
+            chatId: activeFileId,
+            hadCurrent: Boolean(currentParam),
+            prompt: restoreInputOnError ? rawText : ''
+          }
         }));
       } catch (err) {
         if (restoreInputOnError) setPromptText(rawText);
@@ -1468,6 +1505,38 @@
     }, [config, activeCtx, vaultName, inputParams, flushPendingSave, updatePendingJobs]);
 
     const handleSendPrompt = useCallback(() => dispatchPrompt(promptText, true), [dispatchPrompt, promptText]);
+
+    /** Cancels active generation job on the server and unlocks the UI immediately */
+    const handleStopGeneration = useCallback(async ({ jobId, lockKey, structure, chatId }) => {
+      if (!jobId && !lockKey) return;
+      try {
+        await apiRequest('/api/generate/cancel', {
+          method: 'POST',
+          body: JSON.stringify({ vault: vaultName, job_id: jobId || '', lock_key: lockKey || '' })
+        });
+        if (lockKey) {
+          setActiveGenerations(prev => {
+            const next = { ...prev };
+            delete next[lockKey];
+            return next;
+          });
+        }
+        if (jobId) {
+          updatePendingJobs(prev => {
+            if (!prev[jobId]) return prev;
+            const next = { ...prev };
+            delete next[jobId];
+            return next;
+          });
+        }
+        if (structure === 'chat') {
+          setOptimisticChat(cur => (cur && cur.chatId === chatId ? null : cur));
+        }
+        window.showToast?.('info', 'toast.info', 'toast.gen_stopped');
+      } catch (err) {
+        showErrorToast(err);
+      }
+    }, [vaultName, updatePendingJobs]);
 
     /** Truncates chat from the regenerated turn onward and re-runs generation */
     const handleRegenerateMessage = useCallback(async (chatId, targetFolder, messages, sthenoIdx) => {
@@ -1500,7 +1569,7 @@
       } catch (err) {
         showErrorToast(err);
       }
-    }, [vaultName, config, activeCtx]);
+    }, [vaultName, config, activeCtx, flushPendingSave]);
 
     const currentStructure = config ? resolveModeContext(config, activeCtx).structure : null;
     const dnd = window.SthenoTreeDnd?.useTreeDragAndDrop({
@@ -1551,8 +1620,10 @@
             promptText={promptText}
             setPromptText={setPromptText}
             activeGenerations={activeGenerations}
+            pendingJobs={pendingJobs}
             optimisticChat={optimisticChat}
             onSendPrompt={handleSendPrompt}
+            onStopGeneration={handleStopGeneration}
           />
         </main>
         <RightSidebar
