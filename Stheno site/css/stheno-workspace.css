@@ -465,42 +465,6 @@ body.is-tree-dragging {
   gap: 1.25rem;
 }
 
-.ws-circle-btn {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  text-decoration: none;
-  border: 2px solid var(--surface-4);
-  flex-shrink: 0;
-  outline: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.btn-ws-logout { background-color: var(--callout-red-bg); }
-.btn-ws-logout:hover { background-color: color-mix(in srgb, var(--callout-red-accent) 14%, var(--callout-red-bg)); }
-.btn-ws-logout svg {
-  stroke: var(--callout-red-accent);
-  fill: none;
-  width: 24px;
-  height: 24px;
-}
-
-.btn-ws-settings { background-color: var(--callout-blue-bg); }
-.btn-ws-settings:hover { background-color: color-mix(in srgb, var(--callout-blue-accent) 14%, var(--callout-blue-bg)); }
-.btn-ws-settings svg {
-  fill: var(--callout-blue-accent);
-  width: 20px;
-  height: 20px;
-}
-
-.btn-ws-export { background-color: var(--callout-orange-bg); }
-.btn-ws-export:hover { background-color: color-mix(in srgb, var(--heading-3) 7%, var(--callout-orange-bg)); }
-.btn-ws-export svg { stroke: var(--heading-3); fill: none; width: 22px; height: 22px; }
-
 
 /* ----------------- CENTER COLUMN ------------------ */
 .ws-col-center {
@@ -1203,59 +1167,24 @@ body.is-tree-dragging {
 }
 
 .ws-dropdown-menu {
-  display: none;
   position: absolute;
   top: calc(100% + 5px);
   left: 0;
   width: 100%;
   max-height: 220px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--surface-border) transparent;
-  background-color: var(--surface-3);
-  border: 1.5px solid var(--surface-border);
-  border-radius: 12px;
-  padding: 4px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   z-index: 100;
-}
-.ws-dropdown-menu::-webkit-scrollbar { width: 5px; }
-.ws-dropdown-menu::-webkit-scrollbar-thumb {
-  background-color: var(--surface-border);
-  border-radius: 4px;
 }
 .ws-dropdown-wrapper.is-open .ws-dropdown-menu { display: block; }
 
 .ws-dropdown-item {
   display: block;
-  width: 100%;
   padding: 0.45rem 0.75rem;
   margin-bottom: 2px;
-  background: transparent;
-  border: none;
-  border-radius: 8px;
-  color: var(--text-muted);
   font-size: 0.88rem;
-  font-weight: 600;
-  font-family: inherit;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
-  outline: none;
-  transition: background-color 0.12s ease, color 0.12s ease;
-}
-.ws-dropdown-item:hover {
-  background-color: var(--btn-secondary-hover);
-  color: var(--text-primary);
-}
-.ws-dropdown-item.is-selected {
-  background-color: var(--btn-secondary-bg);
-  color: var(--text-primary);
-  font-weight: 700;
 }
 
 .ws-params-card {

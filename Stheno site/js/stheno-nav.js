@@ -65,7 +65,48 @@
     } catch (_) {}
   };
 
-  const DOTS_ICON_SVG = '<svg class="stheno-dots-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
+  const t = (key) => (window.t ? window.t(key) : key);
+  const WARNING_ERROR_IDS = new Set([1001, 1002, 1003, 1005]);
+
+  /** Resolves localized error text by numeric error_id or falls back to server message/HTTP status */
+  const formatApiError = (errObj, fallbackStatus) => {
+    const errId = errObj?.error_id ?? errObj?.errorId;
+    if (errId !== null && errId !== undefined) {
+      const key = `err.${errId}`;
+      const translated = t(key);
+      return translated !== key ? translated : `Error #${errId}`;
+    }
+    return errObj?.message || (fallbackStatus ? `HTTP ${fallbackStatus}` : t('err.generation_failed'));
+  };
+
+  /** Shows warning toast for soft user/lock errors or error toast for failures */
+  const showErrorToast = (errObj) => {
+    const errId = errObj?.error_id ?? errObj?.errorId;
+    const isWarn = WARNING_ERROR_IDS.has(errId);
+    window.showToast?.(isWarn ? 'warning' : 'error', isWarn ? 'toast.warning' : 'toast.error', formatApiError(errObj));
+  };
+
+  /** Unified JSON fetch against Stheno FastAPI backend */
+  const apiRequest = async (url, options = {}) => {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && data.error_type === 'NotAuthenticatedError') {
+      location.href = 'login.html';
+      throw new Error('Unauthorized');
+    }
+    if (!res.ok) {
+      const err = new Error(formatApiError(data, res.status));
+      err.status = res.status;
+      err.errorType = data.error_type;
+      err.errorId = data.error_id;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  };
 
   /** Attaches unified scroll-edge fade classes (.can-scroll-top / .can-scroll-bottom) to a scrollable element */
   const bindScrollFade = (el) => {
@@ -96,7 +137,9 @@
     buildSettingsUrl,
     getBackUrl,
     clearSavedApiKeys,
-    DOTS_ICON_SVG,
+    formatApiError,
+    showErrorToast,
+    apiRequest,
     bindScrollFade
   };
 })();

@@ -83,7 +83,7 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
         raw_rel = str(item.get("path") or "").replace("\\", "/").strip().lstrip("/")
         if not raw_rel: continue
         dest = ctx.resolve_subpath(raw_rel)
-        if dest.relative_to(ctx.vault_path).parts[0] == "logs": continue
+        if dest.relative_to(ctx.vault_path).parts[0] == vault.SYSTEM_LOGS_FOLDER: continue
 
         raw_bytes = base64.b64decode(item.get("content_b64") or "")
         total_import_bytes += len(raw_bytes)
@@ -112,7 +112,7 @@ def _is_quota_counted_file(ctx: vault.VaultContext, path: Path) -> bool:
     """Учитывает в квоте все реальные файлы волта (включая скрытые .obsidian и т.п.), кроме системной папки logs/."""
     if not path.is_file() or path.is_symlink() or not ctx.is_inside_vault(path): return False
     rel_parts = path.relative_to(ctx.vault_path).parts
-    return bool(rel_parts) and rel_parts[0] != "logs"
+    return bool(rel_parts) and rel_parts[0] != vault.SYSTEM_LOGS_FOLDER
 
 
 def get_vault_size_bytes(ctx: vault.VaultContext) -> int:
@@ -121,12 +121,19 @@ def get_vault_size_bytes(ctx: vault.VaultContext) -> int:
     return sum(p.stat().st_size for p in ctx.vault_path.rglob("*") if _is_quota_counted_file(ctx, p))
 
 
-def ensure_storage_quota(ctx: vault.VaultContext, extra_bytes: int = 0) -> None:
-    """Проверяет квоту аккаунта (по всем волтам пользователя, если волт внутри u_<id>)."""
+def build_quota_payload(ctx: vault.VaultContext | None = None, user_id: int | None = None, used_bytes: int | None = None) -> dict:
+    """Формирует единый словарь квоты диска (usedMB / totalMB) для ответов API."""
+    if used_bytes is None:
+        if user_id is not None: used_bytes = get_user_used_bytes(user_id)
+        elif ctx is not None:   used_bytes = get_vault_size_bytes(ctx)
+        else:                   used_bytes = 0
+    return {"usedMB": round(used_bytes / (1024 * 1024), 2), "totalMB": settings.WEB_STORAGE_LIMIT_MB}
+
+
+def ensure_storage_quota(ctx: vault.VaultContext, user_id: int | None = None, extra_bytes: int = 0) -> None:
+    """Проверяет квоту аккаунта (по всем волтам пользователя, если передан user_id)."""
     limit_bytes = settings.WEB_STORAGE_LIMIT_MB * 1024 * 1024
-    parent = ctx.vault_path.parent
-    if parent.name.startswith("u_") and parent.name[2:].isdigit(): current_bytes = get_user_used_bytes(int(parent.name[2:]))
-    else: current_bytes = get_vault_size_bytes(ctx)
+    current_bytes = get_user_used_bytes(user_id) if user_id is not None else get_vault_size_bytes(ctx)
     if current_bytes + max(0, extra_bytes) > limit_bytes: raise StorageLimitExceededError(current_bytes, limit_bytes)
 
 
@@ -162,7 +169,7 @@ def _scan_dir_nodes(ctx: vault.VaultContext, folder: Path) -> list[dict]:
                 "isOpen": True,
                 "children": _scan_dir_nodes(ctx, entry)
                 })
-        elif entry.is_file() and entry.suffix.lower() == ".md":
+        elif vault.is_markdown_file(entry):
             meta, body = vault.read_frontmatter(entry)
             nodes.append({
                 "id": rel_id,
@@ -170,19 +177,15 @@ def _scan_dir_nodes(ctx: vault.VaultContext, folder: Path) -> list[dict]:
                 "name": entry.stem,
                 "isCanon": vault.is_canon(meta),
                 "content": body
-                })
+            })
     return nodes
 
 
 def build_vault_tree(ctx: vault.VaultContext) -> dict[str, list[dict]]:
     """Формирует словарь treeData по всем корневым режимам из prompts.yaml."""
-    registry = prompts.read_prompts_registry()
-    modes = registry.get("modes", {})
     tree: dict[str, list[dict]] = {}
 
-    for mode_cfg in modes.values():
-        if not isinstance(mode_cfg, dict) or mode_cfg.get("parent"): continue
-
+    for mode_cfg in prompts.get_root_modes().values():
         target_folder = mode_cfg.get("target_folder")
         if not target_folder or target_folder in tree: continue
 
@@ -192,10 +195,7 @@ def build_vault_tree(ctx: vault.VaultContext) -> dict[str, list[dict]]:
 
         if structure == "chat":
             chats = []
-            chat_files = [
-                p for p in base_dir.iterdir()
-                if p.is_file() and p.suffix.lower() == ".md" and not p.name.startswith(".")
-                ]
+            chat_files = [p for p in base_dir.iterdir() if vault.is_markdown_file(p)]
             for p in sorted(chat_files, key=lambda p: p.stat().st_mtime, reverse=True):
                 chats.append({
                     "id": p.relative_to(ctx.vault_path).as_posix(),
@@ -217,8 +217,8 @@ def build_vault_tree(ctx: vault.VaultContext) -> dict[str, list[dict]]:
     return tree
 
 
-def save_manual_file_content(ctx: vault.VaultContext, rel_path: str, new_body: str) -> None:
-    """Сохраняет отредактированный текст из браузера на диск, побайтово сохраняя исходный YAML frontmatter."""
+def save_manual_file_content(ctx: vault.VaultContext, rel_path: str, new_body: str, user_id: int | None = None) -> None:
+    """Сохраняет отредактированный текст из браузера на диск, сохраняя исходный YAML frontmatter."""
     target_path = ctx.resolve_subpath(rel_path)
     if not target_path.exists() or not target_path.is_file(): raise ItemNotFoundError(rel_path)
 
@@ -233,7 +233,7 @@ def save_manual_file_content(ctx: vault.VaultContext, rel_path: str, new_body: s
 
     # Проверяем квоту только на прирост размера, чтобы пользователь мог сокращать или очищать файл при лимите
     delta_bytes = max(0, len(final_text.encode("utf-8")) - target_path.stat().st_size)
-    if delta_bytes > 0: ensure_storage_quota(ctx, extra_bytes=delta_bytes)
+    if delta_bytes > 0: ensure_storage_quota(ctx, user_id=user_id, extra_bytes=delta_bytes)
 
     target_path.write_text(final_text, encoding="utf-8")
 

@@ -99,13 +99,10 @@
     let vaults = Array.isArray(cachedVaults) ? cachedVaults : null;
     if (!vaults) {
       try {
-        const res = await fetch('/api/vaults');
-        if (res.status === 401) { location.href = 'login.html'; return; }
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data?.message || 'err.generation_failed');
+        const data = await window.SthenoNav.apiRequest('/api/vaults');
         vaults = data.vaults || [];
       } catch (err) {
-        window.showToast?.('error', 'toast.error', err.message || 'err.generation_failed');
+        window.SthenoNav.showErrorToast(err);
         return;
       }
     }

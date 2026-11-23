@@ -123,38 +123,6 @@ body {
   gap: 1rem;
 }
 
-.profile-circle-btn {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  text-decoration: none;
-  border: 2px solid var(--surface-4);
-  flex-shrink: 0;
-  outline: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.btn-circle-logout { background-color: var(--callout-red-bg); }
-.btn-circle-logout:hover { background-color: color-mix(in srgb, var(--callout-red-accent) 14%, var(--callout-red-bg)); }
-.btn-circle-logout svg {
-  stroke: var(--callout-red-accent);
-  fill: none;
-  width: 24px;
-  height: 24px;
-}
-
-.btn-circle-settings { background-color: var(--callout-blue-bg); }
-.btn-circle-settings:hover { background-color: color-mix(in srgb, var(--callout-blue-accent) 14%, var(--callout-blue-bg)); }
-.btn-circle-settings svg {
-  fill: var(--callout-blue-accent);
-  width: 20px;
-  height: 20px;
-}
-
 /* ------------------ RIGHT COLUMN ------------------ */
 .vault-right-col {
   display: flex;

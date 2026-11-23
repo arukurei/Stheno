@@ -9,7 +9,7 @@ class SthenoFooter extends HTMLElement {
     const current = langs.find(l => l.code === savedCode) || langs[0];
 
     const optionsHtml = langs.map(l => `
-      <button type="button" class="lang-item ${l.code === current?.code ? 'selected' : ''}" data-code="${l.code}" role="option" aria-selected="${l.code === current?.code}">
+      <button type="button" class="stheno-dropdown-item lang-item ${l.code === current?.code ? 'selected' : ''}" data-code="${l.code}" role="option" aria-selected="${l.code === current?.code}">
         <span>${l.name}</span>
         <span class="lang-checkmark">✓</span>
       </button>
@@ -23,7 +23,7 @@ class SthenoFooter extends HTMLElement {
             <span class="lang-label-text">${current?.name || ''}</span>
             <svg class="lang-chevron" viewBox="0 0 24 24" aria-hidden="true"> <polyline points="6 9 12 15 18 9"></polyline> </svg>
           </button>
-          <div class="lang-dropdown-menu" role="listbox"> ${optionsHtml} </div>
+          <div class="stheno-dropdown-menu lang-dropdown-menu" role="listbox"> ${optionsHtml} </div>
         </div>
       </div>
       <div class="dropdown-backdrop"></div>

@@ -76,3 +76,13 @@ def get_active_locks(vault_id: str) -> list[dict[str, str]]:
     with _LOCKS_GUARD:
         vault_locks = _ACTIVE_LOCKS.get(vault_id, {})
         return [{"target_key": target_key, "lock_type": lock_type, "job_id": owner_id} for target_key, (lock_type, owner_id) in vault_locks.items()]
+
+
+def ensure_path_not_locked(vault_id: str, rel_path: str) -> None:
+    """Запрещает изменять или удалять файл/папку, если они затронуты активной генерацией."""
+    clean_rel = rel_path.strip("/")
+    file_key = f"file:{clean_rel}"
+    with _LOCKS_GUARD:
+        vault_locks = _ACTIVE_LOCKS.get(vault_id, {})
+        for active_target, (active_type, _) in vault_locks.items():
+            if is_lock_conflict(file_key, "file", active_target) or active_target.startswith(f"file:{clean_rel}/"): raise ResourceLockedError(target_key=active_target, lock_type=active_type)

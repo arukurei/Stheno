@@ -44,45 +44,24 @@
     return ref;
   };
 
-  /** Resolves error toast text by numeric error_id: dictionary translation or "#id" code */
-  const formatApiError = (errObj, fallbackStatus) => {
-    const errId = errObj?.error_id ?? errObj?.errorId;
-    if (errId !== null && errId !== undefined) {
-      const key = `err.${errId}`;
-      const translated = t(key);
-      return translated !== key ? translated : `Error #${errId}`;
-    }
-    return errObj?.message || (fallbackStatus ? `HTTP ${fallbackStatus}` : t('err.generation_failed'));
-  };
+  const showErrorToast = (errObj) => window.SthenoNav.showErrorToast(errObj);
+  const apiRequest = (url, options) => window.SthenoNav.apiRequest(url, options);
 
-  const WARNING_ERROR_IDS = new Set([1001, 1002, 1003, 1005]);
-
-  /** Shows orange warning toast for soft user/lock notices or red error toast for failures */
-  const showErrorToast = (errObj) => {
-    const errId = errObj?.error_id ?? errObj?.errorId;
-    const isWarn = WARNING_ERROR_IDS.has(errId);
-    window.showToast?.(isWarn ? 'warning' : 'error', isWarn ? 'toast.warning' : 'toast.error', formatApiError(errObj));
-  };
-
-  /** Executes JSON fetch against Stheno FastAPI backend with unified error extraction */
-  const apiRequest = async (url, options = {}) => {
-    const res = await fetch(url, {
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-      ...options
+  /** Builds initial activeFiles map dynamically from root modes in prompts.yaml */
+  const buildDefaultActiveFiles = (cfg) => {
+    const map = {};
+    Object.values(cfg?.modes || {}).forEach(m => {
+      if (!m || m.parent || !m.target_folder) return;
+      map[m.target_folder] = m.structure === 'chat' ? 'new' : null;
     });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 401 && data.error_type === 'NotAuthenticatedError') {
-      location.href = 'login.html';
-      throw new Error('Unauthorized');
-    }
-    if (!res.ok) {
-      const err = new Error(formatApiError(data, res.status));
-      err.status = res.status;
-      err.errorType = data.error_type;
-      err.errorId = data.error_id;
-      throw err;
-    }
-    return data;
+    return map;
+  };
+
+  /** Renders an inline SVG icon from the shared SthenoUI.ICONS registry */
+  const SthenoIcon = ({ name, className = '' }) => {
+    const raw = window.SthenoUI?.ICONS?.[name] || '';
+    const html = className ? raw.replace('<svg ', `<svg class="${className}" `) : raw;
+    return <span style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: html }} />;
   };
 
   /** Recursively locates a tree node by ID */
@@ -215,7 +194,7 @@
     const rootMode = modes[activeCtx.rootModeKey] || {};
     const activeMode = modes[activeCtx.activeModeKey] || rootMode;
 
-    const targetFolder = rootMode.target_folder || "chapters";
+    const targetFolder = rootMode.target_folder || "";
     const structure = rootMode.structure || "sequence";
     const newIfEmpty = Boolean(activeMode.settings?.new_if_empty ?? rootMode.settings?.new_if_empty);
     const scrollToBottom = Boolean(activeMode.settings?.scroll_to_bottom ?? rootMode.settings?.scroll_to_bottom ?? true);
@@ -295,12 +274,12 @@
             <svg className="ws-pill-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
           {isOpen && menuStyle && ReactDOM.createPortal(
-            <div ref={menuRef} className="ws-dropdown-menu" role="listbox" style={menuStyle}>
+            <div ref={menuRef} className="stheno-dropdown-menu ws-dropdown-menu" role="listbox" style={menuStyle}>
               {items.map(item => (
                 <button
                   key={item}
                   type="button"
-                  className={`ws-dropdown-item ${item === value ? 'is-selected' : ''}`}
+                  className={`stheno-dropdown-item ws-dropdown-item ${item === value ? 'is-selected' : ''}`}
                   onClick={() => { onChange(item); setIsOpen(false); }}
                 >
                   {item}
@@ -325,7 +304,7 @@
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
       onClick={onClick}
-      dangerouslySetInnerHTML={{ __html: window.SthenoNav?.DOTS_ICON_SVG || '' }}
+      dangerouslySetInnerHTML={{ __html: window.SthenoUI?.ICONS?.dots || '' }}
     />
   );
 
@@ -486,13 +465,13 @@
           {structure === 'wiki' && (
             <div className="ws-lore-toolbar">
               <button type="button" className="ws-lore-tool-btn" title={t('lore.new_file')} onClick={() => onAddFile(`${targetFolder}-root`, targetFolder, structure)}>
-                <svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"/></svg>
+                <SthenoIcon name="fileEdit" />
               </button>
               <button type="button" className="ws-lore-tool-btn" title={t('lore.new_folder')} onClick={() => onOpenNewFolderModal(targetFolder)}>
-                <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                <SthenoIcon name="folder" />
               </button>
               <button type="button" className="ws-lore-tool-btn" title={t('lore.toggle_all')} onClick={() => onToggleAllFolders(targetFolder)}>
-                <svg viewBox="0 0 24 24"><polyline points="7 15 12 20 17 15"/><polyline points="7 9 12 4 17 9"/></svg>
+                <SthenoIcon name="sortArrows" />
               </button>
             </div>
           )}
@@ -527,7 +506,7 @@
                   />
                 </div>
               ) : (
-                <div className="ws-mode-view ws-mode-view-stheno" data-structure="chat">
+                <div className={`ws-mode-view ws-mode-view-${targetFolder}`} data-structure="chat">
                   <ul className="ws-chat-history-list" aria-label={t('stheno.history_aria')}>
                     {(treeData[targetFolder] || []).map(chat => (
                       <li key={chat.id}>
@@ -550,22 +529,22 @@
         </div>
 
         <footer className="ws-bottom-bar hatched-card">
-          <a href="vaults.html" className="ws-circle-btn btn-ws-logout" title={t('nav.exit_vault')} onClick={(e) => handleLinkNavigate(e, 'vaults.html')}>
-            <svg viewBox="0 0 100 100" strokeWidth="8.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor"><rect x="20" y="24" width="28" height="52" rx="4"/><line x1="24" y1="42" x2="38" y2="28" strokeWidth="7"/><line x1="24" y1="60" x2="44" y2="40" strokeWidth="7"/><line x1="30" y1="72" x2="44" y2="58" strokeWidth="7"/><polygon points="48,16 76,26 76,74 48,84"/><path d="M 76 36 L 84 36"/><path d="M 76 64 L 84 64"/></svg>
+          <a href="vaults.html" className="stheno-circle-btn stheno-circle-logout" title={t('nav.exit_vault')} onClick={(e) => handleLinkNavigate(e, 'vaults.html')}>
+            <SthenoIcon name="door" />
           </a>
-          <a href={settingsHref} className="ws-circle-btn btn-ws-settings" title={t('nav.settings')} onClick={(e) => handleLinkNavigate(e, settingsHref)}>
-            <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+          <a href={settingsHref} className="stheno-circle-btn stheno-circle-settings" title={t('nav.settings')} onClick={(e) => handleLinkNavigate(e, settingsHref)}>
+            <SthenoIcon name="settings" />
           </a>
           <button
             type="button"
-            className="ws-circle-btn btn-ws-export"
+            className="stheno-circle-btn stheno-circle-export"
             title={t('nav.export')}
             onClick={async () => {
               if (onBeforeNavigate) await onBeforeNavigate();
               location.href = `/api/vaults/export?vault_name=${encodeURIComponent(window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1')}`;
             }}
           >
-            <svg viewBox="0 0 24 24" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor"><path d="M12 3v13"/><polyline points="7 11 12 16 17 11"/><line x1="5" y1="20" x2="19" y2="20"/></svg>
+            <SthenoIcon name="export" />
           </button>
         </footer>
       </aside>
@@ -1010,9 +989,9 @@
     const [, setLangTick] = useState(0);
 
     const [activeCtx, setActiveCtx] = useState({
-      rootModeKey: 'new',
-      activeModeKey: 'new',
-      activeFiles: { chapters: null, lore: null, stheno: 'new' }
+      rootModeKey: '',
+      activeModeKey: '',
+      activeFiles: {}
     });
 
     const [activeGenerations, setActiveGenerations] = useState({});
@@ -1023,8 +1002,6 @@
     const [rememberKey, setRememberKey] = useState(false);
     const [isApiKeyError, setIsApiKeyError] = useState(false);
     const [ctxMenu, setCtxMenu] = useState({ visible: false, x: 0, y: 0, targetId: null, type: null, label: '' });
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [nameModal, setNameModal] = useState({ open: false, mode: '', targetId: '', targetFolder: '', value: '' });
 
     const vaultName = window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1';
     const saveTimerRef = useRef(null);
@@ -1185,6 +1162,7 @@
           jobsChanged = true;
           if (sj.status === 'cancelled') {
             if (localInfo.structure === 'chat') setOptimisticChat(null);
+            if (localInfo.prompt) setPromptText(cur => (cur.trim() ? cur : localInfo.prompt));
             return;
           }
 
@@ -1239,19 +1217,19 @@
 
           const uid = treeRes.user?.id || null;
           setUserId(uid);
+          const defaultFiles = buildDefaultActiveFiles(cfg);
           if (savedState?.activeCtx && cfg.modes?.[savedState.activeCtx.rootModeKey]) {
             setActiveCtx({
               ...savedState.activeCtx,
-              activeFiles: sanitizeActiveFiles(cfg, savedState.activeCtx.activeFiles, loadedTree)
+              activeFiles: sanitizeActiveFiles(cfg, { ...defaultFiles, ...(savedState.activeCtx.activeFiles || {}) }, loadedTree)
             });
           } else {
-            const firstRoot = Object.keys(cfg.modes || {}).find(k => !cfg.modes[k].parent) || 'new';
-            setActiveCtx(prev => ({
-              ...prev,
+            const firstRoot = Object.keys(cfg.modes || {}).find(k => !cfg.modes[k].parent) || '';
+            setActiveCtx({
               rootModeKey: firstRoot,
               activeModeKey: firstRoot,
-              activeFiles: sanitizeActiveFiles(cfg, prev.activeFiles, loadedTree)
-            }));
+              activeFiles: sanitizeActiveFiles(cfg, defaultFiles, loadedTree)
+            });
           }
 
           const baseModels = resolveOptionsList(cfg, 'model');
@@ -1425,37 +1403,40 @@
       }
     }, [vaultName]);
 
-    /** Handles Rename and New Folder modal submission */
-    const handleNameModalSubmit = async (e) => {
-      e.preventDefault();
-      const val = nameModal.value.trim();
-      if (!val) return;
-
-      try {
-        if (nameModal.mode === 'rename') await flushPendingSave();
-        if (nameModal.mode === 'folder') {
-          const res = await apiRequest('/api/vault/folder', {
-            method: 'POST',
-            body: JSON.stringify({ vault: vaultName, parent_id: `${nameModal.targetFolder}-root`, target_folder: nameModal.targetFolder, name: val })
-          });
-          setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
-          window.showToast?.('success', 'toast.success', 'toast.created');
-        } else if (nameModal.mode === 'rename') {
-          const res = await apiRequest('/api/vault/rename', {
-            method: 'PATCH',
-            body: JSON.stringify({ vault: vaultName, id: nameModal.targetId, new_name: val })
-          });
-          setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
-          const { targetFolder, activeFileId } = resolveModeContext(config, activeCtx);
-          if (activeFileId === nameModal.targetId && res.new_id) {
-            setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: res.new_id } }));
+    /** Opens shared name modal for creating a folder or renaming a vault item */
+    const openItemNameModal = (mode, targetId = '', tf = '', initialValue = '') => {
+      window.SthenoUI.openNameModal({
+        titleKey: mode === 'folder' ? 'modal.new_folder_title' : 'modal.rename_title',
+        initialValue,
+        onSubmit: async (val) => {
+          try {
+            if (mode === 'rename') await flushPendingSave();
+            if (mode === 'folder') {
+              const res = await apiRequest('/api/vault/folder', {
+                method: 'POST',
+                body: JSON.stringify({ vault: vaultName, parent_id: `${tf}-root`, target_folder: tf, name: val })
+              });
+              setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
+              window.showToast?.('success', 'toast.success', 'toast.created');
+            } else {
+              const res = await apiRequest('/api/vault/rename', {
+                method: 'PATCH',
+                body: JSON.stringify({ vault: vaultName, id: targetId, new_name: val })
+              });
+              setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
+              const { targetFolder: curFolder, activeFileId } = resolveModeContext(config, activeCtx);
+              if (activeFileId === targetId && res.new_id) {
+                setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [curFolder]: res.new_id } }));
+              }
+              window.showToast?.('success', 'toast.success', 'toast.renamed');
+            }
+            return true;
+          } catch (err) {
+            showErrorToast(err);
+            return false;
           }
-          window.showToast?.('success', 'toast.success', 'toast.renamed');
         }
-        setNameModal({ open: false, mode: '', targetId: '', targetFolder: '', value: '' });
-      } catch (err) {
-        showErrorToast(err);
-      }
+      });
     };
 
     const handleCopyItem = async () => {
@@ -1492,30 +1473,33 @@
       }
     };
 
-    const handleConfirmDelete = async () => {
-      setIsDeleteModalOpen(false);
-      try {
-        const pId = pendingSaveRef.current?.fileId;
-        if (pId && (pId === ctxMenu.targetId || pId.startsWith(`${ctxMenu.targetId}/`))) {
-          clearTimeout(saveTimerRef.current);
-          saveTimerRef.current = null;
-          pendingSaveRef.current = null;
-        }
-        const res = await apiRequest('/api/vault/item', {
-          method: 'DELETE',
-          body: JSON.stringify({ vault: vaultName, id: ctxMenu.targetId })
-        });
-        setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
-        if (res.diskQuota) setDiskQuota(res.diskQuota);
+    const openDeleteConfirmModal = (targetId) => {
+      window.SthenoUI.openConfirmModal({
+        onConfirm: async () => {
+          try {
+            const pId = pendingSaveRef.current?.fileId;
+            if (pId && (pId === targetId || pId.startsWith(`${targetId}/`))) {
+              clearTimeout(saveTimerRef.current);
+              saveTimerRef.current = null;
+              pendingSaveRef.current = null;
+            }
+            const res = await apiRequest('/api/vault/item', {
+              method: 'DELETE',
+              body: JSON.stringify({ vault: vaultName, id: targetId })
+            });
+            setTreeData(prev => mergeTreeOpenState(prev, res.treeData || {}));
+            if (res.diskQuota) setDiskQuota(res.diskQuota);
 
-        const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
-        if (activeFileId === ctxMenu.targetId || (activeFileId && activeFileId.startsWith(`${ctxMenu.targetId}/`))) {
-          setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: structure === 'chat' ? 'new' : null } }));
+            const { targetFolder: curFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
+            if (activeFileId === targetId || (activeFileId && activeFileId.startsWith(`${targetId}/`))) {
+              setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [curFolder]: structure === 'chat' ? 'new' : null } }));
+            }
+            window.showToast?.('success', 'toast.success', 'toast.deleted');
+          } catch (err) {
+            showErrorToast(err);
+          }
         }
-        window.showToast?.('success', 'toast.success', 'toast.deleted');
-      } catch (err) {
-        showErrorToast(err);
-      }
+      });
     };
 
     /** Updates chat messages locally and persists them to disk */
@@ -1617,6 +1601,8 @@
           });
         }
         if (jobId) {
+          const savedPrompt = pendingJobsRef.current[jobId]?.prompt;
+          if (savedPrompt) setPromptText(cur => (cur.trim() ? cur : savedPrompt));
           updatePendingJobs(prev => {
             if (!prev[jobId]) return prev;
             const next = { ...prev };
@@ -1675,13 +1661,7 @@
     const openCtxMenu = (e, id, type, label = '') => {
       e.preventDefault();
       e.stopPropagation();
-      const menuW = 185;
-      const menuH = 165;
-      const rect = e.currentTarget?.getBoundingClientRect();
-      const clientX = e.clientX || rect?.right || 100;
-      const clientY = e.clientY || rect?.top || 100;
-      const x = Math.max(8, Math.min(clientX + 10, window.innerWidth - menuW - 12)) + window.scrollX;
-      const y = Math.max(8, Math.min(clientY - 10, window.innerHeight - menuH - 12)) + window.scrollY;
+      const { x, y } = window.SthenoUI.computeContextMenuPos(e, 185, 165);
       setCtxMenu({ visible: true, x, y, targetId: id, type, label });
     };
 
@@ -1701,7 +1681,7 @@
           onToggleFolder={handleToggleFolder}
           onToggleAllFolders={handleToggleAllFolders}
           onAddFile={handleAddFile}
-          onOpenNewFolderModal={(tf) => setNameModal({ open: true, mode: 'folder', targetId: '', targetFolder: tf, value: '' })}
+          onOpenNewFolderModal={(tf) => openItemNameModal('folder', '', tf, '')}
           onOpenCtxMenu={openCtxMenu}
           onBeforeNavigate={flushPendingSave}
         />
@@ -1744,61 +1724,11 @@
 
         {/* Context Menu */}
         <div id="ws-context-menu" className="context-menu" role="menu" style={{ display: ctxMenu.visible ? 'flex' : 'none', left: ctxMenu.x, top: ctxMenu.y }}>
-          <button type="button" className="context-item" onClick={() => setNameModal({ open: true, mode: 'rename', targetId: ctxMenu.targetId, targetFolder, value: ctxMenu.label })}><svg viewBox="0 0 24 24" className="ctx-icon" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m15 5 3 3"/></svg><span>{t('ctx.rename')}</span></button>
+          <button type="button" className="context-item" onClick={() => openItemNameModal('rename', ctxMenu.targetId, targetFolder, ctxMenu.label)}><SthenoIcon name="edit" className="ctx-icon" /><span>{t('ctx.rename')}</span></button>
           {ctxMenu.type === 'file' && <button type="button" className="context-item" onClick={handleCanonizeItem}><span>★</span><span>{t('ctx.canonize')}</span></button>}
-          {ctxMenu.type !== 'folder' && <button type="button" className="context-item" onClick={handleCopyItem}><svg viewBox="0 0 24 24" className="ctx-icon" aria-hidden="true"><path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h11"/></svg><span>{t('ctx.copy')}</span></button>}
-          <button type="button" className="context-item danger" onClick={() => setIsDeleteModalOpen(true)}><svg viewBox="0 0 24 24" className="ctx-icon" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg><span>{t('ctx.delete')}</span></button>
+          {ctxMenu.type !== 'folder' && <button type="button" className="context-item" onClick={handleCopyItem}><SthenoIcon name="copy" className="ctx-icon" /><span>{t('ctx.copy')}</span></button>}
+          <button type="button" className="context-item danger" onClick={() => openDeleteConfirmModal(ctxMenu.targetId)}><SthenoIcon name="trash" className="ctx-icon" /><span>{t('ctx.delete')}</span></button>
         </div>
-
-        {/* Name Input Modal (Rename / New Folder) */}
-        {nameModal.open && (
-          <div
-            className="modal-overlay"
-            style={{ display: 'flex' }}
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => { if (e.target === e.currentTarget) setNameModal({ open: false, mode: '', targetId: '', targetFolder: '', value: '' }); }}
-          >
-            <form className="modal-box" onSubmit={handleNameModalSubmit}>
-              <h2 className="modal-title">{t(nameModal.mode === 'folder' ? 'modal.new_folder_title' : 'modal.rename_title')}</h2>
-              <input
-                type="text"
-                className="stheno-input"
-                placeholder={t('modal.name_placeholder')}
-                value={nameModal.value}
-                autoFocus
-                onChange={(e) => setNameModal(prev => ({ ...prev, value: e.target.value }))}
-              />
-              <div className="actions-row">
-                <button type="button" className="stheno-btn stheno-btn-secondary" onClick={() => setNameModal({ open: false, mode: '', targetId: '', targetFolder: '', value: '' })}>{t('common.cancel')}</button>
-                <button type="submit" className="stheno-btn stheno-btn-primary">{t('common.save')}</button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Delete Confirmation Modal */}
-        {isDeleteModalOpen && (
-          <div
-            id="ws-delete-modal"
-            className="modal-overlay"
-            style={{ display: 'flex' }}
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => { if (e.target === e.currentTarget) setIsDeleteModalOpen(false); }}
-          >
-            <div className="modal-box">
-              <h2 className="modal-title">{t('modal.sure')}</h2>
-              <div className="actions-row">
-                <button type="button" className="stheno-btn stheno-btn-secondary" onClick={() => setIsDeleteModalOpen(false)}>{t('nav.back')}</button>
-                <button type="button" className="stheno-btn stheno-btn-primary btn-with-icon" onClick={handleConfirmDelete}>
-                  <svg viewBox="0 0 24 24" className="btn-icon" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
-                  <span>{t('common.delete')}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Floating Drag Ghost */}
         {dnd?.dragState && (

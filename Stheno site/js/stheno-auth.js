@@ -2,24 +2,29 @@
 // STHENO AUTH & ACCOUNT FORMS
 // ==========================================
 (() => {
-  const errText = (data) => {
-    if (data?.error_id != null && window.t) {
-      const key = `err.${data.error_id}`;
-      const tr = window.t(key);
-      if (tr !== key) return tr;
-    }
-    return data?.message || 'err.generation_failed';
-  };
+  const apiPost = (url, payload) => window.SthenoNav.apiRequest(url, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
 
-  const postJson = async (url, payload) => {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+  const bindPasswordMatch = (pwd1, pwd2) => {
+    const clear = () => {
+      pwd1.classList.remove('stheno-input-danger');
+      pwd2.classList.remove('stheno-input-danger');
+    };
+    const validate = () => {
+      const mismatch = Boolean(pwd2.value && pwd1.value !== pwd2.value);
+      pwd1.classList.toggle('stheno-input-danger', mismatch);
+      pwd2.classList.toggle('stheno-input-danger', mismatch);
+      return !mismatch;
+    };
+
+    pwd1.addEventListener('input', clear);
+    pwd2.addEventListener('input', clear);
+    pwd2.addEventListener('blur', () => {
+      if (!validate()) window.showToast?.('error', 'toast.error', 'val.pwd_mismatch');
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw { data };
-    return data;
+    return validate;
   };
 
   document.addEventListener('DOMContentLoaded', async () => {
@@ -33,41 +38,23 @@
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
-          await postJson('/api/login', {
+          await apiPost('/api/login', {
             identity: form.identity.value,
             password: form.password.value
           });
           location.href = 'vaults.html';
         } catch (err) {
-          window.showToast?.('error', 'toast.error', errText(err?.data));
+          window.SthenoNav.showErrorToast(err);
         }
       });
       return;
     }
 
-    // 2. REGISTER (включая проверку паролей на submit и blur для Лабы №3)
+    // 2. REGISTER
     if (action === '/api/register') {
       const pwd1 = form.password;
       const pwd2 = form.password_repeat;
-
-      const checkMatch = () => {
-        const mismatch = Boolean(pwd2.value && pwd1.value !== pwd2.value);
-        pwd1.classList.toggle('stheno-input-danger', mismatch);
-        pwd2.classList.toggle('stheno-input-danger', mismatch);
-        return !mismatch;
-      };
-
-      pwd1.addEventListener('input', () => {
-        pwd1.classList.remove('stheno-input-danger');
-        pwd2.classList.remove('stheno-input-danger');
-      });
-      pwd2.addEventListener('input', () => {
-        pwd1.classList.remove('stheno-input-danger');
-        pwd2.classList.remove('stheno-input-danger');
-      });
-      pwd2.addEventListener('blur', () => {
-        if (!checkMatch()) window.showToast?.('error', 'toast.error', 'val.pwd_mismatch');
-      });
+      bindPasswordMatch(pwd1, pwd2);
 
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -78,14 +65,14 @@
           return;
         }
         try {
-          await postJson('/api/register', {
+          await apiPost('/api/register', {
             username: form.username.value,
             email: form.email.value,
             password: pwd1.value
           });
           location.href = 'vaults.html';
         } catch (err) {
-          window.showToast?.('error', 'toast.error', errText(err?.data));
+          window.SthenoNav.showErrorToast(err);
         }
       });
       return;
@@ -94,9 +81,7 @@
     // 3. SETTINGS
     if (action === '/api/settings') {
       try {
-        const res = await fetch('/api/me');
-        if (!res.ok) { location.href = 'login.html'; return; }
-        const { user } = await res.json();
+        const { user } = await window.SthenoNav.apiRequest('/api/me');
         if (user) {
           form.username.placeholder = user.username || '';
           form.email.placeholder = user.email || '';
@@ -108,20 +93,7 @@
 
       const pwd1 = form.password;
       const pwd2 = form.password_repeat;
-
-      const clearPwdError = () => {
-        pwd1.classList.remove('stheno-input-danger');
-        pwd2.classList.remove('stheno-input-danger');
-      };
-      pwd1.addEventListener('input', clearPwdError);
-      pwd2.addEventListener('input', clearPwdError);
-      pwd2.addEventListener('blur', () => {
-        if (pwd2.value && pwd1.value !== pwd2.value) {
-          pwd1.classList.add('stheno-input-danger');
-          pwd2.classList.add('stheno-input-danger');
-          window.showToast?.('error', 'toast.error', 'val.pwd_mismatch');
-        }
-      });
+      bindPasswordMatch(pwd1, pwd2);
 
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -140,7 +112,7 @@
         }
 
         try {
-          const data = await postJson('/api/settings', {
+          const data = await apiPost('/api/settings', {
             username: nextUser,
             email: nextEmail,
             password: nextPwd
@@ -155,7 +127,7 @@
           pwd2.value = '';
           window.showToast?.('success', 'toast.success', 'toast.settings_saved');
         } catch (err) {
-          window.showToast?.('error', 'toast.error', errText(err?.data));
+          window.SthenoNav.showErrorToast(err);
         }
       });
       return;
@@ -164,8 +136,7 @@
     // 4. DELETE ACCOUNT
     if (action === '/api/account/delete') {
       try {
-        const res = await fetch('/api/me');
-        if (!res.ok) { location.href = 'login.html'; return; }
+        await window.SthenoNav.apiRequest('/api/me');
       } catch (_) {
         location.href = 'login.html';
         return;
@@ -174,11 +145,11 @@
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
-          await postJson('/api/account/delete', { confirm_delete: form.confirm_delete.value });
-          window.SthenoNav?.clearSavedApiKeys?.();
+          await apiPost('/api/account/delete', { confirm_delete: form.confirm_delete.value });
+          window.SthenoNav.clearSavedApiKeys();
           location.href = 'index.html';
         } catch (err) {
-          window.showToast?.('error', 'toast.error', errText(err?.data));
+          window.SthenoNav.showErrorToast(err);
         }
       });
     }

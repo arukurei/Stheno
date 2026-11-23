@@ -11,12 +11,24 @@ from errors import PathTraversalSecurityError, InvalidFrontmatterError
 
 
 #region green Regex & Constants
+SYSTEM_LOGS_FOLDER =      "logs"
+RESERVED_REFS_FOLDER =    "refs"
 DRAFT_FILENAME_RE =       re.compile(r"^draft_(\d+)\.md$")
 FORBIDDEN_NAME_CHARS_RE = re.compile(r'[\\/*?:"<>|#^\[\]]')
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"}
 
 def sanitize_item_name(raw_name: str, max_len: int = 100) -> str: return FORBIDDEN_NAME_CHARS_RE.sub("", str(raw_name or "")).strip(" .")[:max_len].strip(" .")
+
+
+def is_hidden_or_system_parts(rel_parts: tuple[str, ...]) -> bool:
+    """Возвращает True для системной папки logs/ и любых скрытых файлов/папок (с ведущей точкой)."""
+    return not rel_parts or rel_parts[0] == SYSTEM_LOGS_FOLDER or any(part.startswith(".") for part in rel_parts)
+
+
+def is_markdown_file(path: Path) -> bool:
+    """Проверяет, что путь — видимый .md-файл (без ведущей точки)."""
+    return path.is_file() and path.suffix.lower() == ".md" and not path.name.startswith(".")
 
 
 def resolve_inside_dir(base_dir: Path, rel_path: Any, *, allow_base: bool = False) -> Path:
@@ -28,10 +40,13 @@ def resolve_inside_dir(base_dir: Path, rel_path: Any, *, allow_base: bool = Fals
         raise PathTraversalSecurityError(str(rel_path or ""))
 
     candidate = (base / clean_rel).resolve()
-    try: candidate.relative_to(base)
-    except (ValueError, RuntimeError) as exc: raise PathTraversalSecurityError(clean_rel) from exc
+    try:
+        candidate.relative_to(base)
+    except (ValueError, RuntimeError) as exc:
+        raise PathTraversalSecurityError(clean_rel) from exc
 
-    if not allow_base and candidate == base: raise PathTraversalSecurityError(clean_rel)
+    if not allow_base and candidate == base:
+        raise PathTraversalSecurityError(clean_rel)
     return candidate
 #endregion green
 
@@ -39,13 +54,8 @@ def resolve_inside_dir(base_dir: Path, rel_path: Any, *, allow_base: bool = Fals
 class VaultContext:
     def __init__(self, vault_path: Path | str) -> None:
         self.vault_path = Path(vault_path).expanduser().resolve()
-
-        self.stheno_dir = self.vault_path / "stheno"
-        self.lore_dir = self.vault_path / "lore"
-        self.chapters_dir = self.vault_path / "chapters"
-        self.refs_dir = self.vault_path / "refs"
-        self.logs_dir = self.vault_path / "logs"
-        self.required_dirs = (self.lore_dir, self.chapters_dir, self.refs_dir, self.logs_dir, self.stheno_dir)
+        self.refs_dir = self.vault_path / RESERVED_REFS_FOLDER
+        self.logs_dir = self.vault_path / SYSTEM_LOGS_FOLDER
 
     def is_inside_vault(self, target_path: Path) -> bool:
         try: target_path.resolve().relative_to(self.vault_path); return True
@@ -56,16 +66,23 @@ class VaultContext:
         return resolve_inside_dir(self.vault_path, rel_path, allow_base=allow_root)
 
 
+def _get_vault_dirs(ctx: VaultContext, *, include_logs: bool = False) -> list[Path]:
+    """Собирает обязательные папки волта: разделы из prompts.yaml + refs (+ logs при создании)."""
+    dirs = [ctx.vault_path / folder for folder in prompts.get_section_folders()]
+    if ctx.refs_dir not in dirs: dirs.append(ctx.refs_dir)
+    if include_logs and ctx.logs_dir not in dirs: dirs.append(ctx.logs_dir)
+    return dirs
+
+
 def is_vault_ready(ctx: VaultContext) -> bool:
-    core_dirs = (ctx.chapters_dir, ctx.lore_dir, ctx.stheno_dir, ctx.refs_dir)
-    return all(d.exists() for d in core_dirs)
+    return all(d.exists() for d in _get_vault_dirs(ctx))
 
 
 def run_setup(ctx: VaultContext) -> list[str]:
     created = []
     ctx.vault_path.mkdir(parents=True, exist_ok=True)
 
-    for d in ctx.required_dirs:
+    for d in _get_vault_dirs(ctx, include_logs=True):
         was_missing = not d.exists()
         d.mkdir(parents=True, exist_ok=True)
         if was_missing: created.append(str(d.relative_to(ctx.vault_path)) + "/")
@@ -127,19 +144,13 @@ def natural_key(path: Path, base: Path):
 
 def is_visible_file(ctx: VaultContext, path: Path) -> bool:
     if not path.is_file() or not ctx.is_inside_vault(path): return False
-    rel_parts = path.relative_to(ctx.vault_path).parts
-    return bool(rel_parts) and rel_parts[0] != "logs" and not any(part.startswith(".") for part in rel_parts)
+    return not is_hidden_or_system_parts(path.relative_to(ctx.vault_path).parts)
 
 
 def _find_canon_in_dir(folder: Path) -> Path | None:
-    """
-    Возвращает канонический .md файл в указанной папке (если их несколько — последний по имени).
-    current: 2 — она ищет канонический файл внутри chapters/2/.
-    Когда new создаёт новую главу — она проверяет, есть ли уже канон в chapters/1/, chapters/2/ и т.д., чтобы понять следующий номер.
-    """
+    """Возвращает канонический .md-файл в указанной папке (если их несколько — последний по имени)."""
     if not folder.is_dir(): return None
-    candidates = [p for p in folder.iterdir()
-                  if p.is_file() and p.suffix.lower() == ".md" and not p.name.startswith(".")]
+    candidates = [p for p in folder.iterdir() if is_markdown_file(p)]
     for p in sorted(candidates, key=lambda p: natural_key(p, folder), reverse=True):
         meta, _ = read_frontmatter(p)
         if is_canon(meta): return p
@@ -195,8 +206,8 @@ def _next_dated_path(target_dir: Path) -> Path:
     return candidate
 
 
-def resolve_next_chat_path(ctx: VaultContext, target_folder: str = "stheno") -> Path:
-    chat_dir = (ctx.vault_path / target_folder) if target_folder else ctx.stheno_dir
+def resolve_next_chat_path(ctx: VaultContext, target_folder: str) -> Path:
+    chat_dir = ctx.resolve_subpath(target_folder)
     chat_dir.mkdir(parents=True, exist_ok=True)
     return _next_dated_path(chat_dir)
 
@@ -234,9 +245,7 @@ def get_structure_for_path(ctx: VaultContext, target_path: Path) -> str:
     if not rel_parts: return "sequence"
     root_folder = rel_parts[0]
 
-    registry = prompts.read_prompts_registry()
-    for mode_cfg in registry.get("modes", {}).values():
-        if not isinstance(mode_cfg, dict) or mode_cfg.get("parent"): continue
+    for mode_cfg in prompts.get_root_modes().values():
         tf = mode_cfg.get("target_folder") or (mode_cfg.get("settings") or {}).get("target_folder")
         if tf == root_folder: return mode_cfg.get("structure") or "sequence"
 

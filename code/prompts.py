@@ -181,7 +181,33 @@ def load_prompt_recipe(mode: str, params: dict | None = None):
 
     meta = {k: v for k, v in mode_entry.items() if k != "file"}
     return meta, instruction.strip()
-#endregion blue
+
+
+def get_root_modes() -> dict[str, dict]:
+    """Возвращает корневые режимы (без parent) строго по prompts.yaml."""
+    modes = read_prompts_registry().get("modes", {})
+    if not isinstance(modes, dict): return {}
+    return {k: v for k, v in modes.items() if isinstance(v, dict) and not v.get("parent")}
+
+
+def get_section_folders() -> list[str]:
+    """Возвращает уникальный список папок разделов (target_folder) из корневых режимов."""
+    folders: list[str] = []
+    for mode_cfg in get_root_modes().values():
+        tf = str(mode_cfg.get("target_folder") or "").strip()
+        if tf and tf not in folders: folders.append(tf)
+    return folders
+
+
+def get_default_mode() -> str:
+    """Возвращает первый корневой режим из prompts.yaml."""
+    root_modes = get_root_modes()
+    if root_modes: return next(iter(root_modes))
+    modes = read_prompts_registry().get("modes", {})
+    return next(iter(modes), "") if isinstance(modes, dict) else ""
+
+
+# endregion blue
 
 
 #region peach Focus & Slots

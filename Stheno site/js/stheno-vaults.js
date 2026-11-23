@@ -5,38 +5,13 @@
   const listEl = document.getElementById('vault-list');
   const diskEl = document.getElementById('vault-disk-status');
   const contextMenu = document.getElementById('vault-context-menu');
-  const deleteModal = document.getElementById('delete-modal-overlay');
-  const nameModal = document.getElementById('vault-name-modal-overlay');
-  const nameForm = document.getElementById('vault-name-form');
-  const nameInput = document.getElementById('vault-name-input');
-  const nameTitle = document.getElementById('vault-name-modal-title');
   const importInput = document.getElementById('vault-import-input');
   const listScrollFade = window.SthenoNav?.bindScrollFade(listEl);
 
   let selectedVault = '';
-  let nameModalMode = 'create';
   let lastQuota = { usedMB: 0, totalMB: 10 };
 
   const t = (key) => (window.t ? window.t(key) : key);
-
-  const errText = (data) => {
-    if (data?.error_id != null) {
-      const tr = t(`err.${data.error_id}`);
-      if (tr !== `err.${data.error_id}`) return tr;
-    }
-    return data?.message || 'err.generation_failed';
-  };
-
-  const apiCall = async (url, options = {}) => {
-    const res = await fetch(url, {
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-      ...options
-    });
-    if (res.status === 401) { location.href = 'login.html'; throw new Error('Unauthorized'); }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw { data };
-    return data;
-  };
 
   const renderVaults = (vaults) => {
     if (!listEl) return;
@@ -58,14 +33,14 @@
 
       const link = document.createElement('a');
       link.className = 'vault-link';
-      link.href = window.SthenoNav ? window.SthenoNav.buildWorkspaceUrl(v.name) : `workspace.html?vault=${encodeURIComponent(v.name)}`;
+      link.href = window.SthenoNav.buildWorkspaceUrl(v.name);
       link.textContent = v.name;
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'vault-dots-btn';
       btn.setAttribute('aria-label', 'Vault options');
-      btn.innerHTML = window.SthenoNav?.DOTS_ICON_SVG || '';
+      btn.innerHTML = window.SthenoUI?.ICONS.dots || '';
       btn.addEventListener('click', (e) => window.openContextMenu(e, v.name));
 
       li.append(link, btn);
@@ -77,46 +52,55 @@
 
   const loadVaults = async () => {
     try {
-      const data = await apiCall('/api/vaults');
+      const data = await window.SthenoNav.apiRequest('/api/vaults');
       const vaults = data.vaults || [];
       if (data.diskQuota) lastQuota = data.diskQuota;
       renderVaults(vaults);
       diskEl?.setData?.(data.diskQuota, vaults);
     } catch (err) {
-      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data));
+      window.SthenoNav.showErrorToast(err);
     }
   };
 
-window.openContextMenu = (e, vaultName) => {
+  window.openContextMenu = (e, vaultName) => {
     e.stopPropagation();
     selectedVault = vaultName;
     if (!contextMenu) return;
     contextMenu.style.display = 'flex';
-    const menuW = contextMenu.offsetWidth || 170;
-    const menuH = contextMenu.offsetHeight || 130;
-    const x = Math.max(8, Math.min(e.clientX + 10, window.innerWidth - menuW - 12)) + window.scrollX;
-    const y = Math.max(8, Math.min(e.clientY - 10, window.innerHeight - menuH - 12)) + window.scrollY;
-    contextMenu.style.left = `${x}px`;
-    contextMenu.style.top = `${y}px`;
+    const pos = window.SthenoUI.computeContextMenuPos(
+      e,
+      contextMenu.offsetWidth || 170,
+      contextMenu.offsetHeight || 130
+    );
+    contextMenu.style.left = `${pos.x}px`;
+    contextMenu.style.top = `${pos.y}px`;
   };
 
   document.addEventListener('click', () => { if (contextMenu) contextMenu.style.display = 'none'; });
-  [deleteModal, nameModal].forEach(overlay => {
-    overlay?.addEventListener('click', (e) => {
-      if (e.target === overlay) overlay.style.display = 'none';
-    });
-  });
 
   window.openNameModal = (mode) => {
     if (contextMenu) contextMenu.style.display = 'none';
-    nameModalMode = mode;
-    if (nameTitle) nameTitle.textContent = t(mode === 'rename' ? 'modal.rename_title' : 'modal.new_vault_title');
-    if (nameInput) nameInput.value = mode === 'rename' ? selectedVault : '';
-    if (nameModal) nameModal.style.display = 'flex';
-    nameInput?.focus();
+    window.SthenoUI.openNameModal({
+      titleKey: mode === 'rename' ? 'modal.rename_title' : 'modal.new_vault_title',
+      initialValue: mode === 'rename' ? selectedVault : '',
+      onSubmit: async (val) => {
+        try {
+          if (mode === 'create') {
+            await window.SthenoNav.apiRequest('/api/vaults', { method: 'POST', body: JSON.stringify({ name: val }) });
+            window.showToast?.('success', 'toast.success', 'toast.vault_created');
+          } else {
+            await window.SthenoNav.apiRequest('/api/vaults/rename', { method: 'PATCH', body: JSON.stringify({ old_name: selectedVault, new_name: val }) });
+            window.showToast?.('success', 'toast.success', 'toast.vault_renamed');
+          }
+          await loadVaults();
+          return true;
+        } catch (err) {
+          window.SthenoNav.showErrorToast(err);
+          return false;
+        }
+      }
+    });
   };
-
-  window.closeNameModal = () => { if (nameModal) nameModal.style.display = 'none'; };
 
   window.exportSelectedVault = () => {
     if (contextMenu) contextMenu.style.display = 'none';
@@ -126,46 +110,25 @@ window.openContextMenu = (e, vaultName) => {
 
   window.triggerDeleteModal = () => {
     if (contextMenu) contextMenu.style.display = 'none';
-    if (deleteModal) deleteModal.style.display = 'flex';
-  };
-  window.closeDeleteModal = () => { if (deleteModal) deleteModal.style.display = 'none'; };
-
-  window.confirmDelete = async () => {
-    window.closeDeleteModal();
     if (!selectedVault) return;
-    try {
-      await apiCall('/api/vaults', { method: 'DELETE', body: JSON.stringify({ name: selectedVault }) });
-      window.showToast?.('success', 'toast.success', 'toast.vault_deleted');
-      await loadVaults();
-    } catch (err) {
-      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data));
-    }
+    window.SthenoUI.openConfirmModal({
+      onConfirm: async () => {
+        try {
+          await window.SthenoNav.apiRequest('/api/vaults', { method: 'DELETE', body: JSON.stringify({ name: selectedVault }) });
+          window.showToast?.('success', 'toast.success', 'toast.vault_deleted');
+          await loadVaults();
+        } catch (err) {
+          window.SthenoNav.showErrorToast(err);
+        }
+      }
+    });
   };
 
   window.logoutAccount = async () => {
     try { await fetch('/api/logout', { method: 'POST' }); } catch (_) {}
-    window.SthenoNav?.clearSavedApiKeys?.();
+    window.SthenoNav.clearSavedApiKeys();
     location.href = 'index.html';
   };
-
-  nameForm?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const val = (nameInput?.value || '').trim();
-    if (!val) return;
-    try {
-      if (nameModalMode === 'create') {
-        await apiCall('/api/vaults', { method: 'POST', body: JSON.stringify({ name: val }) });
-        window.showToast?.('success', 'toast.success', 'toast.vault_created');
-      } else {
-        await apiCall('/api/vaults/rename', { method: 'PATCH', body: JSON.stringify({ old_name: selectedVault, new_name: val }) });
-        window.showToast?.('success', 'toast.success', 'toast.vault_renamed');
-      }
-      window.closeNameModal();
-      await loadVaults();
-    } catch (err) {
-      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data));
-    }
-  });
 
   const toBase64 = (buf) => {
     const bytes = new Uint8Array(buf);
@@ -213,14 +176,14 @@ window.openContextMenu = (e, vaultName) => {
           content_b64: toBase64(await file.arrayBuffer())
         }))
       );
-      await apiCall('/api/vaults/import', {
+      await window.SthenoNav.apiRequest('/api/vaults/import', {
         method: 'POST',
         body: JSON.stringify({ name: folderName, files: payloadFiles })
       });
       window.showToast?.('success', 'toast.success', 'toast.vault_imported');
       await loadVaults();
     } catch (err) {
-      if (err?.data) window.showToast?.('error', 'toast.error', errText(err.data));
+      window.SthenoNav.showErrorToast(err);
     }
   });
 

@@ -68,14 +68,14 @@ class FileSaveRequest(BaseModel):
 class CreateFileRequest(BaseModel):
     vault: str = "Vault_1"
     parent_id: str = ""
-    target_folder: str = "chapters"
+    target_folder: str
     structure: str = "sequence"
 
 
 class CreateFolderRequest(BaseModel):
     vault: str = "Vault_1"
     parent_id: str = ""
-    target_folder: str = "lore"
+    target_folder: str
     name: str
 
 
@@ -102,7 +102,7 @@ class ModelsRequest(BaseModel):
 
 class GenerateRequest(BaseModel):
     vault: str = "Vault_1"
-    mode: str = "new"
+    mode: str = ""
     prompt: str = ""
     current: str | None = None
     api_key: str = ""
@@ -165,11 +165,6 @@ class VaultImportRequest(BaseModel):
 #endregion
 
 
-def _build_quota_payload(ctx: vault.VaultContext, user_id: int | None = None) -> dict:
-    used_bytes = web_vault.get_user_used_bytes(user_id) if user_id is not None else web_vault.get_vault_size_bytes(ctx)
-    return {"usedMB": round(used_bytes / (1024 * 1024), 2), "totalMB": settings.WEB_STORAGE_LIMIT_MB}
-
-
 def _require_user(request: Request) -> dict:
     token = request.cookies.get(auth.SESSION_COOKIE_NAME)
     user = auth.get_user_by_session(token)
@@ -186,15 +181,6 @@ def _set_session_cookie(response: Response, token: str) -> None:
         max_age=auth.SESSION_TTL_SECONDS,
         path="/",
         )
-
-
-def _ensure_not_locked(ctx: vault.VaultContext, rel_path: str) -> None:
-    """Запрещает изменять или удалять файл/папку, пока по ним идёт генерация (1005)."""
-    clean_rel = rel_path.strip("/")
-    root_folder = clean_rel.split("/")[0]
-    for item in locks.get_active_locks(str(ctx.vault_path)):
-        ak = item["target_key"]
-        if ak == f"file:{clean_rel}" or ak.startswith(f"file:{clean_rel}/") or ak == f"folder:{root_folder}": raise ResourceLockedError(target_key=ak, lock_type=item["lock_type"])
 
 
 async def _web_generation_worker(job_id: str, ctx: vault.VaultContext, plan: dict) -> None:
@@ -283,7 +269,7 @@ def list_vaults(request: Request):
     return {
         "user": user,
         "vaults": vaults,
-        "diskQuota": {"usedMB": round(used_bytes / (1024 * 1024), 2), "totalMB": settings.WEB_STORAGE_LIMIT_MB},
+        "diskQuota": web_vault.build_quota_payload(used_bytes=used_bytes),
         }
 
 
@@ -305,7 +291,7 @@ def import_user_vault(req: VaultImportRequest, request: Request):
     return {
         "name": safe_name,
         "vaults": vaults,
-        "diskQuota": {"usedMB": round(used_bytes / (1024 * 1024), 2), "totalMB": settings.WEB_STORAGE_LIMIT_MB},
+        "diskQuota": web_vault.build_quota_payload(used_bytes=used_bytes),
         }
 
 
@@ -396,7 +382,7 @@ def get_vault_tree(request: Request, vault_name: str = "Vault_1"):
         "vault": ctx.vault_path.name,
         "treeData": web_vault.build_vault_tree(ctx),
         "vaultSettings": auth.get_vault_settings(user["id"], ctx.vault_path.name),
-        "diskQuota": _build_quota_payload(ctx, user["id"]),
+        "diskQuota": web_vault.build_quota_payload(ctx, user["id"]),
         }
 
 
@@ -406,9 +392,9 @@ def save_file_content(req: FileSaveRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
-    _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
-    web_vault.save_manual_file_content(ctx, req.id, req.content)
-    return {"status": "ok", "diskQuota": _build_quota_payload(ctx, user["id"])}
+    locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
+    web_vault.save_manual_file_content(ctx, req.id, req.content, user_id=user["id"])
+    return {"status": "ok", "diskQuota": web_vault.build_quota_payload(ctx, user["id"])}
 
 
 @app.post("/api/vault/file")
@@ -416,12 +402,12 @@ def create_file(req: CreateFileRequest, request: Request):
     """Создает новый пустой файл в песочнице волта."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    web_vault.ensure_storage_quota(ctx)
+    web_vault.ensure_storage_quota(ctx, user_id=user["id"])
     created = web_vault.create_manual_file(ctx, req.parent_id, req.target_folder, req.structure)
     return {
         "id": created.relative_to(ctx.vault_path).as_posix(),
         "treeData": web_vault.build_vault_tree(ctx),
-        "diskQuota": _build_quota_payload(ctx, user["id"]),
+        "diskQuota": web_vault.build_quota_payload(ctx, user["id"]),
         }
 
 
@@ -451,7 +437,7 @@ def rename_item(req: RenameItemRequest, request: Request):
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
-    _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
+    locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
 
     safe_name = vault.sanitize_item_name(req.new_name)
     if not safe_name: raise ValidationError("Новое имя не может быть пустым.", code=1007)
@@ -470,7 +456,7 @@ def move_item(req: MoveItemRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
-    _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
+    locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
 
     moved = web_vault.move_vault_item(ctx, req.id, req.target_parent_id)
     return {"new_id": moved.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
@@ -485,7 +471,7 @@ def copy_item(req: ItemActionRequest, request: Request):
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Копирование поддерживается только для файлов.", code=1012)
 
-    web_vault.ensure_storage_quota(ctx, extra_bytes=target.stat().st_size)
+    web_vault.ensure_storage_quota(ctx, user_id=user["id"], extra_bytes=target.stat().st_size)
 
     idx = 1
     while True:
@@ -505,7 +491,7 @@ def copy_item(req: ItemActionRequest, request: Request):
     return {
         "new_id": dest.relative_to(ctx.vault_path).as_posix(),
         "treeData": web_vault.build_vault_tree(ctx),
-        "diskQuota": _build_quota_payload(ctx, user["id"]),
+        "diskQuota": web_vault.build_quota_payload(ctx, user["id"]),
         }
 
 
@@ -516,12 +502,14 @@ def delete_item(req: ItemActionRequest, request: Request):
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
-    _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
+    locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
 
-    if target.is_dir(): shutil.rmtree(target)
-    else:               target.unlink(missing_ok=True)
+    if target.is_dir():
+        shutil.rmtree(target)
+    else:
+        target.unlink(missing_ok=True)
 
-    return {"treeData": web_vault.build_vault_tree(ctx), "diskQuota": _build_quota_payload(ctx, user["id"])}
+    return {"treeData": web_vault.build_vault_tree(ctx), "diskQuota": web_vault.build_quota_payload(ctx, user["id"])}
 
 
 @app.post("/api/vault/canonize")
@@ -532,14 +520,14 @@ def canonize_item(req: ItemActionRequest, request: Request):
     target = web_vault.resolve_safe_vault_subpath(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Канонизировать можно только файл.", code=1012)
-    _ensure_not_locked(ctx, target.relative_to(ctx.vault_path).as_posix())
+    locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
 
     saved_file = vault.canonize_file(ctx, target, toggle=True)
 
     return {
         "new_id": saved_file.relative_to(ctx.vault_path).as_posix(),
         "treeData": web_vault.build_vault_tree(ctx),
-        "diskQuota": _build_quota_payload(ctx, user["id"]),
+        "diskQuota": web_vault.build_quota_payload(ctx, user["id"]),
         }
 
 
@@ -549,7 +537,7 @@ async def start_generation(req: GenerateRequest, request: Request):
     def _prepare():
         user = _require_user(request)
         ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-        web_vault.ensure_storage_quota(ctx)
+        web_vault.ensure_storage_quota(ctx, user_id=user["id"])
         meta = {
             "mode": req.mode,
             "current": req.current or "",

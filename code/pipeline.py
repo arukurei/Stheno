@@ -29,7 +29,7 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str)
     if not settings_dict["api_key"]: raise ApiKeyMissingError()
     if not settings_dict["model"]:   raise ModelMissingError()
 
-    mode = prompts.fm_str(meta.get("mode"), "new")
+    mode = prompts.fm_str(meta.get("mode"), prompts.get_default_mode())
     active_params = {k: prompts.fm_str(meta.get(k)) for k in prompts.get_params_config()}
 
     try: prompt_meta, system_instruction = prompts.load_prompt_recipe(mode=mode, params=active_params)
@@ -104,6 +104,9 @@ def _load_chat_history(chat_path: Path | None) -> list[dict]:
     except json.JSONDecodeError: return []
 
 
+RESERVED_CONTEXT_KEYS = {"current", "focus", "history", "pinned"}
+
+
 def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list, list[dict]]:
     """Собирает пассивный фон, активный контекст задачи, список медиафайлов и нативную историю чата."""
     required_context = plan["required_context"]
@@ -112,12 +115,11 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list
     exclude_cur = current_path if ("current" in required_context or "history" in required_context) else None
 
     bg_blocks = []
-    if "chapters" in required_context:
-        chapters_text = vault.read_folder_canon(ctx, ctx.chapters_dir, exclude_path=exclude_cur).strip()
-        if chapters_text: bg_blocks.append(f"<canonical_chapters>\n{chapters_text}\n</canonical_chapters>")
-    if "lore" in required_context:
-        lore_text = vault.read_folder_canon(ctx, ctx.lore_dir, exclude_path=exclude_cur).strip()
-        if lore_text: bg_blocks.append(f"<canonical_lore>\n{lore_text}\n</canonical_lore>")
+    for ctx_key in required_context:
+        if ctx_key in RESERVED_CONTEXT_KEYS: continue
+        folder_path = ctx.resolve_subpath(ctx_key)
+        folder_text = vault.read_folder_canon(ctx, folder_path, exclude_path=exclude_cur).strip()
+        if folder_text: bg_blocks.append(f"<canonical_{ctx_key}>\n{folder_text}\n</canonical_{ctx_key}>")
 
     history_messages = _load_chat_history(current_path) if "history" in required_context else []
 
@@ -151,7 +153,7 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
     clean_ai = ai_text.strip() if keep_analysis else prompts.strip_scratchpad(ai_text, leading_only=True)
 
     if output_type == "chat":
-        chat_file = current_path if (current_path and current_path.exists()) else vault.resolve_next_chat_path(ctx, target_folder or "stheno")
+        chat_file = current_path if (current_path and current_path.exists()) else vault.resolve_next_chat_path(ctx, target_folder)
         chat_file.parent.mkdir(parents=True, exist_ok=True)
 
         messages = _load_chat_history(chat_file)
