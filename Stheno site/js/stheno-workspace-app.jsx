@@ -980,16 +980,25 @@
       activeFiles: {}
     });
 
+    const vaultName = window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1';
+    const jobsStorageKey = `stheno_jobs_${vaultName}`;
+    const initialPendingJobs = React.useMemo(() => {
+      try {
+        const raw = sessionStorage.getItem(jobsStorageKey);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+      } catch (_) { return {}; }
+    }, [jobsStorageKey]);
+
     const [activeGenerations, setActiveGenerations] = useState({});
-    const [pendingJobs, setPendingJobs] = useState({});
-    const pendingJobsRef = useRef({});
+    const [pendingJobs, setPendingJobs] = useState(initialPendingJobs);
+    const pendingJobsRef = useRef(initialPendingJobs);
     const [optimisticChat, setOptimisticChat] = useState(null);
     const [userId, setUserId] = useState(null);
     const [rememberKey, setRememberKey] = useState(false);
     const [isApiKeyError, setIsApiKeyError] = useState(false);
     const [ctxMenu, setCtxMenu] = useState({ visible: false, x: 0, y: 0, targetId: null, type: null, label: '' });
 
-    const vaultName = window.SthenoNav ? window.SthenoNav.getVaultName() : 'Vault_1';
     const saveTimerRef = useRef(null);
     const pendingSaveRef = useRef(null);
     const settingsSaveTimerRef = useRef(null);
@@ -999,7 +1008,11 @@
       const next = typeof updater === 'function' ? updater(pendingJobsRef.current) : updater;
       pendingJobsRef.current = next;
       setPendingJobs(next);
-    }, []);
+      try {
+        if (Object.keys(next).length > 0) sessionStorage.setItem(jobsStorageKey, JSON.stringify(next));
+        else sessionStorage.removeItem(jobsStorageKey);
+      } catch (_) {}
+    }, [jobsStorageKey]);
     const getApiKeyStorageName = useCallback((uid) => (uid ? `stheno_key_u${uid}_${vaultName}` : null), [vaultName]);
 
     const persistApiKey = useCallback((uid, val, shouldRemember) => {

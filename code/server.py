@@ -33,6 +33,7 @@ from errors import (
     NameCollisionError,
     ValidationError,
     ItemNotFoundError,
+    StorageLimitExceededError,
     NotAuthenticatedError,
     )
 
@@ -297,15 +298,39 @@ def create_user_vault(req: VaultNameRequest, request: Request):
 
 
 @app.post("/api/vaults/import")
-def import_user_vault(req: VaultImportRequest, request: Request):
-    user = _require_user(request)
-    safe_name, vaults = web_vault.import_user_vault(user["id"], req.name, [{"path": f.path, "content_b64": f.content_b64} for f in req.files])
-    used_bytes = sum(v["sizeBytes"] for v in vaults)
-    return {
-        "name": safe_name,
-        "vaults": vaults,
-        "diskQuota": web_vault.build_quota_payload(used_bytes=used_bytes),
-        }
+async def import_user_vault(request: Request):
+    user = await asyncio.to_thread(_require_user, request)
+    limit_bytes = settings.WEB_STORAGE_LIMIT_MB * 1024 * 1024
+    # Запас +-50% на оверхед Base64 (+33%) и JSON-метаданные путей
+    max_body_bytes = int(limit_bytes * 1.5) + 1024 * 1024
+
+    cl_raw = request.headers.get("content-length")
+    if cl_raw is not None:
+        try: content_len = int(cl_raw)
+        except ValueError as exc: raise ValidationError("Некорректный заголовок Content-Length.", code=1013) from exc
+        if content_len < 0: raise ValidationError("Некорректный заголовок Content-Length.", code=1013)
+        if content_len > max_body_bytes: raise StorageLimitExceededError(content_len, limit_bytes)
+
+    chunks: list[bytes] = []
+    total_read = 0
+    async for chunk in request.stream():
+        total_read += len(chunk)
+        if total_read > max_body_bytes: raise StorageLimitExceededError(total_read, limit_bytes)
+        chunks.append(chunk)
+
+    try: req = VaultImportRequest.model_validate_json(b"".join(chunks))
+    except Exception as exc: raise ValidationError("Некорректный формат данных импорта.", code=1013) from exc
+
+    def _run():
+        safe_name, vaults = web_vault.import_user_vault(user["id"], req.name, [{"path": f.path, "content_b64": f.content_b64} for f in req.files])
+        used_bytes = sum(v["sizeBytes"] for v in vaults)
+        return {
+            "name": safe_name,
+            "vaults": vaults,
+            "diskQuota": web_vault.build_quota_payload(used_bytes=used_bytes),
+            }
+
+    return await asyncio.to_thread(_run)
 
 
 @app.patch("/api/vaults/rename")

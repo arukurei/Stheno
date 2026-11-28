@@ -11,7 +11,8 @@ warnings.filterwarnings("ignore", category=UserWarning, module="google.genai")
 
 from google import genai
 from google.genai import types as genai_types
-from errors import (GeminiTimeoutError,
+from errors import (SthenoError,
+                    GeminiTimeoutError,
                     GeminiUnavailableError,
                     GeminiQuotaError,
                     GeminiSafetyBlockedError,
@@ -62,21 +63,26 @@ def _error_has_marker(error: Exception, markers: tuple[str, ...]) -> bool:
     return any(m in text for m in markers)
 
 
+def _raise_provider_error(e: Exception) -> None:
+    """Преобразует исключение Google SDK или сети в доменное исключение Stheno."""
+    if isinstance(e, SthenoError): raise e
+    if isinstance(e, TimeoutError) or _error_has_marker(e, TIMEOUT_MARKERS): raise GeminiTimeoutError(timeout_seconds=300) from e
+
+    for markers, err_cls in ERROR_MAP:
+        if _error_has_marker(e, markers): raise err_cls(str(e)) from e
+
+    if _error_has_marker(e, UNAVAILABLE_MARKERS): raise GeminiUnavailableError(str(e)) from e
+
+    err_details = f"{type(e).__name__}: {e}"
+    if hasattr(e, "message"): err_details += f" | {e.message}"
+    raise RuntimeError(f"Google API Error [{err_details}]") from e
+
+
 async def _generate_content(client, **kwargs):
     """Выполняет асинхронный запрос к Gemini API и преобразует ошибки провайдера в доменные исключения."""
     try: return await client.aio.models.generate_content(**kwargs)
     except asyncio.CancelledError: raise
-    except Exception as e:
-        if isinstance(e, TimeoutError) or _error_has_marker(e, TIMEOUT_MARKERS): raise GeminiTimeoutError(timeout_seconds=300) from e
-
-        for markers, err_cls in ERROR_MAP:
-            if _error_has_marker(e, markers): raise err_cls(str(e)) from e
-
-        if _error_has_marker(e, UNAVAILABLE_MARKERS): raise GeminiUnavailableError(str(e)) from e
-
-        err_details = f"{type(e).__name__}: {e}"
-        if hasattr(e, "message"): err_details += f" | {e.message}"
-        raise RuntimeError(f"Google API Error [{err_details}]") from e
+    except Exception as e: _raise_provider_error(e)
 
 
 def get_client(api_key: str):
@@ -118,12 +124,15 @@ def _is_supported_text_model(model_obj) -> bool:
 
 def fetch_models(api_key: str) -> tuple[list[str], str, list[str]]:
     """Загружает реестр моделей Google, фильтрует текстовые generateContent-модели и приоритизирует prompts.yaml."""
+    client = get_client((api_key or "").strip())
     try:
-        client = get_client((api_key or "").strip())
         raw_models = list(client.models.list())
     except Exception as e:
-        if _error_has_marker(e, API_KEY_ERROR_MARKERS): raise ApiKeyInvalidError(str(e)) from e
-        raise
+        _raise_provider_error(e)
+    finally:
+        if hasattr(client, "close"):
+            try: client.close()
+            except Exception: pass
 
     filtered_raw = [m for m in raw_models if _is_supported_text_model(m)]
     raw_names = [m.name.replace("models/", "") for m in filtered_raw]

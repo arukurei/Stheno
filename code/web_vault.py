@@ -1,6 +1,7 @@
 import re
 import json
 import base64
+import binascii
 import shutil
 from pathlib import Path
 
@@ -85,7 +86,10 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
         dest = ctx.resolve_subpath(raw_rel)
         if dest.relative_to(ctx.vault_path).parts[0] == vault.SYSTEM_LOGS_FOLDER: continue
 
-        raw_bytes = base64.b64decode(item.get("content_b64") or "")
+        try:
+            raw_bytes = base64.b64decode(item.get("content_b64") or "", validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValidationError("Некорректная строка Base64 при импорте файла.", code=1013) from exc
         total_import_bytes += len(raw_bytes)
         if used_bytes + total_import_bytes > limit_bytes: raise StorageLimitExceededError(used_bytes, limit_bytes)
         decoded_files.append((dest, raw_bytes))
