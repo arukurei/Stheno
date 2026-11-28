@@ -540,7 +540,10 @@
     const currentChat = structure === 'chat' ? (treeData[targetFolder] || []).find(c => c.id === activeFileId) : null;
     const baseMessages = currentChat?.messages || [];
     const showOptimistic = optimisticChat && (optimisticChat.chatId === activeFileId);
-    const chatMessages = showOptimistic ? [...baseMessages, ...optimisticChat.messages] : baseMessages;
+    const visibleBase = (showOptimistic && Number.isInteger(optimisticChat.truncateFrom))
+      ? baseMessages.slice(0, optimisticChat.truncateFrom)
+      : baseMessages;
+    const chatMessages = showOptimistic ? [...visibleBase, ...optimisticChat.messages] : baseMessages;
     const isChatBusy = isGeneratingInThisFile || Boolean(activeGenerations[`chat:${activeFileId}`]) || Boolean(showOptimistic);
     useScrollFade([structure, activeFileId, chatMessages.length], chatScrollRef);
 
@@ -572,13 +575,15 @@
       const nextText = editingText.trim();
       if (!nextText) return;
       const nextMsgs = baseMessages.map((msg, i) => (i === idx ? { ...msg, text: nextText } : msg));
-      setEditingIdx(null);
-      await onSaveChatMessages(activeFileId, targetFolder, nextMsgs);
+      try {
+        await onSaveChatMessages(activeFileId, targetFolder, nextMsgs);
+        setEditingIdx(null);
+      } catch (_) {}
     };
 
     const handleDeleteBubble = async (idx) => {
       const nextMsgs = baseMessages.filter((_, i) => i !== idx);
-      await onSaveChatMessages(activeFileId, targetFolder, nextMsgs);
+      try { await onSaveChatMessages(activeFileId, targetFolder, nextMsgs); } catch (_) {}
     };
 
     if (structure === 'chat') {
@@ -1145,6 +1150,7 @@
           jobsChanged = true;
           if (sj.status === 'cancelled') {
             if (localInfo.structure === 'chat') setOptimisticChat(null);
+            if (localInfo.wasNewChat) shouldRefreshTree = true;
             if (localInfo.prompt) setPromptText(cur => (cur.trim() ? cur : localInfo.prompt));
             return;
           }
@@ -1166,6 +1172,7 @@
             }
           } else if (sj.status === 'error') {
             if (localInfo.structure === 'chat') setOptimisticChat(null);
+            if (localInfo.wasNewChat) shouldRefreshTree = true;
             if (localInfo.prompt) setPromptText(cur => (cur.trim() ? cur : localInfo.prompt));
             if (sj.error?.error_id === 1004) setIsApiKeyError(true);
             if (sj.error?.error_id === 1017 && apiKeyRef.current.trim()) {
@@ -1277,6 +1284,23 @@
       return () => clearTimeout(settingsSaveTimerRef.current);
     }, [config, userId, settingsPayloadStr, vaultName]);
 
+    useEffect(() => {
+      if (!config || !userId) return;
+      const flushSettingsOnLeave = () => {
+        if (lastSavedSettingsRef.current === settingsPayloadStr) return;
+        clearTimeout(settingsSaveTimerRef.current);
+        lastSavedSettingsRef.current = settingsPayloadStr;
+        fetch('/api/vault/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ vault: vaultName, settings: JSON.parse(settingsPayloadStr) }),
+          keepalive: true
+        }).catch(() => {});
+      };
+      window.addEventListener('pagehide', flushSettingsOnLeave);
+      return () => window.removeEventListener('pagehide', flushSettingsOnLeave);
+    }, [config, userId, settingsPayloadStr, vaultName]);
+
     // Полінг активних блокувань і фонових завдань кожну секунду
     const prevLocksCountRef = useRef(0);
     useEffect(() => {
@@ -1324,18 +1348,18 @@
       if (!pending) return;
       pendingSaveRef.current = null;
 
-      setTreeData(prev => ({
-        ...prev,
-        [pending.targetFolder]: updateNodeContentDeep(prev[pending.targetFolder] || [], pending.fileId, pending.content)
-      }));
-
       try {
         const res = await window.SthenoNav.apiRequest('/api/vault/file', {
           method: 'PUT',
           body: JSON.stringify({ vault: pending.vaultName, id: pending.fileId, content: pending.content })
         });
+        setTreeData(prev => ({
+          ...prev,
+          [pending.targetFolder]: updateNodeContentDeep(prev[pending.targetFolder] || [], pending.fileId, pending.content)
+        }));
         if (res.diskQuota) setDiskQuota(res.diskQuota);
       } catch (err) {
+        if (!pendingSaveRef.current) pendingSaveRef.current = pending;
         window.SthenoNav.showErrorToast(err);
       }
     }, []);
@@ -1416,8 +1440,13 @@
               });
               setTreeData(res.treeData || {});
               const { targetFolder: curFolder, activeFileId } = resolveModeContext(config, activeCtx);
-              if (activeFileId === targetId && res.new_id) {
-                setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [curFolder]: res.new_id } }));
+              if (res.new_id) {
+                if (activeFileId === targetId) {
+                  setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [curFolder]: res.new_id } }));
+                } else if (activeFileId && activeFileId.startsWith(`${targetId}/`)) {
+                  const updatedId = res.new_id + activeFileId.slice(targetId.length);
+                  setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [curFolder]: updatedId } }));
+                }
               }
               window.showToast?.('success', 'toast.success', 'toast.renamed');
             }
@@ -1493,25 +1522,26 @@
       });
     };
 
-    /** Updates chat messages locally and persists them to disk */
+    /** Updates chat messages on disk first, then updates local treeData */
     const handleSaveChatMessages = useCallback(async (chatId, targetFolder, nextMessages) => {
-      setTreeData(prev => ({
-        ...prev,
-        [targetFolder]: (prev[targetFolder] || []).map(c => (c.id === chatId ? { ...c, messages: nextMessages } : c))
-      }));
       try {
         const res = await window.SthenoNav.apiRequest('/api/vault/file', {
           method: 'PUT',
           body: JSON.stringify({ vault: vaultName, id: chatId, content: serializeChatMessages(nextMessages) })
         });
+        setTreeData(prev => ({
+          ...prev,
+          [targetFolder]: (prev[targetFolder] || []).map(c => (c.id === chatId ? { ...c, messages: nextMessages } : c))
+        }));
         if (res.diskQuota) setDiskQuota(res.diskQuota);
       } catch (err) {
         window.SthenoNav.showErrorToast(err);
+        throw err;
       }
     }, [vaultName]);
 
     /** Dispatches generation job for a prompt string */
-    const dispatchPrompt = useCallback(async (rawText, restoreInputOnError = true) => {
+    const dispatchPrompt = useCallback(async (rawText, restoreInputOnError = true, extraOpts = {}) => {
       const prompt = rawText.trim();
       if (!prompt) return;
       if (!inputParams.model) {
@@ -1521,6 +1551,7 @@
 
       const { targetFolder, structure, activeFileId } = resolveModeContext(config, activeCtx);
       const currentParam = (structure === 'chat' && activeFileId === 'new') ? '' : (activeFileId || '');
+      const truncateFrom = Number.isInteger(extraOpts.truncateFrom) ? extraOpts.truncateFrom : null;
 
       const dynamicParams = {};
       Object.keys(config.params || {}).forEach(k => {if (inputParams[k] !== undefined) dynamicParams[k] = inputParams[k];});
@@ -1540,14 +1571,23 @@
             agenda: inputParams.agenda || '',
             temperature: Number(inputParams.temperature ?? config.default_temperature ?? 1.0),
             thinking: supportsThinking ? (inputParams.thinking || 'default') : 'default',
+            truncate_from: truncateFrom,
             params: dynamicParams
           })
         });
 
+        const resolvedChatId = (structure === 'chat' && res.chat_id) ? res.chat_id : activeFileId;
+        const wasNewChat = (structure === 'chat' && !currentParam && Boolean(res.chat_id));
+
         if (restoreInputOnError) setPromptText("");
+        if (wasNewChat) {
+          setActiveCtx(ctx => ({ ...ctx, activeFiles: { ...ctx.activeFiles, [targetFolder]: resolvedChatId } }));
+          refreshTreeFromServer();
+        }
         if (structure === 'chat') {
           setOptimisticChat({
-            chatId: activeFileId,
+            chatId: resolvedChatId,
+            truncateFrom,
             messages: [
               { id: 'opt-u', role: 'user', text: prompt },
               { id: 'opt-ai', role: 'model', isLoading: true }
@@ -1560,7 +1600,8 @@
           [res.job_id]: {
             targetFolder,
             structure,
-            chatId: activeFileId,
+            chatId: resolvedChatId,
+            wasNewChat,
             hadCurrent: Boolean(currentParam),
             prompt: restoreInputOnError ? rawText : ''
           }
@@ -1572,18 +1613,23 @@
         }
         window.SthenoNav.showErrorToast(err);
       }
-    }, [config, activeCtx, vaultName, inputParams, flushPendingSave, updatePendingJobs]);
+    }, [config, activeCtx, vaultName, inputParams, flushPendingSave, updatePendingJobs, refreshTreeFromServer]);
 
     const handleSendPrompt = useCallback(() => dispatchPrompt(promptText, true), [dispatchPrompt, promptText]);
 
-    /** Cancels active generation job on the server and unlocks the UI immediately */
+    /** Cancels active generation job on the server and reconciles final job state */
     const handleStopGeneration = useCallback(async ({ jobId, lockKey, structure, chatId }) => {
       if (!jobId && !lockKey) return;
       try {
-        await window.SthenoNav.apiRequest('/api/generate/cancel', {
+        const res = await window.SthenoNav.apiRequest('/api/generate/cancel', {
           method: 'POST',
           body: JSON.stringify({ vault: vaultName, job_id: jobId || '', lock_key: lockKey || '' })
         });
+        if (res.status === 'success') {
+          await syncStatusFromServer();
+          return;
+        }
+        const jobInfo = jobId ? pendingJobsRef.current[jobId] : null;
         if (lockKey) {
           setActiveGenerations(prev => {
             const next = { ...prev };
@@ -1592,7 +1638,7 @@
           });
         }
         if (jobId) {
-          const savedPrompt = pendingJobsRef.current[jobId]?.prompt;
+          const savedPrompt = jobInfo?.prompt;
           if (savedPrompt) setPromptText(cur => (cur.trim() ? cur : savedPrompt));
           updatePendingJobs(prev => {
             if (!prev[jobId]) return prev;
@@ -1604,20 +1650,19 @@
         if (structure === 'chat') {
           setOptimisticChat(cur => (cur && cur.chatId === chatId ? null : cur));
         }
+        if (jobInfo?.wasNewChat) await refreshTreeFromServer();
         window.showToast?.('info', 'toast.info', 'toast.gen_stopped');
       } catch (err) {
         window.SthenoNav.showErrorToast(err);
       }
-    }, [vaultName, updatePendingJobs]);
+    }, [vaultName, updatePendingJobs, syncStatusFromServer, refreshTreeFromServer]);
 
-    /** Truncates chat from the regenerated turn onward and re-runs generation */
+    /** Re-runs generation from sthenoIdx - 1; disk history is truncated only upon model success */
     const handleRegenerateMessage = useCallback(async (chatId, targetFolder, messages, sthenoIdx) => {
       const userPrompt = messages[sthenoIdx - 1]?.text;
       if (!userPrompt) return;
-      const truncated = messages.slice(0, sthenoIdx - 1);
-      await handleSaveChatMessages(chatId, targetFolder, truncated);
-      await dispatchPrompt(userPrompt, false);
-    }, [handleSaveChatMessages, dispatchPrompt]);
+      await dispatchPrompt(userPrompt, false, { truncateFrom: sthenoIdx - 1 });
+    }, [dispatchPrompt]);
 
     /** Moves a wiki file or folder to another folder/root via POST /api/vault/move */
     const handleMoveItem = useCallback(async (sourceId, targetParentId) => {
