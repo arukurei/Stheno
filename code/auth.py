@@ -169,7 +169,10 @@ def update_user(user_id: int, username: str = "", email: str = "", new_password:
             _validate_password(new_password)
             next_hash = hash_password(new_password)
 
-        conn.execute("UPDATE users SET username = ?, email = ?, password_hash = ? WHERE id = ?", (next_user, next_email, next_hash, user_id))
+        try:
+            conn.execute("UPDATE users SET username = ?, email = ?, password_hash = ? WHERE id = ?",(next_user, next_email, next_hash, user_id))
+        except sqlite3.IntegrityError as exc:
+            raise NameCollisionError(next_user, "account") from exc
         return {"id": user_id, "username": next_user, "email": next_email}
 
 
