@@ -118,8 +118,15 @@ def update_yaml_field(path: Path, field: str, value) -> None:
     meta_raw = m.group(1)
     pattern = re.compile(rf"^([ \t]*{re.escape(field)}[ \t]*:[ \t]*).*$", re.MULTILINE)
 
-    if pattern.search(meta_raw):
-        new_meta_raw = pattern.sub(lambda match: match.group(1) + safe_value, meta_raw, count=1)
+    if match := pattern.search(meta_raw):
+        after_colon = meta_raw[match.end(1):match.end()].strip()
+        if not after_colon or after_colon.startswith(("#", "|", ">", "[", "{")):
+            meta, body = prompts.parse_frontmatter(text)
+            if "_yaml_error" not in meta:
+                meta[field] = value
+                write_with_frontmatter(path, meta, body)
+                return
+        new_meta_raw = pattern.sub(lambda mm: mm.group(1) + safe_value, meta_raw, count=1)
     else:
         prefix = meta_raw.rstrip("\r\n")
         new_meta_raw = f"{prefix}\n{field}: {safe_value}\n" if prefix else f"{field}: {safe_value}\n"
@@ -209,7 +216,10 @@ def _next_dated_path(target_dir: Path) -> Path:
 def resolve_next_chat_path(ctx: VaultContext, target_folder: str) -> Path:
     chat_dir = ctx.resolve_subpath(target_folder)
     chat_dir.mkdir(parents=True, exist_ok=True)
-    return _next_dated_path(chat_dir)
+    with _get_draft_lock(ctx.vault_path):
+        chat_file = _next_dated_path(chat_dir)
+        chat_file.write_text("[]\n", encoding="utf-8")
+        return chat_file
 
 
 def get_all_drafts(ctx: VaultContext) -> list[Path]:
