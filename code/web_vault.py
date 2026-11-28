@@ -212,9 +212,18 @@ def build_vault_tree(ctx: vault.VaultContext) -> dict[str, list[dict]]:
     return tree
 
 
+def resolve_editable_item(ctx: vault.VaultContext, rel_path: str) -> Path:
+    """Резолвит путь элемента внутри раздела волта, запрещая корневые, скрытые и системные пути (logs/)."""
+    target = ctx.resolve_subpath(rel_path)
+    rel_parts = target.relative_to(ctx.vault_path).parts
+    if len(rel_parts) < 2 or vault.is_hidden_or_system_parts(rel_parts):
+        raise ValidationError("Доступ к корневому разделу или системным путям запрещён.", code=1014)
+    return target
+
+
 def save_manual_file_content(ctx: vault.VaultContext, rel_path: str, new_body: str, user_id: int | None = None) -> None:
     """Сохраняет отредактированный текст из браузера на диск, сохраняя исходный YAML frontmatter."""
-    target_path = ctx.resolve_subpath(rel_path)
+    target_path = resolve_editable_item(ctx, rel_path)
     if not target_path.exists() or not target_path.is_file(): raise ItemNotFoundError(rel_path)
 
     existing_text = target_path.read_text(encoding="utf-8").lstrip("\ufeff")
@@ -259,11 +268,10 @@ def move_vault_item(ctx: vault.VaultContext, source_rel: str, target_parent_rel:
     Перемещает файл или папку в другую директорию того же корневого раздела.
     Защищает от path traversal, циклов (папка в саму себя) и коллизий имён.
     """
-    source = ctx.resolve_subpath(source_rel)
+    source = resolve_editable_item(ctx, source_rel)
     if not source.exists(): raise ItemNotFoundError(source_rel)
 
     rel_parts = source.relative_to(ctx.vault_path).parts
-    if len(rel_parts) < 2: raise ValidationError("Нельзя перемещать корневой раздел хранилища.", code=1011)
     root_folder = rel_parts[0]
     section_root = (ctx.vault_path / root_folder).resolve()
 
@@ -274,6 +282,7 @@ def move_vault_item(ctx: vault.VaultContext, source_rel: str, target_parent_rel:
         dest_candidate = ctx.resolve_subpath(clean_target)
         if not dest_candidate.exists(): raise ItemNotFoundError(clean_target)
         dest_dir = dest_candidate if dest_candidate.is_dir() else dest_candidate.parent
+        if vault.is_hidden_or_system_parts(dest_dir.relative_to(ctx.vault_path).parts): raise ValidationError("Перемещение в скрытую или системную папку запрещено.", code=1011)
 
     if dest_dir != section_root and section_root not in dest_dir.parents: raise ValidationError("Перемещение между разными разделами запрещено.", code=1011)
 
