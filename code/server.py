@@ -1,9 +1,3 @@
-"""
-Веб-сервер Stheno (FastAPI REST API + раздача статики Stheno site/).
-Связывает фронтенд с файловым движком vault.py, блокировками locks.py и генерацией pipeline.py.
-Запуск из папки code/: uvicorn server:app --reload --port 8000
-"""
-
 import io
 import sys
 import copy
@@ -15,6 +9,7 @@ import zipfile
 import threading
 from typing import Any
 from pathlib import Path
+from urllib.parse import quote
 
 CODE_DIR = Path(__file__).resolve().parent  # Добавляем папку code/ в sys.path, чтобы работали соседние импорты при запуске из корня проекта
 if str(CODE_DIR) not in sys.path: sys.path.insert(0, str(CODE_DIR))
@@ -58,7 +53,7 @@ async def stheno_error_handler(_request: Request, exc: SthenoError):
     return JSONResponse(status_code=exc.status_code, content=exc.to_dict())
 
 
-#region Models (Pydantic Schemas)
+#region blue Models (Pydantic Schemas)
 class FileSaveRequest(BaseModel):
     vault: str = "Vault_1"
     id: str
@@ -110,6 +105,7 @@ class GenerateRequest(BaseModel):
     agenda: str = ""
     temperature: float = Field(default_factory=prompts.get_default_temperature)
     thinking: str = "default"
+    truncate_from: int | None = None
     params: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -162,7 +158,7 @@ class VaultImportFile(BaseModel):
 class VaultImportRequest(BaseModel):
     name: str = "Imported_Vault"
     files: list[VaultImportFile] = Field(default_factory=list)
-#endregion
+#endregion blue
 
 
 def _require_user(request: Request) -> dict:
@@ -214,7 +210,7 @@ async def _web_generation_worker(job_id: str, ctx: vault.VaultContext, plan: dic
     finally: WEB_TASKS.pop(job_id, None)
 
 
-#region API Endpoints
+#region green API Endpoints
 @app.post("/api/register")
 def register_account(req: RegisterRequest, response: Response):
     user = auth.register_user(req.username, req.email, req.password)
@@ -251,12 +247,29 @@ def update_account_settings(req: AccountSettingsRequest, request: Request):
 
 
 @app.post("/api/account/delete")
-def delete_account(req: DeleteAccountRequest, request: Request, response: Response):
-    user = _require_user(request)
+async def delete_account(req: DeleteAccountRequest, request: Request, response: Response):
+    user = await asyncio.to_thread(_require_user, request)
     if (req.confirm_delete or "").strip() != "delete": raise ValidationError("Введите 'delete' для подтверждения.", code=1025)
-    user_root = web_vault.get_user_vaults_root(user["id"])
-    if user_root.exists(): shutil.rmtree(user_root)
-    auth.delete_user(user["id"])
+
+    # Отменяем и дожидаемся всех активных задач пользователя до удаления папки с диска
+    while True:
+        with WEB_JOBS_LOCK:
+            tasks = [
+                WEB_TASKS[jid] for jid, info in WEB_JOBS.items()
+                if info.get("user_id") == user["id"] and jid in WEB_TASKS and not WEB_TASKS[jid].done()
+            ]
+        if not tasks: break
+        for t in tasks: t.cancel()
+        await asyncio.wait(tasks)
+
+    def _cleanup():
+        user_root = web_vault.get_user_vaults_root(user["id"])
+        if user_root.exists(): shutil.rmtree(user_root)
+        auth.delete_user(user["id"])
+
+    await asyncio.to_thread(_cleanup)
+    with WEB_JOBS_LOCK:
+        for jid in [k for k, v in WEB_JOBS.items() if v.get("user_id") == user["id"]]: del WEB_JOBS[jid]
     response.delete_cookie(key=auth.SESSION_COOKIE_NAME, path="/")
     return {"status": "ok"}
 
@@ -636,7 +649,7 @@ def get_vault_status(request: Request, vault_name: str = "Vault_1"):
             }
 
     return {"active_locks": active_locks, "jobs": vault_jobs}
-#endregion
+#endregion green
 
 
 @app.middleware("http")
