@@ -50,6 +50,17 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str)
 
     if (not new_if_empty or has_focus_context) and (not current_path or not current_path.exists()): raise CurrentRequiredError(mode)
 
+    is_new_chat = False
+    if output_type == "chat" and (not current_path or not current_path.exists()):
+        current_path = vault.resolve_next_chat_path(ctx, target_folder)
+        is_new_chat = True
+
+    raw_truncate = meta.get("truncate_from")
+    try:
+        truncate_from = int(raw_truncate) if raw_truncate is not None and int(raw_truncate) >= 0 else None
+    except (TypeError, ValueError):
+        truncate_from = None
+
     current_text = ""
     focus_slots = []
     focus_type = mode_settings.get("focus_type", "text")
@@ -83,6 +94,8 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str)
         "required_context": required_context,
         "target_key": target_key,
         "lock_type": lock_type,
+        "is_new_chat": is_new_chat,
+        "truncate_from": truncate_from,
         "pinned_files": prompts.fm_list(meta.get("pinned_files")),
         "agenda": prompts.fm_str(meta.get("agenda")),
         }
@@ -122,6 +135,7 @@ def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list
         if folder_text: bg_blocks.append(f"<canonical_{ctx_key}>\n{folder_text}\n</canonical_{ctx_key}>")
 
     history_messages = _load_chat_history(current_path) if "history" in required_context else []
+    if plan.get("truncate_from") is not None: history_messages = history_messages[:plan["truncate_from"]]
 
     active_blocks = []
     if "current" in required_context and plan["current_text"]:
@@ -157,6 +171,7 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
         chat_file.parent.mkdir(parents=True, exist_ok=True)
 
         messages = _load_chat_history(chat_file)
+        if plan.get("truncate_from") is not None: messages = messages[:plan["truncate_from"]]
         messages.append({"role": "user", "text": plan["user_text"]})
         messages.append({"role": "model", "text": clean_ai})
         chat_file.write_text(json.dumps(messages, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -245,16 +260,23 @@ async def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id:
             log_entry["raw_response_text"] = ai_out
             log_entry["latency_ms"] = latency_ms
 
-            output_path_str, draft_id = await asyncio.to_thread(_save_generation_output, ctx, plan, ai_out or "")
+            save_future = asyncio.ensure_future(asyncio.to_thread(_save_generation_output, ctx, plan, ai_out or ""))
+            while not save_future.done():
+                try: await asyncio.shield(save_future)
+                except asyncio.CancelledError: pass
+            output_path_str, draft_id = save_future.result()
             log_entry["output_path"] = output_path_str
         except asyncio.CancelledError:
             log_entry["error"] = "Cancelled by user"
+            if plan.get("is_new_chat") and plan.get("current_path"): plan["current_path"].unlink(missing_ok=True)
             raise
         except SthenoError as e:
             log_entry["error"] = e.message
+            if plan.get("is_new_chat") and plan.get("current_path"): plan["current_path"].unlink(missing_ok=True)
             raise
         except Exception as e:
             log_entry["error"] = str(e)
+            if plan.get("is_new_chat") and plan.get("current_path"): plan["current_path"].unlink(missing_ok=True)
             raise GeminiFatalError(str(e)) from e
         finally:
             await asyncio.shield(asyncio.to_thread(_persist_generation_logs, ctx, settings_dict, log_entry, plan["mode"]))
