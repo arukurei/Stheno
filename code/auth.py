@@ -107,7 +107,10 @@ def register_user(username: str, email: str, password: str) -> dict:
             if exists["username"].lower() == clean_user.lower(): raise NameCollisionError(clean_user, "username")
             raise NameCollisionError(clean_email, "email")
 
-        cur = conn.execute("INSERT INTO users (username, email, password_hash, created_at) VALUES (?, ?, ?, ?)", (clean_user, clean_email, pw_hash, now))
+        try:
+            cur = conn.execute("INSERT INTO users (username, email, password_hash, created_at) VALUES (?, ?, ?, ?)", (clean_user, clean_email, pw_hash, now))
+        except sqlite3.IntegrityError as exc:
+            raise NameCollisionError(clean_user, "account") from exc
         return {"id": cur.lastrowid, "username": clean_user, "email": clean_email}
 
 
