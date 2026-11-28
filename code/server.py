@@ -348,10 +348,11 @@ def export_user_vault(request: Request, vault_name: str = "Vault_1"):
         for p in ctx.vault_path.rglob("*"):
             if vault.is_visible_file(ctx, p): zf.write(p, arcname=p.relative_to(ctx.vault_path).as_posix())
     buf.seek(0)
+    utf8_name = quote(f"{ctx.vault_path.name}.zip", safe="")
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{ctx.vault_path.name}.zip"'},
+        headers={"Content-Disposition": f'attachment; filename="vault.zip"; filename*=UTF-8\'\'{utf8_name}'},
         )
 
 
@@ -404,7 +405,7 @@ def save_file_content(req: FileSaveRequest, request: Request):
     """Сохраняет ручные изменения текста документа из редактора на диск."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = ctx.resolve_subpath(req.id)
+    target = web_vault.resolve_editable_item(ctx, req.id)
     locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
     web_vault.save_manual_file_content(ctx, req.id, req.content, user_id=user["id"])
     return {"status": "ok", "diskQuota": web_vault.build_quota_payload(ctx, user["id"])}
@@ -415,6 +416,13 @@ def create_file(req: CreateFileRequest, request: Request):
     """Создает новый пустой файл в песочнице волта."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+    tf_path = ctx.resolve_subpath(req.target_folder)
+    if vault.is_hidden_or_system_parts(tf_path.relative_to(ctx.vault_path).parts):
+        raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
+    if req.parent_id and req.parent_id != f"{req.target_folder}-root":
+        parent_path = ctx.resolve_subpath(req.parent_id)
+        if vault.is_hidden_or_system_parts(parent_path.relative_to(ctx.vault_path).parts):
+            raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
     web_vault.ensure_storage_quota(ctx, user_id=user["id"])
     created = web_vault.create_manual_file(ctx, req.parent_id, req.target_folder, req.structure)
     return {
@@ -435,6 +443,8 @@ def create_folder(req: CreateFolderRequest, request: Request):
     is_root = (not req.parent_id) or (req.parent_id == f"{req.target_folder}-root")
     base_dir = ctx.resolve_subpath(req.target_folder if is_root else req.parent_id)
     if base_dir.is_file(): base_dir = base_dir.parent
+    if vault.is_hidden_or_system_parts(base_dir.relative_to(ctx.vault_path).parts):
+        raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
 
     new_dir = vault.resolve_inside_dir(base_dir, safe_name)
     if new_dir.exists(): raise NameCollisionError(safe_name, new_dir.relative_to(ctx.vault_path).as_posix())
@@ -448,7 +458,7 @@ def rename_item(req: RenameItemRequest, request: Request):
     """Переименовывает файл или папку с защитой от перезаписи и path traversal."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = ctx.resolve_subpath(req.id)
+    target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
 
@@ -468,7 +478,7 @@ def move_item(req: MoveItemRequest, request: Request):
     """Перемещает файл или папку внутри раздела с проверкой активных блокировок."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = ctx.resolve_subpath(req.id)
+    target = web_vault.resolve_editable_item(ctx, req.id)
     locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
 
     moved = web_vault.move_vault_item(ctx, req.id, req.target_parent_id)
@@ -480,7 +490,7 @@ def copy_item(req: ItemActionRequest, request: Request):
     """Создает дубликат файла в той же папке (со сбросом флага canon)."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = ctx.resolve_subpath(req.id)
+    target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Копирование поддерживается только для файлов.", code=1012)
 
@@ -513,7 +523,7 @@ def delete_item(req: ItemActionRequest, request: Request):
     """Безопасно удаляет файл или папку внутри волта."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = ctx.resolve_subpath(req.id)
+    target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
 
@@ -530,7 +540,7 @@ def canonize_item(req: ItemActionRequest, request: Request):
     """Переключает статус канона (canon: true <-> false) с сохранением инвариантов раздела."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
-    target = ctx.resolve_subpath(req.id)
+    target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Канонизировать можно только файл.", code=1012)
     locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
