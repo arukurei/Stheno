@@ -569,42 +569,47 @@ async def start_generation(req: GenerateRequest, request: Request):
             "agenda": req.agenda,
             "temperature": req.temperature,
             "thinking": req.thinking,
+            "truncate_from": req.truncate_from,
             "pinned_files": [],
             **req.params,
             }
         plan = pipeline.prepare_generation_plan(ctx, meta, req.prompt)
-        return ctx, plan
+        return user, ctx, plan
 
-    ctx, plan = await asyncio.to_thread(_prepare)
+    user, ctx, plan = await asyncio.to_thread(_prepare)
 
     job_id = str(uuid.uuid4())
     target_key = plan["target_key"]
     lock_type = plan["lock_type"]
-    locks.acquire_lock(str(ctx.vault_path), target_key, lock_type, owner_id=job_id)
+    chat_id = plan["current_path"].relative_to(ctx.vault_path).as_posix() if (plan["output_type"] == "chat" and plan.get("current_path")) else ""
 
     try:
+        locks.acquire_lock(str(ctx.vault_path), target_key, lock_type, owner_id=job_id)
         with WEB_JOBS_LOCK:
             WEB_JOBS[job_id] = {
+                "user_id": user["id"],
                 "vault": str(ctx.vault_path),
                 "status": "running",
                 "lock_key": target_key,
                 "mode": req.mode,
                 "structure": plan["structure"],
                 "target_folder": plan["target_folder"],
+                "chat_id": chat_id,
                 }
         WEB_TASKS[job_id] = asyncio.create_task(_web_generation_worker(job_id, ctx, plan))
     except Exception:
         WEB_TASKS.pop(job_id, None)
         with WEB_JOBS_LOCK: WEB_JOBS.pop(job_id, None)
         locks.release_lock(str(ctx.vault_path), target_key, job_id)
+        if plan.get("is_new_chat") and plan.get("current_path"): plan["current_path"].unlink(missing_ok=True)
         raise
 
-    return {"job_id": job_id, "lock_key": target_key}
+    return {"job_id": job_id, "lock_key": target_key, "chat_id": chat_id}
 
 
 @app.post("/api/generate/cancel")
 async def cancel_generation(req: CancelGenerationRequest, request: Request):
-    """Немедленно отменяет активную задачу генерации и освобождает блокировку."""
+    """Отменяет активную задачу генерации и ждёт её завершения (блокировка снимается только в execute_generation)."""
     def _resolve():
         user = _require_user(request)
         return web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
@@ -623,18 +628,19 @@ async def cancel_generation(req: CancelGenerationRequest, request: Request):
 
         job_info = WEB_JOBS.get(target_job_id) if target_job_id else None
         if not job_info or job_info.get("vault") != vault_str: return {"status": "not_found"}
+        task = WEB_TASKS.get(target_job_id)
 
-        if not target_lock_key: target_lock_key = job_info.get("lock_key") or ""
+    if task and not task.done():
+        task.cancel()
+        await asyncio.wait([task])
 
-        if job_info.get("status") == "running":
-            job_info["status"] = "cancelled"
-            job_info["finished_at"] = time.monotonic()
-
-    locks.release_lock(vault_str, target_lock_key, target_job_id)
-    task = WEB_TASKS.get(target_job_id)
-    if task and not task.done(): task.cancel()
-
-    return {"status": "cancelled", "job_id": target_job_id}
+    with WEB_JOBS_LOCK:
+        final_info = WEB_JOBS.get(target_job_id) or {}
+        return {
+            "status": final_info.get("status", "cancelled"),
+            "job_id": target_job_id,
+            "output_path": final_info.get("output_path"),
+            }
 
 
 @app.get("/api/status")
@@ -675,3 +681,7 @@ async def nocache_middleware(request: Request, call_next):
 
 # Монтируем статику сайта ПОСЛЕ всех /api маршрутов
 if SITE_DIR.exists(): app.mount("/", StaticFiles(directory=str(SITE_DIR), html=True), name="site")
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000, workers=1)
