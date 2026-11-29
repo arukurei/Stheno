@@ -1,0 +1,940 @@
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import {
+  fetchConfig,
+  fetchModels,
+  fetchVaultTree,
+  fetchVaultStatus,
+  saveVaultSettings,
+  saveFileContent,
+  createVaultFile,
+  createVaultFolder,
+  renameVaultItem,
+  moveVaultItem,
+  copyVaultItem,
+  deleteVaultItem,
+  canonizeVaultItem,
+  startGeneration,
+  cancelGeneration,
+  showErrorToast,
+  showToast,
+} from '../api/client';
+import {
+  buildDefaultActiveFiles,
+  findNodeDeep,
+  sanitizeActiveFiles,
+  updateNodeContentDeep,
+  collectFolderIds,
+  resolveOptionsList,
+  serializeChatMessages,
+  resolveRootModeFromSection,
+  resolveModeContext,
+} from '../utils/workspaceUtils';
+
+const readInitialPendingJobs = (storageKey) => {
+  try {
+    const raw = sessionStorage.getItem(storageKey);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * Инкапсулирует состояние воркспейса, API-синхронизацию, автосохранение, поллинг и URL-навигацию.
+ */
+export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }) => {
+  const [config, setConfig] = useState(null);
+  const [treeData, setTreeData] = useState({});
+  const [collapsedFolders, setCollapsedFolders] = useState([]);
+  const collapsedSet = useMemo(() => new Set(collapsedFolders), [collapsedFolders]);
+  const [diskQuota, setDiskQuota] = useState({ usedMB: 0, totalMB: 10 });
+  const [inputParams, setInputParams] = useState({ apiKey: '', agenda: '' });
+  const [promptText, setPromptText] = useState('');
+  const [activeCtx, setActiveCtx] = useState({ rootModeKey: '', activeModeKey: '', activeFiles: {} });
+
+  const jobsStorageKey = `stheno_jobs_${vaultName}`;
+  const initialPendingJobs = useMemo(() => readInitialPendingJobs(jobsStorageKey), [jobsStorageKey]);
+
+  const [activeGenerations, setActiveGenerations] = useState({});
+  const [pendingJobs, setPendingJobs] = useState(initialPendingJobs);
+  const pendingJobsRef = useRef(initialPendingJobs);
+  const [optimisticChat, setOptimisticChat] = useState(null);
+  const [userId, setUserId] = useState(null);
+  const [rememberKey, setRememberKey] = useState(false);
+  const [isApiKeyError, setIsApiKeyError] = useState(false);
+
+  const saveTimerRef = useRef(null);
+  const pendingSaveRef = useRef(null);
+  const settingsSaveTimerRef = useRef(null);
+  const lastSavedSettingsRef = useRef('');
+  const skipNextDropRefreshRef = useRef(false);
+  const keyDebounceRef = useRef(null);
+  const lastCheckedKeyRef = useRef('');
+  const apiKeyRef = useRef('');
+  apiKeyRef.current = inputParams.apiKey || '';
+
+  const configRef = useRef(null);
+  configRef.current = config;
+  const treeRef = useRef({});
+  treeRef.current = treeData;
+  const activeCtxRef = useRef(activeCtx);
+  activeCtxRef.current = activeCtx;
+  const onRouteSyncRef = useRef(onRouteSync);
+  onRouteSyncRef.current = onRouteSync;
+  const urlSectionRef = useRef(urlSection);
+  urlSectionRef.current = urlSection;
+  const urlFileRef = useRef(urlFile);
+  urlFileRef.current = urlFile;
+
+  const baseModelsRef = useRef([]);
+  const foldersCollapsedRef = useRef(false);
+  const activeFolderRef = useRef('');
+  if (config) activeFolderRef.current = resolveModeContext(config, activeCtx).targetFolder;
+
+  const revealInFolders = useCallback((fileId) => {
+    if (!fileId) return;
+    const section = fileId.split('/')[0];
+    setCollapsedFolders((prev) =>
+      prev.filter((folderId) => folderId !== `${section}-root` && !fileId.startsWith(`${folderId}/`))
+    );
+  }, []);
+
+  const updatePendingJobs = useCallback((updater) => {
+    const next = typeof updater === 'function' ? updater(pendingJobsRef.current) : updater;
+    pendingJobsRef.current = next;
+    setPendingJobs(next);
+    try {
+      if (Object.keys(next).length > 0) sessionStorage.setItem(jobsStorageKey, JSON.stringify(next));
+      else sessionStorage.removeItem(jobsStorageKey);
+    } catch {
+      // Игнорируем переполнение/блокировку sessionStorage
+    }
+  }, [jobsStorageKey]);
+
+  const getApiKeyStorageName = useCallback(
+    (uid) => (uid ? `stheno_key_u${uid}_${vaultName}` : null),
+    [vaultName]
+  );
+
+  const persistApiKey = useCallback((uid, val, shouldRemember) => {
+    const storageKey = getApiKeyStorageName(uid);
+    if (!storageKey) return;
+    const trimmed = (val || '').trim();
+    localStorage.removeItem(storageKey);
+    sessionStorage.removeItem(storageKey);
+    if (!trimmed) return;
+    (shouldRemember ? localStorage : sessionStorage).setItem(storageKey, trimmed);
+  }, [getApiKeyStorageName]);
+
+  const syncRouteForCtx = useCallback((cfg, nextCtx, replace = false) => {
+    if (!cfg || !nextCtx?.rootModeKey) return;
+    const { targetFolder, structure, activeFileId } = resolveModeContext(cfg, nextCtx);
+    const urlTargetFile = structure === 'chat'
+      ? (activeFileId && activeFileId !== 'new' ? activeFileId : null)
+      : (activeFileId || null);
+    onRouteSyncRef.current?.(nextCtx.rootModeKey, urlTargetFile, { replace });
+    if (targetFolder && urlTargetFile) revealInFolders(urlTargetFile);
+  }, [revealInFolders]);
+
+  /** Синхронизирует список моделей и валидирует текущую модель при смене/проверке ключа. */
+  const verifyAndSyncModels = useCallback(async (rawKey) => {
+    const trimmed = (rawKey || '').trim();
+    const baseModels = baseModelsRef.current;
+    const baseDefault = baseModels[0] || '';
+
+    const rollbackToBase = () => {
+      setConfig((prev) => (prev ? { ...prev, models: baseModels, thinking_models: null } : prev));
+      setInputParams((prev) => ((!prev.model || !baseModels.includes(prev.model)) ? { ...prev, model: baseDefault } : prev));
+    };
+
+    if (!trimmed) {
+      lastCheckedKeyRef.current = '';
+      setIsApiKeyError(false);
+      rollbackToBase();
+      return;
+    }
+
+    if (trimmed === lastCheckedKeyRef.current) return;
+    lastCheckedKeyRef.current = trimmed;
+
+    try {
+      const res = await fetchModels(trimmed);
+      const models = Array.isArray(res.models) ? res.models : baseModels;
+      const resolvedDefault = res.default_model || models[0] || '';
+      const thinkingModels = Array.isArray(res.thinking_models) ? res.thinking_models : null;
+
+      setIsApiKeyError(false);
+      setConfig((prev) => (prev ? { ...prev, models, thinking_models: thinkingModels } : prev));
+      setInputParams((prev) => {
+        const nextModel = (!prev.model || !models.includes(prev.model)) ? resolvedDefault : prev.model;
+        const nextThinking = (thinkingModels && !thinkingModels.includes(nextModel)) ? 'default' : prev.thinking;
+        if (nextModel === prev.model && nextThinking === prev.thinking) return prev;
+        return { ...prev, model: nextModel, thinking: nextThinking };
+      });
+    } catch (err) {
+      setIsApiKeyError(true);
+      rollbackToBase();
+      showErrorToast(err);
+    }
+  }, []);
+
+  const handleApiKeyChange = useCallback((val) => {
+    const trimmed = val.trim();
+    setIsApiKeyError(false);
+    setInputParams((prev) => ({ ...prev, apiKey: val }));
+    persistApiKey(userId, val, rememberKey);
+
+    clearTimeout(keyDebounceRef.current);
+    if (!trimmed) {
+      verifyAndSyncModels('');
+      return;
+    }
+    keyDebounceRef.current = setTimeout(() => verifyAndSyncModels(trimmed), 700);
+  }, [verifyAndSyncModels, persistApiKey, userId, rememberKey]);
+
+  const handleToggleRememberKey = useCallback((checked) => {
+    setRememberKey(checked);
+    persistApiKey(userId, inputParams.apiKey, checked);
+  }, [persistApiKey, userId, inputParams.apiKey]);
+
+  const handleApiKeyCommit = useCallback((val) => {
+    clearTimeout(keyDebounceRef.current);
+    verifyAndSyncModels(val);
+  }, [verifyAndSyncModels]);
+
+  const refreshTreeFromServer = useCallback(async (revealFileId = null) => {
+    try {
+      const res = await fetchVaultTree(vaultName);
+      const nextTree = res.treeData || {};
+      setTreeData(nextTree);
+      if (revealFileId) revealInFolders(revealFileId);
+      if (configRef.current) {
+        setActiveCtx((prev) => ({
+          ...prev,
+          activeFiles: sanitizeActiveFiles(configRef.current, prev.activeFiles, nextTree),
+        }));
+      }
+      if (res.diskQuota) setDiskQuota(res.diskQuota);
+    } catch (err) {
+      showErrorToast(err);
+    }
+  }, [vaultName, revealInFolders]);
+
+  const syncStatusFromServer = useCallback(async () => {
+    try {
+      const res = await fetchVaultStatus(vaultName);
+      const nextLocks = {};
+      (res.active_locks || []).forEach((l) => { nextLocks[l.target_key] = l.job_id || true; });
+      setActiveGenerations(nextLocks);
+
+      const serverJobs = res.jobs || {};
+      const prevJobs = pendingJobsRef.current;
+      const remaining = {};
+      let shouldRefreshTree = false;
+      let revealedPath = null;
+      let jobsChanged = false;
+
+      Object.entries(prevJobs).forEach(([jid, localInfo]) => {
+        const sj = serverJobs[jid];
+        if (!sj) {
+          if (Object.keys(nextLocks).length > 0) {
+            remaining[jid] = localInfo;
+          } else {
+            jobsChanged = true;
+            if (localInfo.structure === 'chat') setOptimisticChat(null);
+          }
+          return;
+        }
+        if (sj.status === 'running') {
+          remaining[jid] = localInfo;
+          return;
+        }
+
+        jobsChanged = true;
+        if (sj.status === 'cancelled') {
+          if (localInfo.structure === 'chat') setOptimisticChat(null);
+          if (localInfo.wasNewChat) shouldRefreshTree = true;
+          if (localInfo.prompt) setPromptText((cur) => (cur.trim() ? cur : localInfo.prompt));
+          return;
+        }
+
+        shouldRefreshTree = true;
+        if (sj.status === 'success') {
+          if (localInfo.structure === 'chat') setOptimisticChat(null);
+          if (sj.output_path) {
+            revealedPath = sj.output_path;
+            const cfg = configRef.current;
+            const curCtx = activeCtxRef.current;
+            const nextCtx = {
+              ...curCtx,
+              activeFiles: { ...curCtx.activeFiles, [localInfo.targetFolder]: sj.output_path },
+            };
+            setActiveCtx(nextCtx);
+            if (cfg) {
+              const curFolder = resolveModeContext(cfg, curCtx).targetFolder;
+              if (curFolder === localInfo.targetFolder) {
+                syncRouteForCtx(cfg, nextCtx, true);
+              }
+            }
+          }
+          const isChatActive = sj.output_type === 'chat' && activeFolderRef.current === localInfo.targetFolder;
+          if (!isChatActive) {
+            const msgKey = (sj.output_type !== 'chat' && localInfo.hadCurrent) ? 'toast.file_updated' : 'toast.gen_complete';
+            showToast('success', 'toast.success', msgKey);
+          }
+        } else if (sj.status === 'error') {
+          if (localInfo.structure === 'chat') setOptimisticChat(null);
+          if (localInfo.wasNewChat) shouldRefreshTree = true;
+          if (localInfo.prompt) setPromptText((cur) => (cur.trim() ? cur : localInfo.prompt));
+          if (sj.error?.error_id === 1004) setIsApiKeyError(true);
+          if (sj.error?.error_id === 1017 && apiKeyRef.current.trim()) {
+            lastCheckedKeyRef.current = '';
+            verifyAndSyncModels(apiKeyRef.current);
+          }
+          showErrorToast(sj.error);
+        }
+      });
+
+      if (jobsChanged) {
+        skipNextDropRefreshRef.current = true;
+        updatePendingJobs(remaining);
+      }
+      if (shouldRefreshTree) refreshTreeFromServer(revealedPath);
+    } catch {
+      // Игнорируем транзиентные ошибки поллинга
+    }
+  }, [vaultName, refreshTreeFromServer, updatePendingJobs, verifyAndSyncModels, syncRouteForCtx]);
+
+  // Начальная загрузка конфига, дерева волта и активных генераций
+  useEffect(() => {
+    let cancelled = false;
+
+    const init = async () => {
+      try {
+        const [cfg, treeRes] = await Promise.all([fetchConfig(), fetchVaultTree(vaultName)]);
+        if (cancelled) return;
+
+        const savedState = treeRes.vaultSettings || {};
+        const loadedTree = treeRes.treeData || {};
+        setTreeData(loadedTree);
+        if (Array.isArray(savedState.collapsedFolders)) setCollapsedFolders(savedState.collapsedFolders);
+        if (treeRes.diskQuota) setDiskQuota(treeRes.diskQuota);
+
+        const uid = treeRes.user?.id || null;
+        setUserId(uid);
+
+        const defaultFiles = buildDefaultActiveFiles(cfg);
+        const savedCtx = savedState?.activeCtx;
+        const firstRoot = Object.keys(cfg.modes || {}).find((k) => !cfg.modes[k].parent) || '';
+
+        let baseCtx;
+        if (savedCtx && cfg.modes?.[savedCtx.rootModeKey]) {
+          baseCtx = {
+            ...savedCtx,
+            activeFiles: sanitizeActiveFiles(cfg, { ...defaultFiles, ...(savedCtx.activeFiles || {}) }, loadedTree),
+          };
+        } else {
+          baseCtx = {
+            rootModeKey: firstRoot,
+            activeModeKey: firstRoot,
+            activeFiles: sanitizeActiveFiles(cfg, defaultFiles, loadedTree),
+          };
+        }
+
+        // При открытии прямой ссылки вида #/workspace/:vault/:section?file=... URL имеет приоритет
+        const resolvedUrlRoot = resolveRootModeFromSection(cfg, urlSectionRef.current);
+        if (resolvedUrlRoot) {
+          const urlMode = cfg.modes[resolvedUrlRoot];
+          const tf = urlMode?.target_folder || '';
+          const structure = urlMode?.structure || 'sequence';
+          const nextActiveFiles = { ...baseCtx.activeFiles };
+
+          if (tf) {
+            const candidateFile = urlFileRef.current;
+            if (candidateFile) {
+              const nodes = loadedTree[tf] || [];
+              const exists = structure === 'chat'
+                ? nodes.some((c) => c.id === candidateFile)
+                : findNodeDeep(nodes, candidateFile)?.type === 'file';
+              nextActiveFiles[tf] = exists ? candidateFile : (structure === 'chat' ? 'new' : null);
+            } else {
+              nextActiveFiles[tf] = structure === 'chat' ? 'new' : null;
+            }
+          }
+
+          baseCtx = {
+            rootModeKey: resolvedUrlRoot,
+            activeModeKey: baseCtx.rootModeKey === resolvedUrlRoot ? baseCtx.activeModeKey : resolvedUrlRoot,
+            activeFiles: nextActiveFiles,
+          };
+        }
+
+        setActiveCtx(baseCtx);
+
+        const baseModels = resolveOptionsList(cfg, 'model');
+        baseModelsRef.current = baseModels;
+
+        const storageKey = uid ? `stheno_key_u${uid}_${vaultName}` : null;
+        const localKey = storageKey ? (localStorage.getItem(storageKey) || '') : '';
+        const sessKey = storageKey ? (sessionStorage.getItem(storageKey) || '') : '';
+        const storedKey = localKey || sessKey;
+        setRememberKey(Boolean(localKey));
+
+        const defaults = { apiKey: storedKey, agenda: '' };
+        if (cfg.params) {
+          Object.entries(cfg.params).forEach(([k, pCfg]) => {
+            const val = pCfg?.default ?? '';
+            defaults[k] = val === 'auto' ? (resolveOptionsList(cfg, k)[0] || '') : val;
+          });
+        }
+        defaults.model = cfg.default_model || baseModels[0] || '';
+        defaults.temperature = cfg.default_temperature ?? 1.0;
+        defaults.thinking = (cfg.thinking_levels && cfg.thinking_levels[0]) || 'default';
+
+        const mergedParams = { ...defaults, ...(savedState?.inputParams || {}), apiKey: storedKey };
+        if (!storedKey && mergedParams.model && !baseModels.includes(mergedParams.model)) {
+          mergedParams.model = defaults.model;
+        }
+        if (cfg.thinking_levels && !cfg.thinking_levels.includes(mergedParams.thinking)) {
+          mergedParams.thinking = defaults.thinking;
+        }
+
+        lastCheckedKeyRef.current = '';
+        setInputParams(mergedParams);
+        setConfig(cfg);
+        syncRouteForCtx(cfg, baseCtx, true);
+
+        if (storedKey) await verifyAndSyncModels(storedKey);
+        if (!cancelled) await syncStatusFromServer();
+      } catch (err) {
+        if (!cancelled) showErrorToast(err);
+      }
+    };
+
+    init();
+    return () => {
+      cancelled = true;
+      clearTimeout(keyDebounceRef.current);
+    };
+  }, [vaultName, syncStatusFromServer, verifyAndSyncModels, syncRouteForCtx]);
+
+  // Синхронизация activeCtx при переходе по истории браузера (Back / Forward)
+  useEffect(() => {
+    if (!config || !urlSection) return;
+    const resolvedRoot = resolveRootModeFromSection(config, urlSection);
+    if (!resolvedRoot) {
+      syncRouteForCtx(config, activeCtxRef.current, true);
+      return;
+    }
+
+    const curCtx = activeCtxRef.current;
+    const modeObj = config.modes[resolvedRoot];
+    const tf = modeObj?.target_folder || '';
+    const structure = modeObj?.structure || 'sequence';
+
+    const curUrlFile = curCtx.activeFiles[tf];
+    const normalizedCurFile = structure === 'chat'
+      ? (curUrlFile && curUrlFile !== 'new' ? curUrlFile : null)
+      : (curUrlFile || null);
+    const nextFile = urlFile || null;
+
+    if (curCtx.rootModeKey === resolvedRoot && normalizedCurFile === nextFile) return;
+
+    const nodes = treeRef.current[tf] || [];
+    let resolvedFile = structure === 'chat' ? 'new' : null;
+    if (nextFile) {
+      const exists = structure === 'chat'
+        ? nodes.some((c) => c.id === nextFile)
+        : findNodeDeep(nodes, nextFile)?.type === 'file';
+      if (exists) resolvedFile = nextFile;
+    }
+
+    const nextCtx = {
+      rootModeKey: resolvedRoot,
+      activeModeKey: curCtx.rootModeKey === resolvedRoot ? curCtx.activeModeKey : resolvedRoot,
+      activeFiles: { ...curCtx.activeFiles, [tf]: resolvedFile },
+    };
+    setActiveCtx(nextCtx);
+    if (resolvedFile && resolvedFile !== 'new') revealInFolders(resolvedFile);
+  }, [config, urlSection, urlFile, revealInFolders, syncRouteForCtx]);
+
+  const { apiKey: _ignoredKey, ...safeInputParams } = inputParams;
+  const settingsPayloadStr = JSON.stringify({ activeCtx, inputParams: safeInputParams, collapsedFolders });
+
+  // Сохранение выбранных параметров и открытых вкладок волта в SQLite
+  useEffect(() => {
+    if (!config || !userId) return undefined;
+    if (lastSavedSettingsRef.current === '') {
+      lastSavedSettingsRef.current = settingsPayloadStr;
+      return undefined;
+    }
+    if (lastSavedSettingsRef.current === settingsPayloadStr) return undefined;
+
+    clearTimeout(settingsSaveTimerRef.current);
+    settingsSaveTimerRef.current = setTimeout(() => {
+      lastSavedSettingsRef.current = settingsPayloadStr;
+      saveVaultSettings(vaultName, JSON.parse(settingsPayloadStr)).catch(() => {});
+    }, 500);
+
+    return () => clearTimeout(settingsSaveTimerRef.current);
+  }, [config, userId, settingsPayloadStr, vaultName]);
+
+  useEffect(() => {
+    if (!config || !userId) return undefined;
+    const flushSettingsOnLeave = () => {
+      if (lastSavedSettingsRef.current === settingsPayloadStr) return;
+      clearTimeout(settingsSaveTimerRef.current);
+      lastSavedSettingsRef.current = settingsPayloadStr;
+      fetch('/api/vault/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vault: vaultName, settings: JSON.parse(settingsPayloadStr) }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    window.addEventListener('pagehide', flushSettingsOnLeave);
+    return () => window.removeEventListener('pagehide', flushSettingsOnLeave);
+  }, [config, userId, settingsPayloadStr, vaultName]);
+
+  // Поллинг активных блокировок и фоновых задач раз в секунду
+  const prevLocksCountRef = useRef(0);
+  useEffect(() => {
+    if (!config) return undefined;
+    const locksCount = Object.values(activeGenerations).filter(Boolean).length;
+    const jobsCount = Object.keys(pendingJobs).length;
+    const shouldSkip = skipNextDropRefreshRef.current;
+    skipNextDropRefreshRef.current = false;
+
+    if (!shouldSkip && prevLocksCountRef.current > 0 && locksCount === 0 && jobsCount === 0) {
+      refreshTreeFromServer();
+    }
+    prevLocksCountRef.current = locksCount;
+
+    if (locksCount === 0 && jobsCount === 0) return undefined;
+    const timer = setInterval(syncStatusFromServer, 1000);
+    return () => clearInterval(timer);
+  }, [config, activeGenerations, pendingJobs, syncStatusFromServer, refreshTreeFromServer]);
+
+  const flushPendingSave = useCallback(async () => {
+    clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+
+    try {
+      const res = await saveFileContent(pending.vaultName, pending.fileId, pending.content);
+      setTreeData((prev) => ({
+        ...prev,
+        [pending.targetFolder]: updateNodeContentDeep(prev[pending.targetFolder] || [], pending.fileId, pending.content),
+      }));
+      if (res.diskQuota) setDiskQuota(res.diskQuota);
+    } catch (err) {
+      if (!pendingSaveRef.current) pendingSaveRef.current = pending;
+      showErrorToast(err);
+    }
+  }, []);
+
+  useEffect(() => {
+    const flushOnLeave = () => {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      const pending = pendingSaveRef.current;
+      if (!pending) return;
+      pendingSaveRef.current = null;
+
+      const payload = JSON.stringify({ vault: pending.vaultName, id: pending.fileId, content: pending.content });
+      const useKeepalive = new Blob([payload]).size <= 60000;
+      fetch('/api/vault/file', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: useKeepalive,
+      }).catch(() => {});
+    };
+    window.addEventListener('pagehide', flushOnLeave);
+    return () => window.removeEventListener('pagehide', flushOnLeave);
+  }, []);
+
+  const handleFileContentChange = useCallback((fileId, targetFolder, newContent) => {
+    if (pendingSaveRef.current && pendingSaveRef.current.fileId !== fileId) {
+      flushPendingSave();
+    }
+    clearTimeout(saveTimerRef.current);
+    pendingSaveRef.current = { vaultName, fileId, targetFolder, content: newContent };
+    saveTimerRef.current = setTimeout(() => { flushPendingSave(); }, 500);
+  }, [vaultName, flushPendingSave]);
+
+  const activeFileForFlush = config ? resolveModeContext(config, activeCtx).activeFileId : null;
+  useEffect(() => {
+    if (pendingSaveRef.current && pendingSaveRef.current.fileId !== activeFileForFlush) {
+      flushPendingSave();
+    }
+  }, [activeFileForFlush, flushPendingSave]);
+
+  const handleSelectFile = useCallback((targetFolder, fileId) => {
+    const cfg = configRef.current;
+    const curCtx = activeCtxRef.current;
+    const nextCtx = {
+      ...curCtx,
+      activeFiles: { ...curCtx.activeFiles, [targetFolder]: fileId },
+    };
+    setActiveCtx(nextCtx);
+    if (cfg) syncRouteForCtx(cfg, nextCtx, false);
+  }, [syncRouteForCtx]);
+
+  const handleSelectMode = useCallback((key, isRoot) => {
+    const cfg = configRef.current;
+    const curCtx = activeCtxRef.current;
+    const nextCtx = {
+      ...curCtx,
+      activeModeKey: key,
+      rootModeKey: isRoot ? key : curCtx.rootModeKey,
+    };
+    setActiveCtx(nextCtx);
+    if (cfg && isRoot) syncRouteForCtx(cfg, nextCtx, false);
+  }, [syncRouteForCtx]);
+
+  const handleToggleFolder = useCallback((folderId) => {
+    setCollapsedFolders((prev) =>
+      (prev.includes(folderId) ? prev.filter((id) => id !== folderId) : [...prev, folderId])
+    );
+  }, []);
+
+  const handleToggleAllFolders = useCallback((targetFolder) => {
+    foldersCollapsedRef.current = !foldersCollapsedRef.current;
+    const sectionIds = collectFolderIds(treeRef.current[targetFolder]);
+    const sectionSet = new Set(sectionIds);
+    setCollapsedFolders((prev) => {
+      const rest = prev.filter((id) => !sectionSet.has(id));
+      return foldersCollapsedRef.current ? [...rest, ...sectionIds] : rest;
+    });
+  }, []);
+
+  const handleAddFile = useCallback(async (parentId, targetFolder, structure) => {
+    try {
+      const res = await createVaultFile({ vault: vaultName, parent_id: parentId, target_folder: targetFolder, structure });
+      setTreeData(res.treeData || {});
+      if (res.id) revealInFolders(res.id);
+      if (res.diskQuota) setDiskQuota(res.diskQuota);
+      const nextCtx = {
+        ...activeCtxRef.current,
+        activeFiles: { ...activeCtxRef.current.activeFiles, [targetFolder]: res.id },
+      };
+      setActiveCtx(nextCtx);
+      if (configRef.current) syncRouteForCtx(configRef.current, nextCtx, false);
+    } catch (err) {
+      showErrorToast(err);
+    }
+  }, [vaultName, revealInFolders, syncRouteForCtx]);
+
+  const handleCreateFolder = useCallback(async (targetFolder, name) => {
+    try {
+      const res = await createVaultFolder({
+        vault: vaultName,
+        parent_id: `${targetFolder}-root`,
+        target_folder: targetFolder,
+        name,
+      });
+      setTreeData(res.treeData || {});
+      showToast('success', 'toast.success', 'toast.created');
+      return true;
+    } catch (err) {
+      showErrorToast(err);
+      return false;
+    }
+  }, [vaultName]);
+
+  const handleRenameItem = useCallback(async (targetId, newName) => {
+    try {
+      await flushPendingSave();
+      const res = await renameVaultItem({ vault: vaultName, id: targetId, new_name: newName });
+      setTreeData(res.treeData || {});
+
+      const cfg = configRef.current;
+      const curCtx = activeCtxRef.current;
+      if (cfg && res.new_id) {
+        const { targetFolder, activeFileId } = resolveModeContext(cfg, curCtx);
+        let updatedId = null;
+        if (activeFileId === targetId) updatedId = res.new_id;
+        else if (activeFileId && activeFileId.startsWith(`${targetId}/`)) {
+          updatedId = res.new_id + activeFileId.slice(targetId.length);
+        }
+        if (updatedId) {
+          const nextCtx = { ...curCtx, activeFiles: { ...curCtx.activeFiles, [targetFolder]: updatedId } };
+          setActiveCtx(nextCtx);
+          syncRouteForCtx(cfg, nextCtx, true);
+        }
+      }
+      showToast('success', 'toast.success', 'toast.renamed');
+      return true;
+    } catch (err) {
+      showErrorToast(err);
+      return false;
+    }
+  }, [vaultName, flushPendingSave, syncRouteForCtx]);
+
+  const handleCopyItem = useCallback(async (targetId) => {
+    try {
+      await flushPendingSave();
+      const res = await copyVaultItem({ vault: vaultName, id: targetId });
+      setTreeData(res.treeData || {});
+      if (res.diskQuota) setDiskQuota(res.diskQuota);
+      showToast('success', 'toast.success', 'toast.copied');
+    } catch (err) {
+      showErrorToast(err);
+    }
+  }, [vaultName, flushPendingSave]);
+
+  const handleCanonizeItem = useCallback(async (targetId) => {
+    try {
+      await flushPendingSave();
+      const res = await canonizeVaultItem({ vault: vaultName, id: targetId });
+      setTreeData(res.treeData || {});
+      if (res.diskQuota) setDiskQuota(res.diskQuota);
+      const cfg = configRef.current;
+      const curCtx = activeCtxRef.current;
+      if (cfg && res.new_id) {
+        const { targetFolder } = resolveModeContext(cfg, curCtx);
+        const nextCtx = { ...curCtx, activeFiles: { ...curCtx.activeFiles, [targetFolder]: res.new_id } };
+        setActiveCtx(nextCtx);
+        syncRouteForCtx(cfg, nextCtx, true);
+      }
+      showToast('success', 'toast.success', 'toast.canonized');
+    } catch (err) {
+      showErrorToast(err);
+    }
+  }, [vaultName, flushPendingSave, syncRouteForCtx]);
+
+  const handleDeleteItem = useCallback(async (targetId) => {
+    try {
+      const pId = pendingSaveRef.current?.fileId;
+      if (pId && (pId === targetId || pId.startsWith(`${targetId}/`))) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        pendingSaveRef.current = null;
+      }
+      const res = await deleteVaultItem({ vault: vaultName, id: targetId });
+      setTreeData(res.treeData || {});
+      if (res.diskQuota) setDiskQuota(res.diskQuota);
+
+      const cfg = configRef.current;
+      const curCtx = activeCtxRef.current;
+      if (cfg) {
+        const { targetFolder, structure, activeFileId } = resolveModeContext(cfg, curCtx);
+        if (activeFileId === targetId || (activeFileId && activeFileId.startsWith(`${targetId}/`))) {
+          const fallbackId = structure === 'chat' ? 'new' : null;
+          const nextCtx = { ...curCtx, activeFiles: { ...curCtx.activeFiles, [targetFolder]: fallbackId } };
+          setActiveCtx(nextCtx);
+          syncRouteForCtx(cfg, nextCtx, true);
+        }
+      }
+      showToast('success', 'toast.success', 'toast.deleted');
+    } catch (err) {
+      showErrorToast(err);
+    }
+  }, [vaultName, syncRouteForCtx]);
+
+  const handleSaveChatMessages = useCallback(async (chatId, targetFolder, nextMessages) => {
+    try {
+      const res = await saveFileContent(vaultName, chatId, serializeChatMessages(nextMessages));
+      setTreeData((prev) => ({
+        ...prev,
+        [targetFolder]: (prev[targetFolder] || []).map((c) => (c.id === chatId ? { ...c, messages: nextMessages } : c)),
+      }));
+      if (res.diskQuota) setDiskQuota(res.diskQuota);
+    } catch (err) {
+      showErrorToast(err);
+      throw err;
+    }
+  }, [vaultName]);
+
+  const dispatchPrompt = useCallback(async (rawText, restoreInputOnError = true, extraOpts = {}) => {
+    const prompt = rawText.trim();
+    if (!prompt) return;
+    if (!inputParams.model) {
+      showErrorToast({ error_id: 1019 });
+      return;
+    }
+
+    const cfg = configRef.current;
+    const curCtx = activeCtxRef.current;
+    const { targetFolder, structure, activeFileId } = resolveModeContext(cfg, curCtx);
+    const currentParam = (structure === 'chat' && activeFileId === 'new') ? '' : (activeFileId || '');
+    const truncateFrom = Number.isInteger(extraOpts.truncateFrom) ? extraOpts.truncateFrom : null;
+
+    const dynamicParams = {};
+    Object.keys(cfg.params || {}).forEach((k) => {
+      if (inputParams[k] !== undefined) dynamicParams[k] = inputParams[k];
+    });
+    const supportsThinking = !Array.isArray(cfg.thinking_models) || cfg.thinking_models.includes(inputParams.model);
+
+    try {
+      await flushPendingSave();
+      const res = await startGeneration({
+        vault: vaultName,
+        mode: curCtx.activeModeKey,
+        prompt,
+        current: currentParam,
+        api_key: inputParams.apiKey || '',
+        model: inputParams.model || '',
+        agenda: inputParams.agenda || '',
+        temperature: Number(inputParams.temperature ?? cfg.default_temperature ?? 1.0),
+        thinking: supportsThinking ? (inputParams.thinking || 'default') : 'default',
+        truncate_from: truncateFrom,
+        params: dynamicParams,
+      });
+
+      const resolvedChatId = (structure === 'chat' && res.chat_id) ? res.chat_id : activeFileId;
+      const wasNewChat = structure === 'chat' && !currentParam && Boolean(res.chat_id);
+
+      if (restoreInputOnError) setPromptText('');
+      if (wasNewChat) {
+        const nextCtx = { ...curCtx, activeFiles: { ...curCtx.activeFiles, [targetFolder]: resolvedChatId } };
+        setActiveCtx(nextCtx);
+        syncRouteForCtx(cfg, nextCtx, true);
+        refreshTreeFromServer();
+      }
+      if (structure === 'chat') {
+        setOptimisticChat({
+          chatId: resolvedChatId,
+          truncateFrom,
+          messages: [
+            { id: 'opt-u', role: 'user', text: prompt },
+            { id: 'opt-ai', role: 'model', isLoading: true },
+          ],
+        });
+      }
+      if (res.lock_key) {
+        setActiveGenerations((prev) => ({ ...prev, [res.lock_key]: res.job_id || true }));
+      }
+      updatePendingJobs((prev) => ({
+        ...prev,
+        [res.job_id]: {
+          targetFolder,
+          structure,
+          chatId: resolvedChatId,
+          wasNewChat,
+          hadCurrent: Boolean(currentParam),
+          prompt: restoreInputOnError ? rawText : '',
+        },
+      }));
+    } catch (err) {
+      if (err.errorType === 'ApiKeyMissingError' || err.errorType === 'ApiKeyInvalidError') {
+        setIsApiKeyError(true);
+        document.getElementById('ws-apikey-input')?.focus();
+      }
+      showErrorToast(err);
+    }
+  }, [vaultName, inputParams, flushPendingSave, updatePendingJobs, refreshTreeFromServer, syncRouteForCtx]);
+
+  const handleSendPrompt = useCallback(() => dispatchPrompt(promptText, true), [dispatchPrompt, promptText]);
+
+  const handleStopGeneration = useCallback(async ({ jobId, lockKey, structure, chatId }) => {
+    if (!jobId && !lockKey) return;
+    try {
+      const res = await cancelGeneration({ vault: vaultName, job_id: jobId || '', lock_key: lockKey || '' });
+      if (res.status === 'success') {
+        await syncStatusFromServer();
+        return;
+      }
+      const jobInfo = jobId ? pendingJobsRef.current[jobId] : null;
+      skipNextDropRefreshRef.current = true;
+      if (lockKey) {
+        setActiveGenerations((prev) => {
+          const next = { ...prev };
+          delete next[lockKey];
+          return next;
+        });
+      }
+      if (jobId) {
+        const savedPrompt = jobInfo?.prompt;
+        if (savedPrompt) setPromptText((cur) => (cur.trim() ? cur : savedPrompt));
+        updatePendingJobs((prev) => {
+          if (!prev[jobId]) return prev;
+          const next = { ...prev };
+          delete next[jobId];
+          return next;
+        });
+      }
+      if (structure === 'chat') {
+        setOptimisticChat((cur) => (cur && cur.chatId === chatId ? null : cur));
+      }
+      if (jobInfo?.wasNewChat) await refreshTreeFromServer();
+      showToast('info', 'toast.info', 'toast.gen_stopped');
+    } catch (err) {
+      showErrorToast(err);
+    }
+  }, [vaultName, updatePendingJobs, syncStatusFromServer, refreshTreeFromServer]);
+
+  const handleRegenerateMessage = useCallback(async (_chatId, _targetFolder, messages, sthenoIdx) => {
+    const userPrompt = messages[sthenoIdx - 1]?.text;
+    if (!userPrompt) return;
+    await dispatchPrompt(userPrompt, false, { truncateFrom: sthenoIdx - 1 });
+  }, [dispatchPrompt]);
+
+  const handleMoveItem = useCallback(async (sourceId, targetParentId) => {
+    try {
+      await flushPendingSave();
+      const res = await moveVaultItem({ vault: vaultName, id: sourceId, target_parent_id: targetParentId });
+      setTreeData(res.treeData || {});
+      if (res.new_id) revealInFolders(res.new_id);
+
+      const cfg = configRef.current;
+      const curCtx = activeCtxRef.current;
+      if (cfg && res.new_id) {
+        const { targetFolder, activeFileId } = resolveModeContext(cfg, curCtx);
+        let updatedId = null;
+        if (activeFileId === sourceId) updatedId = res.new_id;
+        else if (activeFileId && activeFileId.startsWith(`${sourceId}/`)) {
+          updatedId = res.new_id + activeFileId.slice(sourceId.length);
+        }
+        if (updatedId) {
+          const nextCtx = { ...curCtx, activeFiles: { ...curCtx.activeFiles, [targetFolder]: updatedId } };
+          setActiveCtx(nextCtx);
+          syncRouteForCtx(cfg, nextCtx, true);
+        }
+      }
+    } catch (err) {
+      showErrorToast(err);
+    }
+  }, [vaultName, flushPendingSave, revealInFolders, syncRouteForCtx]);
+
+  return {
+    config,
+    treeData,
+    collapsedSet,
+    diskQuota,
+    inputParams,
+    setInputParams,
+    promptText,
+    setPromptText,
+    activeCtx,
+    activeGenerations,
+    pendingJobs,
+    optimisticChat,
+    rememberKey,
+    isApiKeyError,
+    flushPendingSave,
+    handleApiKeyChange,
+    handleToggleRememberKey,
+    handleApiKeyCommit,
+    handleSelectFile,
+    handleSelectMode,
+    handleToggleFolder,
+    handleToggleAllFolders,
+    handleFileContentChange,
+    handleAddFile,
+    handleCreateFolder,
+    handleRenameItem,
+    handleCopyItem,
+    handleCanonizeItem,
+    handleDeleteItem,
+    handleSaveChatMessages,
+    handleSendPrompt,
+    handleStopGeneration,
+    handleRegenerateMessage,
+    handleMoveItem,
+  };
+};

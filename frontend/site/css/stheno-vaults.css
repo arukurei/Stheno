@@ -4,7 +4,7 @@
   --row-h: clamp(48px, 7.2vh, 64px);
 }
 
-body {
+body.page-vaults {
   height: 100dvh;
   overflow: hidden;
   display: flex;
@@ -186,7 +186,7 @@ body {
 /* ----------- MEDIA QUERIES (RESPONSIVE) ----------- */
 @media (max-width: 960px) {
   :root { --col-w: 100%; }
-  body { overflow-y: auto; height: auto; min-height: 100dvh; }
+  body.page-vaults { overflow-y: auto; height: auto; min-height: 100dvh; }
   .vault-app-layout { grid-template-columns: 1fr; height: auto; gap: 2.5rem; padding: 2rem 1rem; }
   .vault-left-col { height: 480px; }
   .vault-right-col { height: auto; }

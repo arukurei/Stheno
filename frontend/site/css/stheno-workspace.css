@@ -3,7 +3,7 @@
   --ws-col-width: clamp(260px, 20vw, 320px);
 }
 
-body {
+body.page-workspace {
   margin: 0;
   padding: 0;
   width: 100vw;
@@ -1290,7 +1290,7 @@ body.is-tree-dragging {
 }
 
 @media (max-width: 960px) {
-  body {
+  body.page-workspace {
     height: auto;
     min-height: 100dvh;
     width: 100%;

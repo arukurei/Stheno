@@ -38,7 +38,7 @@ from errors import (
     )
 
 
-SITE_DIR = settings.PROJECT_ROOT / "Stheno site"
+SITE_DIR = settings.PROJECT_ROOT / "frontend" / "site"
 
 app = FastAPI(title="Stheno Web API")
 
