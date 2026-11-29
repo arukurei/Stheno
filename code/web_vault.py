@@ -54,15 +54,26 @@ def list_user_vaults(user_id: int) -> list[dict]:
     for entry in sorted(user_root.iterdir(), key=lambda p: p.name.lower()):
         if not entry.is_dir() or entry.name.startswith("."): continue
         vctx = vault.VaultContext(entry)
-        visible_files = [p for p in entry.rglob("*") if vault.is_visible_file(vctx, p)]
-        size_bytes = get_vault_size_bytes(vctx)
-        last_mtime = max((p.stat().st_mtime for p in visible_files), default=entry.stat().st_mtime)
+        files_count = 0
+        size_bytes = 0
+        last_mtime = None
+        for p in entry.rglob("*"):
+            if not p.is_file() or not vctx.is_inside_vault(p): continue
+            rel_parts = p.relative_to(vctx.vault_path).parts
+            if not rel_parts or rel_parts[0] == vault.SYSTEM_LOGS_FOLDER: continue
+
+            st = p.stat()
+            if not p.is_symlink(): size_bytes += st.st_size
+            if not vault.is_hidden_or_system_parts(rel_parts):
+                files_count += 1
+                if last_mtime is None or st.st_mtime > last_mtime: last_mtime = st.st_mtime
+
         vaults_info.append({
             "name": entry.name,
-            "files": len(visible_files),
+            "files": files_count,
             "sizeBytes": size_bytes,
             "sizeMB": round(size_bytes / (1024 * 1024), 2),
-            "modified": int(last_mtime),
+            "modified": int(entry.stat().st_mtime if last_mtime is None else last_mtime),
             })
     return vaults_info
 

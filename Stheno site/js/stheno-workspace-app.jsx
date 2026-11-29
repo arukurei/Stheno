@@ -613,7 +613,7 @@
                     {!isChatBusy && !isEditing && activeFileId !== 'new' && (
                       <div className="chat-bubble-actions">
                         <button type="button" className="bubble-tool-btn" title={t('ctx.edit')} onClick={() => { setEditingIdx(idx); setEditingText(m.text); }}>
-                          <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                          <SthenoIcon name="edit" />
                         </button>
                         {canRegen && (
                           <button type="button" className="bubble-tool-btn" title={t('ctx.regenerate')} onClick={() => onRegenerateMessage(activeFileId, targetFolder, baseMessages, idx)}>
@@ -621,14 +621,10 @@
                           </button>
                         )}
                         <button type="button" className="bubble-tool-btn" title={t('ctx.copy')} onClick={() => handleCopyBubble(idx, m.text)}>
-                          {copiedIdx === idx ? (
-                              <SthenoIcon name="check" />
-                          ) : (
-                            <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                          )}
+                          <SthenoIcon name={copiedIdx === idx ? 'check' : 'copy'} />
                         </button>
                         <button type="button" className="bubble-tool-btn btn-trash" title={t('ctx.delete')} onClick={() => handleDeleteBubble(idx)}>
-                          <svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                          <SthenoIcon name="trash" />
                         </button>
                       </div>
                     )}
@@ -1003,6 +999,7 @@
     const pendingSaveRef = useRef(null);
     const settingsSaveTimerRef = useRef(null);
     const lastSavedSettingsRef = useRef('');
+    const skipNextDropRefreshRef = useRef(false);
 
     const updatePendingJobs = useCallback((updater) => {
       const next = typeof updater === 'function' ? updater(pendingJobsRef.current) : updater;
@@ -1196,7 +1193,10 @@
           }
         });
 
-        if (jobsChanged) updatePendingJobs(remaining);
+        if (jobsChanged) {
+          skipNextDropRefreshRef.current = true;
+          updatePendingJobs(remaining);
+        }
         if (shouldRefreshTree) refreshTreeFromServer(revealedPath);
       } catch {}
     }, [vaultName, refreshTreeFromServer, updatePendingJobs, verifyAndSyncModels]);
@@ -1320,9 +1320,11 @@
       if (!config) return;
       const locksCount = Object.values(activeGenerations).filter(Boolean).length;
       const jobsCount = Object.keys(pendingJobs).length;
+      const shouldSkip = skipNextDropRefreshRef.current;
+      skipNextDropRefreshRef.current = false;
 
-      // Якщо після F5 лок був і раптом зник — підтягуємо свіжі файли з диска
-      if (prevLocksCountRef.current > 0 && locksCount === 0 && jobsCount === 0) {
+      // Якщо лок (наприклад, з іншої вкладки) був і раптом зник — підтягуємо свіжі файли з диска
+      if (!shouldSkip && prevLocksCountRef.current > 0 && locksCount === 0 && jobsCount === 0) {
         refreshTreeFromServer();
       }
       prevLocksCountRef.current = locksCount;
@@ -1643,6 +1645,7 @@
           return;
         }
         const jobInfo = jobId ? pendingJobsRef.current[jobId] : null;
+        skipNextDropRefreshRef.current = true;
         if (lockKey) {
           setActiveGenerations(prev => {
             const next = { ...prev };
