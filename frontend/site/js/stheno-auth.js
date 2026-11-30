@@ -42,7 +42,7 @@
             identity: form.identity.value,
             password: form.password.value
           });
-          location.href = 'vaults.html';
+          location.href = 'app.html#/vaults';
         } catch (err) {
           window.SthenoNav.showErrorToast(err);
         }
@@ -70,7 +70,7 @@
             email: form.email.value,
             password: pwd1.value
           });
-          location.href = 'vaults.html';
+          location.href = 'app.html#/vaults';
         } catch (err) {
           window.SthenoNav.showErrorToast(err);
         }

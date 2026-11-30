@@ -1,32 +1,37 @@
-# Секреты и ключи авторизации
-.env
-*.env
-
-# Байткод и кэш Python
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
+project_bundler.py
 
-# Виртуальные окружения (venv / poetry / conda)
-venv/
-.venv/
+# Environments
+.env
+.venv
 env/
+venv/
 ENV/
+env.bak/
+venv.bak/
 
-# Временные файлы и кэш IDE (VS Code, PyCharm)
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# Базы данных SQLite и служебные журналы WAL
+# SQLite & WAL
 *.db
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
 
-# Системный мусор
+# PyCharm
+.idea
+*.swp
+*.swo
+
+# Frontend
+web_vaults
+frontend/node_modules/
+frontend/site/assets/
+frontend/site/app.html
+
+# Other
 .DS_Store
 Thumbs.db

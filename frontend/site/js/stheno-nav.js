@@ -2,19 +2,28 @@
 // STHENO NAVIGATION ENGINE
 // ==========================================
 (() => {
-  /** Reads the active vault name from URL (?vault=...) */
+  /** Reads the active vault name from SPA hash (#/workspace/<name>) or query (?vault=...) */
   const getVaultName = (fallback = 'Vault_1') => {
+    const hashMatch = window.location.hash.match(/^#\/workspace\/([^/?#]+)/);
+    if (hashMatch && hashMatch[1]) {
+      try {
+        const decoded = decodeURIComponent(hashMatch[1]).trim();
+        if (decoded) return decoded;
+      } catch (_) {}
+    }
     const val = new URLSearchParams(window.location.search).get('vault');
     return val && val.trim() ? val.trim() : fallback;
   };
 
-  /** Builds clean workspace URL with vault identifier */
-  const buildWorkspaceUrl = (vaultName) => `workspace.html?vault=${encodeURIComponent(vaultName || 'Vault_1')}`;
+  /** Builds SPA workspace URL with vault identifier */
+  const buildWorkspaceUrl = (vaultName) => `app.html#/workspace/${encodeURIComponent(vaultName || 'Vault_1')}`;
 
   /** Builds settings URL preserving origin section and vault name */
   const buildSettingsUrl = () => {
     const currentFile = window.location.pathname.split('/').pop() || '';
-    if (currentFile === 'workspace.html') { return `settings.html?from=workspace&vault=${encodeURIComponent(getVaultName())}`; }
+    const isWorkspaceRoute = currentFile === 'workspace.html'
+      || (currentFile === 'app.html' && window.location.hash.startsWith('#/workspace/'));
+    if (isWorkspaceRoute) { return `settings.html?from=workspace&vault=${encodeURIComponent(getVaultName())}`; }
     return 'settings.html?from=vaults';
   };
 
@@ -24,7 +33,7 @@
     const from = params.get('from');
     // Повертаємо користувача лише на дозволені маршрути без ризику підміни URL
     if (from === 'workspace' || from === 'workspace.html') { return buildWorkspaceUrl(params.get('vault')); }
-    return 'vaults.html';
+    return 'app.html#/vaults';
   };
 
   /** Automatically binds end-to-end Back links on settings and account deletion pages */
