@@ -291,10 +291,11 @@ def list_vaults(request: Request):
 @app.post("/api/vaults")
 def create_user_vault(req: VaultNameRequest, request: Request):
     user = _require_user(request)
-    safe_name = web_vault.sanitize_vault_name(req.name)
+    safe_name = web_vault.sanitize_vault_name(req.name, fallback="")
+    if not safe_name: raise ValidationError("Имя волта не может быть пустым.", code=1007)
     user_root = web_vault.get_user_vaults_root(user["id"])
     if (user_root / safe_name).exists(): raise NameCollisionError(safe_name, safe_name)
-    web_vault.resolve_web_vault(safe_name, user_id=user["id"])
+    web_vault.resolve_web_vault(safe_name, user_id=user["id"], create=True)
     return {"name": safe_name, "vaults": web_vault.list_user_vaults(user["id"])}
 
 
@@ -338,7 +339,6 @@ async def import_user_vault(request: Request):
 def rename_user_vault(req: VaultRenameRequest, request: Request):
     user = _require_user(request)
     old_ctx = web_vault.resolve_web_vault(req.old_name, user_id=user["id"], create=False)
-    if not old_ctx.vault_path.exists(): raise ItemNotFoundError(req.old_name)
     if locks.get_active_locks(str(old_ctx.vault_path)): raise ResourceLockedError(target_key=old_ctx.vault_path.name, lock_type="vault")
 
     new_name = web_vault.sanitize_vault_name(req.new_name, fallback="")
@@ -355,7 +355,6 @@ def rename_user_vault(req: VaultRenameRequest, request: Request):
 def delete_user_vault(req: VaultNameRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.name, user_id=user["id"], create=False)
-    if not ctx.vault_path.exists(): raise ItemNotFoundError(req.name)
     if locks.get_active_locks(str(ctx.vault_path)): raise ResourceLockedError(target_key=ctx.vault_path.name, lock_type="vault")
 
     shutil.rmtree(ctx.vault_path)
@@ -367,7 +366,6 @@ def delete_user_vault(req: VaultNameRequest, request: Request):
 def export_user_vault(request: Request, vault_name: str = "Vault_1"):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(vault_name, user_id=user["id"], create=False)
-    if not ctx.vault_path.exists(): raise ItemNotFoundError(vault_name)
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -385,7 +383,7 @@ def export_user_vault(request: Request, vault_name: str = "Vault_1"):
 @app.put("/api/vault/settings")
 def save_user_vault_settings(req: VaultSettingsSaveRequest, request: Request):
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
     auth.save_vault_settings(user["id"], ctx.vault_path.name, req.settings)
     return {"status": "ok"}
 
@@ -406,17 +404,18 @@ def get_config():
 
 
 @app.post("/api/models")
-def fetch_user_models(req: ModelsRequest):
-    """Проверяет переданный BYOK-ключ пользователя и возвращает доступные текстовые модели."""
+def fetch_user_models(req: ModelsRequest, request: Request):
+    """Проверяет переданный BYOK-ключ авторизованного пользователя и возвращает доступные текстовые модели."""
+    _require_user(request)
     models, resolved_default, thinking_models = gemini.fetch_models(req.api_key)
     return {"models": models, "default_model": resolved_default, "thinking_models": thinking_models}
 
 
 @app.get("/api/vault/tree")
 def get_vault_tree(request: Request, vault_name: str = "Vault_1"):
-    """Сканирует реальную песочницу волта и возвращает дерево файлов + квоту диска."""
+    """Сканирует существующую песочницу волта и возвращает дерево файлов + квоту диска."""
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(vault_name, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(vault_name, user_id=user["id"], create=False)
     return {
         "user": user,
         "vault": ctx.vault_path.name,
@@ -432,37 +431,38 @@ def _ensure_unlocked(ctx: vault.VaultContext, target_path: Path) -> None:
         str(ctx.vault_path),
         target_path.relative_to(ctx.vault_path).as_posix(),
         vault.get_structure_for_path(ctx, target_path),
-    )
+        )
 
 
 @app.put("/api/vault/file")
 def save_file_content(req: FileSaveRequest, request: Request):
     """Сохраняет ручные изменения текста документа из редактора на диск."""
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
     target = web_vault.resolve_editable_item(ctx, req.id)
     _ensure_unlocked(ctx, target)
-    web_vault.save_manual_file_content(ctx, req.id, req.content, user_id=user["id"])
-    return {"status": "ok", "diskQuota": web_vault.build_quota_payload(ctx, user["id"])}
+    used_bytes = web_vault.save_manual_file_content(ctx, req.id, req.content, user_id=user["id"])
+    return {"status": "ok", "diskQuota": web_vault.build_quota_payload(used_bytes=used_bytes)}
 
 
 @app.post("/api/vault/file")
 def create_file(req: CreateFileRequest, request: Request):
     """Создает новый пустой файл в песочнице волта."""
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
     tf_path = ctx.resolve_subpath(req.target_folder)
     if vault.is_hidden_or_system_parts(tf_path.relative_to(ctx.vault_path).parts): raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
     if req.parent_id and req.parent_id != f"{req.target_folder}-root":
         parent_path = ctx.resolve_subpath(req.parent_id)
         if vault.is_hidden_or_system_parts(parent_path.relative_to(ctx.vault_path).parts): raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
     _ensure_unlocked(ctx, tf_path)
-    web_vault.ensure_storage_quota(ctx, user_id=user["id"])
+    used_before = web_vault.ensure_storage_quota(ctx, user_id=user["id"])
     created = web_vault.create_manual_file(ctx, req.parent_id, req.target_folder, req.structure)
+    added_bytes = created.stat().st_size if created.exists() else 0
     return {
         "id": created.relative_to(ctx.vault_path).as_posix(),
         "treeData": web_vault.build_vault_tree(ctx),
-        "diskQuota": web_vault.build_quota_payload(ctx, user["id"]),
+        "diskQuota": web_vault.build_quota_payload(used_bytes=used_before + added_bytes),
         }
 
 
@@ -470,7 +470,7 @@ def create_file(req: CreateFileRequest, request: Request):
 def create_folder(req: CreateFolderRequest, request: Request):
     """Создает новую подпапку в разделе (запрещено для sequence)."""
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
     safe_name = vault.sanitize_item_name(req.name)
     if not safe_name: raise ValidationError("Имя папки не может быть пустым.", code=1007)
 
@@ -492,7 +492,7 @@ def create_folder(req: CreateFolderRequest, request: Request):
 def rename_item(req: RenameItemRequest, request: Request):
     """Переименовывает файл, папку или бирку главы sequence с защитой от перезаписи и path traversal."""
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
     target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     _ensure_unlocked(ctx, target)
@@ -516,7 +516,7 @@ def rename_item(req: RenameItemRequest, request: Request):
 def move_item(req: MoveItemRequest, request: Request):
     """Перемещает элемент в wiki или переставляет главу-папку в sequence по целевому индексу."""
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
     target = web_vault.resolve_editable_item(ctx, req.id)
     _ensure_unlocked(ctx, target)
 
@@ -538,13 +538,14 @@ def move_item(req: MoveItemRequest, request: Request):
 def copy_item(req: ItemActionRequest, request: Request):
     """Создает дубликат файла в той же папке (со сбросом флага canon)."""
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
     target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Копирование поддерживается только для файлов.", code=1012)
     _ensure_unlocked(ctx, target)
 
-    web_vault.ensure_storage_quota(ctx, user_id=user["id"], extra_bytes=target.stat().st_size)
+    src_size = target.stat().st_size
+    used_before = web_vault.ensure_storage_quota(ctx, user_id=user["id"], extra_bytes=src_size)
 
     idx = 1
     while True:
@@ -561,10 +562,11 @@ def copy_item(req: ItemActionRequest, request: Request):
             meta["canon"] = False
             vault.write_with_frontmatter(dest, meta, body)
 
+    used_after = used_before + dest.stat().st_size
     return {
         "new_id": dest.relative_to(ctx.vault_path).as_posix(),
         "treeData": web_vault.build_vault_tree(ctx),
-        "diskQuota": web_vault.build_quota_payload(ctx, user["id"]),
+        "diskQuota": web_vault.build_quota_payload(used_bytes=used_after),
         }
 
 
@@ -572,7 +574,7 @@ def copy_item(req: ItemActionRequest, request: Request):
 def delete_item(req: ItemActionRequest, request: Request):
     """Безопасно удаляет файл или папку (при удалении главы sequence — переиндексирует оставшиеся)."""
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
     target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     _ensure_unlocked(ctx, target)
@@ -593,7 +595,7 @@ def delete_item(req: ItemActionRequest, request: Request):
 def canonize_item(req: ItemActionRequest, request: Request):
     """Переключает статус канона (canon: true <-> false) с сохранением инвариантов раздела."""
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
     target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Канонизировать можно только файл.", code=1012)
@@ -613,7 +615,7 @@ async def start_generation(req: GenerateRequest, request: Request):
     """Валидирует параметры, атомарно захватывает блокировку и запускает asyncio.Task генерации."""
     def _prepare():
         user = _require_user(request)
-        ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
+        ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
         web_vault.ensure_storage_quota(ctx, user_id=user["id"])
         meta = {
             "mode": req.mode,
@@ -705,7 +707,7 @@ async def cancel_generation(req: CancelGenerationRequest, request: Request):
 def get_vault_status(request: Request, vault_name: str = "Vault_1"):
     """Отдает активные блокировки и статусы веб-задач для волта."""
     user = _require_user(request)
-    ctx = web_vault.resolve_web_vault(vault_name, user_id=user["id"])
+    ctx = web_vault.resolve_web_vault(vault_name, user_id=user["id"], create=False)
     active_locks = locks.get_active_locks(str(ctx.vault_path))
 
     now = time.monotonic()

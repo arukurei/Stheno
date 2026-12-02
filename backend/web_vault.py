@@ -1,3 +1,4 @@
+import os
 import re
 import json
 import base64
@@ -24,17 +25,22 @@ def get_user_vaults_root(user_id: int | None = None) -> Path:
     return user_dir
 
 
-def resolve_web_vault(vault_name: str, user_id: int | None = None, create: bool = True) -> vault.VaultContext:
+def resolve_web_vault(vault_name: str, user_id: int | None = None, create: bool = False) -> vault.VaultContext:
     """
     Возвращает VaultContext внутри папки пользователя web_vaults/u_<user_id>/.
-    Защищает от path traversal и при create=True автоматически инициализирует волт.
+    Защищает от path traversal, отклоняет пустые после санитизации имена,
+    при create=True создаёт структуру волта, а при create=False требует существования папки.
     """
     base_dir = get_user_vaults_root(user_id)
-    safe_name = sanitize_vault_name(vault_name)
+    safe_name = sanitize_vault_name(vault_name, fallback="")
+    if not safe_name: raise ValidationError("Имя волта не может быть пустым.", code=1007)
     target_path = vault.resolve_inside_dir(base_dir, safe_name)
 
     ctx = vault.VaultContext(target_path)
-    if create and not vault.is_vault_ready(ctx): vault.run_setup(ctx)
+    if create:
+        if not vault.is_vault_ready(ctx): vault.run_setup(ctx)
+    elif not ctx.vault_path.is_dir():
+        raise ItemNotFoundError(safe_name)
     return ctx
 
 
@@ -47,27 +53,40 @@ def get_user_used_bytes(user_id: int) -> int:
     return total
 
 
+def _scan_vault_stats(vault_dir: Path) -> tuple[int, int, float | None]:
+    """Итеративно обходит волт через os.scandir без переходов по симлинкам и без сканирования logs/."""
+    files_count = 0
+    size_bytes = 0
+    last_mtime: float | None = None
+    stack: list[tuple[str, bool, int]] = [(str(vault_dir), False, 0)]
+
+    while stack:
+        cur_dir, in_hidden, depth = stack.pop()
+        try:
+            with os.scandir(cur_dir) as it:
+                for de in it:
+                    # Симлинки игнорируем полностью, чтобы не выйти за пределы волта и не делать лишних resolve()
+                    if de.is_symlink(): continue
+                    if depth == 0 and de.name == vault.SYSTEM_LOGS_FOLDER: continue
+                    child_hidden = in_hidden or de.name.startswith(".")
+                    if de.is_dir(follow_symlinks=False): stack.append((de.path, child_hidden, depth + 1))
+                    elif de.is_file(follow_symlinks=False):
+                        st = de.stat(follow_symlinks=False)
+                        size_bytes += st.st_size
+                        if not child_hidden:
+                            files_count += 1
+                            if last_mtime is None or st.st_mtime > last_mtime: last_mtime = st.st_mtime
+        except OSError: continue
+    return files_count, size_bytes, last_mtime
+
+
 def list_user_vaults(user_id: int) -> list[dict]:
     """Возвращает список волтов пользователя с количеством видимых файлов, общим размером и датой."""
     user_root = get_user_vaults_root(user_id)
     vaults_info = []
     for entry in sorted(user_root.iterdir(), key=lambda p: p.name.lower()):
-        if not entry.is_dir() or entry.name.startswith("."): continue
-        vctx = vault.VaultContext(entry)
-        files_count = 0
-        size_bytes = 0
-        last_mtime = None
-        for p in entry.rglob("*"):
-            if not p.is_file() or not vctx.is_inside_vault(p): continue
-            rel_parts = p.relative_to(vctx.vault_path).parts
-            if not rel_parts or rel_parts[0] == vault.SYSTEM_LOGS_FOLDER: continue
-
-            st = p.stat()
-            if not p.is_symlink(): size_bytes += st.st_size
-            if not vault.is_hidden_or_system_parts(rel_parts):
-                files_count += 1
-                if last_mtime is None or st.st_mtime > last_mtime: last_mtime = st.st_mtime
-
+        if not entry.is_dir() or entry.name.startswith(".") or entry.is_symlink(): continue
+        files_count, size_bytes, last_mtime = _scan_vault_stats(entry)
         vaults_info.append({
             "name": entry.name,
             "files": files_count,
@@ -120,17 +139,11 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
     return safe_name, list_user_vaults(user_id)
 
 
-def _is_quota_counted_file(ctx: vault.VaultContext, path: Path) -> bool:
-    """Учитывает в квоте все реальные файлы волта (включая скрытые .obsidian и т.п.), кроме системной папки logs/."""
-    if not path.is_file() or path.is_symlink() or not ctx.is_inside_vault(path): return False
-    rel_parts = path.relative_to(ctx.vault_path).parts
-    return bool(rel_parts) and rel_parts[0] != vault.SYSTEM_LOGS_FOLDER
-
-
 def get_vault_size_bytes(ctx: vault.VaultContext) -> int:
     """Подсчитывает вес всех файлов волта в байтах (включая скрытые файлы/папки), кроме logs/."""
-    if not ctx.vault_path.exists(): return 0
-    return sum(p.stat().st_size for p in ctx.vault_path.rglob("*") if _is_quota_counted_file(ctx, p))
+    if not ctx.vault_path.is_dir(): return 0
+    _, size_bytes, _ = _scan_vault_stats(ctx.vault_path)
+    return size_bytes
 
 
 def build_quota_payload(ctx: vault.VaultContext | None = None, user_id: int | None = None, used_bytes: int | None = None) -> dict:
@@ -142,11 +155,12 @@ def build_quota_payload(ctx: vault.VaultContext | None = None, user_id: int | No
     return {"usedMB": round(used_bytes / (1024 * 1024), 2), "totalMB": settings.WEB_STORAGE_LIMIT_MB}
 
 
-def ensure_storage_quota(ctx: vault.VaultContext, user_id: int | None = None, extra_bytes: int = 0) -> None:
-    """Проверяет квоту аккаунта (по всем волтам пользователя, если передан user_id)."""
+def ensure_storage_quota(ctx: vault.VaultContext, user_id: int | None = None, extra_bytes: int = 0) -> int:
+    """Проверяет квоту аккаунта (по всем волтам пользователя, если передан user_id) и возвращает текущий объём в байтах."""
     limit_bytes = settings.WEB_STORAGE_LIMIT_MB * 1024 * 1024
     current_bytes = get_user_used_bytes(user_id) if user_id is not None else get_vault_size_bytes(ctx)
     if current_bytes + max(0, extra_bytes) > limit_bytes: raise StorageLimitExceededError(current_bytes, limit_bytes)
+    return current_bytes
 
 
 def parse_chat_messages(raw_text: str) -> list[dict]:
@@ -282,8 +296,8 @@ def resolve_editable_item(ctx: vault.VaultContext, rel_path: str) -> Path:
     return target
 
 
-def save_manual_file_content(ctx: vault.VaultContext, rel_path: str, new_body: str, user_id: int | None = None) -> None:
-    """Сохраняет отредактированный текст из браузера на диск, сохраняя исходный YAML frontmatter."""
+def save_manual_file_content(ctx: vault.VaultContext, rel_path: str, new_body: str, user_id: int | None = None) -> int:
+    """Сохраняет отредактированный текст на диск с сохранением frontmatter и возвращает итоговый размер хранилища."""
     target_path = resolve_editable_item(ctx, rel_path)
     if not target_path.exists() or not target_path.is_file(): raise ItemNotFoundError(rel_path)
 
@@ -297,10 +311,13 @@ def save_manual_file_content(ctx: vault.VaultContext, rel_path: str, new_body: s
         final_text = new_body
 
     # Проверяем квоту только на прирост размера, чтобы пользователь мог сокращать или очищать файл при лимите
-    delta_bytes = max(0, len(final_text.encode("utf-8")) - target_path.stat().st_size)
-    if delta_bytes > 0: ensure_storage_quota(ctx, user_id=user_id, extra_bytes=delta_bytes)
+    delta_bytes = len(final_text.encode("utf-8")) - target_path.stat().st_size
+    used_before: int | None = None
+    if delta_bytes > 0: used_before = ensure_storage_quota(ctx, user_id=user_id, extra_bytes=delta_bytes)
 
     target_path.write_text(final_text, encoding="utf-8")
+    if used_before is not None: return used_before + delta_bytes
+    return get_user_used_bytes(user_id) if user_id is not None else get_vault_size_bytes(ctx)
 
 
 def create_manual_file(ctx: vault.VaultContext, parent_id: str, target_folder: str, structure: str) -> Path:
