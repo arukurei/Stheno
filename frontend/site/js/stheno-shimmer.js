@@ -28,7 +28,7 @@
   const BUFFER_RADIUS = 0; // Ширина мертвої зони (px)
   const FADE_ZONE = 0;     // Дистанція плавного розмиття (px)
 
-  const CORNER_LIGHT_RADIUS = 0.7; // Радіус розсіювання світла від кутків
+  const CORNER_LIGHT_RADIUS = 0.9; // Радіус розсіювання світла від кутків
   const CORNER_LIGHT_POWER = 0.75; // Потужність світла від кутків
 
   const MAX_SHIMMER_INTENSITY = 0.28; // Розмах спалаху

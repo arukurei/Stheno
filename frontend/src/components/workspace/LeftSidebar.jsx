@@ -55,7 +55,7 @@ export const LeftSidebar = ({
     <aside className="ws-col-left" aria-label={t('nav.explorer')}>
       <div className="ws-file-panel hatched-card">
         <div className="ws-logo-header">
-          <img src="/resources/workspace_logo.jpg" alt="Stheno" useMap="#ws-logo-map" className="ws-tree-logo" />
+          <img src="/resources/workspace.png" alt="Stheno" useMap="#ws-logo-map" className="ws-tree-logo" />
           <map name="ws-logo-map" id="ws-logo-map">
             <area
               shape="default"
