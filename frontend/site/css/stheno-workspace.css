@@ -1,6 +1,8 @@
 /* ------------ CORE VARIABLES & GLOBALS ------------ */
 :root {
   --ws-col-width: clamp(260px, 20vw, 320px);
+  --section-accent: var(--accent-1);
+  --section-accent-bg: var(--accent-1-soft);
 }
 
 body.page-workspace {
@@ -142,9 +144,9 @@ body.page-workspace {
 }
 .ws-stheno-new-btn:hover { background-color: var(--btn-secondary-hover); }
 .ws-stheno-new-btn.is-active {
-  background-color: var(--callout-red-bg);
+  background-color: var(--section-accent-bg);
   border-color: transparent;
-  color: var(--heading-1);
+  color: var(--section-accent);
 }
 
 .ws-history-section-title {
@@ -194,9 +196,9 @@ body.page-workspace {
   color: var(--text-primary);
 }
 .ws-chat-item-btn.is-active {
-  background-color: var(--callout-red-bg);
+  background-color: var(--section-accent-bg);
   border-color: transparent;
-  color: var(--heading-1);
+  color: var(--section-accent);
   font-weight: 700;
 }
 
@@ -220,8 +222,8 @@ body.page-workspace {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .ws-tree-drop-zone.is-drop-root-target {
-  border-color: color-mix(in srgb, var(--heading-5) 75%, transparent);
-  background-color: color-mix(in srgb, var(--heading-5) 6%, transparent);
+  border-color: color-mix(in srgb, var(--section-accent) 75%, transparent);
+  background-color: color-mix(in srgb, var(--section-accent) 6%, transparent);
 }
 
 .ws-tree-container {
@@ -380,16 +382,11 @@ body.page-workspace {
   color: var(--text-primary);
 }
 
-.ws-file-pill.is-canon-active {
-  background-color: var(--callout-orange-bg);
-  border-color: transparent;
-  color: var(--heading-3);
-  font-weight: 700;
-}
+.ws-file-pill.is-canon-active,
 .ws-file-pill.is-lore-active {
-  background-color: var(--callout-blue-bg);
+  background-color: var(--section-accent-bg);
   border-color: transparent;
-  color: var(--heading-5);
+  color: var(--section-accent);
   font-weight: 700;
 }
 
@@ -402,10 +399,7 @@ body.page-workspace {
   line-height: 1;
   flex-shrink: 0;
   margin-left: auto;
-  color: var(--heading-3);
-}
-[data-structure="wiki"] .ws-canon-star {
-  color: var(--heading-5);
+  color: var(--section-accent);
 }
 .ws-canon-star.is-generating {
   animation: dotPulse 1.2s infinite ease-in-out;
@@ -423,9 +417,17 @@ body.is-tree-dragging {
 }
 
 .ws-folder-pill.is-drop-target {
-  background-color: var(--callout-blue-bg);
-  border-color: var(--heading-5);
+  background-color: var(--section-accent-bg);
+  border-color: var(--section-accent);
   color: var(--text-primary);
+}
+
+.ws-folder-pill.is-seq-drop-before {
+  box-shadow: inset 0 2px 0 var(--section-accent);
+}
+
+.ws-folder-pill.is-seq-drop-after {
+  box-shadow: inset 0 -2px 0 var(--section-accent);
 }
 
 .ws-drag-ghost {
@@ -437,8 +439,8 @@ body.is-tree-dragging {
   max-width: 240px;
   padding: 0.45rem 0.9rem;
   border-radius: 10px;
-  background-color: var(--callout-blue-bg);
-  border: 1.5px solid var(--heading-5);
+  background-color: var(--section-accent-bg);
+  border: 1.5px solid var(--section-accent);
   color: var(--text-primary);
   font-size: 0.9rem;
   font-weight: 700;
@@ -514,8 +516,8 @@ body.is-tree-dragging {
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background-color: var(--callout-orange-bg);
-  border: 2px solid var(--heading-3);
+  background-color: var(--section-accent-bg);
+  border: 2px solid var(--section-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -525,12 +527,12 @@ body.is-tree-dragging {
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .ws-empty-add-btn:hover {
-  background-color: color-mix(in srgb, var(--heading-3) 20%, var(--callout-orange-bg));
+  background-color: color-mix(in srgb, var(--section-accent) 20%, var(--section-accent-bg));
 }
 .ws-empty-add-btn svg {
   width: 16px;
   height: 16px;
-  stroke: var(--heading-3);
+  stroke: var(--section-accent);
   stroke-width: 2.6;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -549,8 +551,8 @@ body.is-tree-dragging {
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background-color: var(--callout-blue-bg);
-  border: 2px solid var(--heading-5);
+  background-color: var(--section-accent-bg);
+  border: 2px solid var(--section-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -559,12 +561,12 @@ body.is-tree-dragging {
   transition: background-color 0.15s ease;
 }
 .ws-lore-pencil-btn:hover {
-  background-color: color-mix(in srgb, var(--heading-5) 25%, var(--callout-blue-bg));
+  background-color: color-mix(in srgb, var(--section-accent) 25%, var(--section-accent-bg));
 }
 .ws-lore-pencil-btn svg {
   width: 20px;
   height: 20px;
-  stroke: var(--heading-5);
+  stroke: var(--section-accent);
   fill: none;
   stroke-width: 2.3;
   stroke-linecap: round;
@@ -654,14 +656,14 @@ body.is-tree-dragging {
 
 .chat-bubble-user {
   align-self: flex-end;
-  background-color: color-mix(in srgb, var(--heading-1) 12%, var(--surface-3));
+  background-color: color-mix(in srgb, var(--section-accent) 12%, var(--surface-3));
   color: var(--text-primary);
   border-bottom-right-radius: 4px;
 }
 
 .chat-bubble-stheno {
   align-self: flex-start;
-  background-color: color-mix(in srgb, var(--heading-1) 18%, var(--surface-3));
+  background-color: color-mix(in srgb, var(--section-accent) 18%, var(--surface-3));
   color: var(--text-primary);
   border-bottom-left-radius: 4px;
 }
@@ -673,8 +675,8 @@ body.is-tree-dragging {
   letter-spacing: 0.02em;
   margin-bottom: 0.35rem;
 }
-.chat-bubble-user .bubble-sender-name   { color: var(--heading-1); text-align: right; }
-.chat-bubble-stheno .bubble-sender-name { color: var(--heading-1); text-align: left; }
+.chat-bubble-user .bubble-sender-name   { color: var(--section-accent); text-align: right; }
+.chat-bubble-stheno .bubble-sender-name { color: var(--section-accent); text-align: left; }
 
 .chat-bubble-actions {
   position: absolute;
@@ -758,7 +760,7 @@ body.is-tree-dragging {
   overflow: hidden;
 }
 .bubble-edit-area:focus {
-  border-color: var(--heading-1);
+  border-color: var(--section-accent);
 }
 .bubble-edit-actions {
   display: flex;
@@ -785,7 +787,7 @@ body.is-tree-dragging {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background-color: var(--heading-1);
+  background-color: var(--section-accent);
   margin-left: auto;
   flex-shrink: 0;
   animation: dotPulse 1.2s infinite ease-in-out;

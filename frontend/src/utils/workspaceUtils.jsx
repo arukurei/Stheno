@@ -103,6 +103,12 @@ export const resolveModeContext = (config, activeCtx) => {
   const scrollToBottom = Boolean(activeMode.settings?.scroll_to_bottom ?? rootMode.settings?.scroll_to_bottom ?? true);
 
   const defaultUi = config?.default_ui || { accent_color: 'var(--accent-1)', accent_bg: 'var(--accent-1-soft)' };
+  const rawRootUi = rootMode.ui || {};
+  const rootUi = {
+    label: rawRootUi.label || activeCtx.rootModeKey,
+    accent_color: rawRootUi.accent_color || defaultUi.accent_color,
+    accent_bg: rawRootUi.accent_bg || defaultUi.accent_bg,
+  };
   const rawUi = activeMode.ui || {};
   const ui = {
     label: rawUi.label || activeCtx.activeModeKey,
@@ -113,5 +119,5 @@ export const resolveModeContext = (config, activeCtx) => {
   const rawActive = activeCtx.activeFiles?.[targetFolder];
   const activeFileId = structure === 'chat' ? (rawActive || 'new') : (rawActive || null);
 
-  return { rootMode, activeMode, targetFolder, structure, newIfEmpty, scrollToBottom, ui, activeFileId };
+  return { rootMode, activeMode, targetFolder, structure, newIfEmpty, scrollToBottom, ui, rootUi, activeFileId };
 };

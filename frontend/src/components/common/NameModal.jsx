@@ -9,6 +9,7 @@ export const NameModal = ({
   title,
   placeholder,
   initialValue = '',
+  allowEmpty = false,
   cancelLabel,
   saveLabel,
   onClose,
@@ -43,7 +44,7 @@ export const NameModal = ({
   const handleSubmit = async (e) => {
     e.preventDefault();
     const trimmed = value.trim();
-    if (!trimmed || isSubmitting || !onSubmit) return;
+    if ((!trimmed && !allowEmpty) || isSubmitting || !onSubmit) return;
 
     setIsSubmitting(true);
     try {
@@ -71,7 +72,7 @@ export const NameModal = ({
           placeholder={placeholder}
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          required
+          required={!allowEmpty}
         />
         <div className="actions-row">
           <button type="button" className="stheno-btn stheno-btn-secondary" onClick={onClose}>

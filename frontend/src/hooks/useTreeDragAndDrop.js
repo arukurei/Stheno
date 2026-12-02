@@ -23,16 +23,37 @@ export const isValidDropTarget = (sourceId, sourceType, targetId) => {
 };
 
 /**
- * Хук перетаскивания узлов дерева файлов на Pointer Events.
- * @param {{ enabled: boolean, onMove: (sourceId: string, targetId: string) => void }} options
+ * Вычисляет целевой 1-based индекс при вставке главы до или после целевого элемента.
+ * @param {number} sourceIndex
+ * @param {number} targetIndex
+ * @param {'before'|'after'} position
+ * @returns {number|null}
  */
-export const useTreeDragAndDrop = ({ enabled, onMove }) => {
+export const computeSequenceDropIndex = (sourceIndex, targetIndex, position) => {
+  if (!Number.isInteger(sourceIndex) || !Number.isInteger(targetIndex)) return null;
+  let nextIdx = position === 'before' ? targetIndex : targetIndex + 1;
+  if (sourceIndex < nextIdx) nextIdx -= 1;
+  return nextIdx === sourceIndex ? null : nextIdx;
+};
+
+/**
+ * Хук перетаскивания узлов дерева на Pointer Events (иерархия wiki и перестановка глав sequence).
+ * @param {{
+ *   enabled: boolean,
+ *   mode?: 'wiki'|'sequence',
+ *   onMove?: (sourceId: string, targetId: string) => void,
+ *   onReorder?: (sourceId: string, targetIndex: number) => void
+ * }} options
+ */
+export const useTreeDragAndDrop = ({ enabled, mode = 'wiki', onMove, onReorder }) => {
   const [dragState, setDragState] = useState(null);
   const pendingRef = useRef(null);
   const suppressClickRef = useRef(false);
   const suppressTimerRef = useRef(null);
   const onMoveRef = useRef(onMove);
+  const onReorderRef = useRef(onReorder);
   onMoveRef.current = onMove;
+  onReorderRef.current = onReorder;
 
   const cleanupDrag = useCallback(() => {
     pendingRef.current = null;
@@ -59,6 +80,43 @@ export const useTreeDragAndDrop = ({ enabled, onMove }) => {
       }
 
       const elUnder = document.elementFromPoint(e.clientX, e.clientY);
+
+      if (mode === 'sequence') {
+        const seqEl = elUnder?.closest('[data-seq-chapter-id]');
+        let seqTargetId = null;
+        let seqPosition = null;
+        let seqTargetIndex = null;
+
+        if (seqEl) {
+          const candId = seqEl.getAttribute('data-seq-chapter-id');
+          const candIdx = Number(seqEl.getAttribute('data-seq-chapter-index'));
+          if (candId && candId !== pending.id && Number.isInteger(candIdx)) {
+            const rect = seqEl.getBoundingClientRect();
+            const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+            const computedIdx = computeSequenceDropIndex(pending.sourceIndex, candIdx, pos);
+            if (computedIdx !== null) {
+              seqTargetId = candId;
+              seqPosition = pos;
+              seqTargetIndex = computedIdx;
+            }
+          }
+        }
+
+        pending.seqTargetIndex = seqTargetIndex;
+        setDragState({
+          id: pending.id,
+          type: pending.type,
+          name: pending.name,
+          x: e.clientX,
+          y: e.clientY,
+          dropTargetId: null,
+          seqTargetId,
+          seqPosition,
+          seqTargetIndex,
+        });
+        return;
+      }
+
       const folderEl = elUnder?.closest('[data-drop-folder]');
       const rootEl = elUnder?.closest('[data-drop-root]');
       const rawTarget = folderEl ? folderEl.getAttribute('data-drop-folder') : (rootEl ? '' : null);
@@ -80,7 +138,7 @@ export const useTreeDragAndDrop = ({ enabled, onMove }) => {
       if (!pending) return;
 
       const wasActive = pending.active;
-      const { id, dropTargetId } = pending;
+      const { id, dropTargetId, seqTargetIndex } = pending;
       cleanupDrag();
 
       if (wasActive) {
@@ -89,7 +147,13 @@ export const useTreeDragAndDrop = ({ enabled, onMove }) => {
         suppressTimerRef.current = setTimeout(() => {
           suppressClickRef.current = false;
         }, 50);
-        if (dropTargetId !== null) onMoveRef.current?.(id, dropTargetId);
+        if (mode === 'sequence') {
+          if (seqTargetIndex !== null && seqTargetIndex !== undefined) {
+            onReorderRef.current?.(id, seqTargetIndex);
+          }
+        } else if (dropTargetId !== null) {
+          onMoveRef.current?.(id, dropTargetId);
+        }
       }
     };
 
@@ -108,7 +172,7 @@ export const useTreeDragAndDrop = ({ enabled, onMove }) => {
       window.removeEventListener('pointercancel', handleUp);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [enabled, cleanupDrag]);
+  }, [enabled, mode, cleanupDrag]);
 
   const startDrag = useCallback((e, node) => {
     if (!enabled || e.button !== 0 || e.target.closest('.ws-add-file-btn, .ws-item-dots-btn')) return;
@@ -116,10 +180,12 @@ export const useTreeDragAndDrop = ({ enabled, onMove }) => {
       id: node.id,
       type: node.type,
       name: node.name,
+      sourceIndex: node.index ?? null,
       startX: e.clientX,
       startY: e.clientY,
       active: false,
       dropTargetId: null,
+      seqTargetIndex: null,
     };
   }, [enabled]);
 

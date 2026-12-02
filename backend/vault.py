@@ -1,5 +1,7 @@
 import re
 import json
+import uuid
+import shutil
 import threading
 from typing import Any
 from pathlib import Path
@@ -7,12 +9,19 @@ from datetime import datetime
 import yaml
 
 import prompts
-from errors import PathTraversalSecurityError, InvalidFrontmatterError
+from errors import (
+    PathTraversalSecurityError,
+    InvalidFrontmatterError,
+    ItemNotFoundError,
+    NameCollisionError,
+    ValidationError,
+)
 
 
 #region green Regex & Constants
 SYSTEM_LOGS_FOLDER =      "logs"
 RESERVED_REFS_FOLDER =    "refs"
+SEQUENCE_CONFIG_FILE =    "sequence.json"
 DRAFT_FILENAME_RE =       re.compile(r"^draft_(\d+)\.md$")
 FORBIDDEN_NAME_CHARS_RE = re.compile(r'[\\/*?:"<>|#^\[\]]')
 
@@ -86,6 +95,12 @@ def run_setup(ctx: VaultContext) -> list[str]:
         was_missing = not d.exists()
         d.mkdir(parents=True, exist_ok=True)
         if was_missing: created.append(str(d.relative_to(ctx.vault_path)) + "/")
+
+    for mode_cfg in prompts.get_root_modes().values():
+        if mode_cfg.get("structure") == "sequence" and mode_cfg.get("target_folder"):
+            seq_dir = ctx.vault_path / mode_cfg["target_folder"]
+            cfg_file = seq_dir / SEQUENCE_CONFIG_FILE
+            if not cfg_file.exists(): write_sequence_config(seq_dir, {})
 
     return created
 
@@ -165,14 +180,34 @@ def _find_canon_in_dir(folder: Path) -> Path | None:
 
 
 def read_folder_canon(ctx: VaultContext, folder: Path, exts=(".md",), exclude_path: Path | None = None) -> str:
-    """Считывает канонические файлы (canon: true) из папки и всех её подпапок в XML-тегах <file>."""
+    """Считывает канонические файлы (canon: true) в XML-тегах <file> (для sequence — только из числовых глав)."""
     if not folder.exists(): return ""
     resolved_exclude = exclude_path.resolve() if exclude_path else None
     exts_lower = {e.lower() for e in exts}
 
+    if get_structure_for_path(ctx, folder) == "sequence":
+        chapter_dirs: list[tuple[int, Path]] = []
+        for entry in folder.iterdir():
+            if not entry.is_dir() or entry.name.startswith("."): continue
+            num = parse_sequence_dir_name(entry.name)
+            if num is not None: chapter_dirs.append((num, entry))
+        chapter_dirs.sort(key=lambda pair: (pair[0], pair[1].name))
+
+        candidates: list[Path] = []
+        for _, ch_dir in chapter_dirs:
+            direct_files = [
+                p for p in ch_dir.iterdir()
+                if is_visible_file(ctx, p) and p.suffix.lower() in exts_lower
+                ]
+            candidates.extend(sorted(direct_files, key=lambda p: natural_key(p, ch_dir)))
+    else:
+        candidates = [
+            p for p in sorted(folder.rglob("*"), key=lambda p: natural_key(p, folder))
+            if is_visible_file(ctx, p) and p.suffix.lower() in exts_lower
+            ]
+
     chunks = []
-    for p in sorted(folder.rglob("*"), key=lambda p: natural_key(p, folder)):
-        if not is_visible_file(ctx, p) or p.suffix.lower() not in exts_lower: continue
+    for p in candidates:
         if resolved_exclude and p.resolve() == resolved_exclude: continue
 
         meta, body = read_frontmatter(p)
@@ -263,11 +298,24 @@ def get_structure_for_path(ctx: VaultContext, target_path: Path) -> str:
 
 
 _DRAFT_LOCKS_GUARD = threading.Lock()
-_DRAFT_VAULT_LOCKS: dict[Path, threading.Lock] = {}
+_DRAFT_VAULT_LOCKS: dict[Path, threading.RLock] = {}
 
 
-def _get_draft_lock(vault_path: Path) -> threading.Lock:
-    with _DRAFT_LOCKS_GUARD: return _DRAFT_VAULT_LOCKS.setdefault(vault_path, threading.Lock())
+def _get_draft_lock(vault_path: Path) -> threading.RLock:
+    with _DRAFT_LOCKS_GUARD: return _DRAFT_VAULT_LOCKS.setdefault(vault_path, threading.RLock())
+
+
+def create_sequence_chapter_dir(ctx: VaultContext, base_dir: Path) -> Path:
+    """Атомарно создаёт следующую главу-папку N+1 внутри sequence-раздела."""
+    with _get_draft_lock(ctx.vault_path):
+        nums = [
+            num for d in base_dir.iterdir()
+            if d.is_dir() and (num := parse_sequence_dir_name(d.name)) is not None
+            ]
+        next_num = max(nums, default=0) + 1
+        target_dir = base_dir / str(next_num)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        return target_dir
 
 
 def write_in_place_draft(ctx: VaultContext, target_dir: Path, text: str, mode: str) -> Path:
@@ -343,4 +391,234 @@ def log_generation(ctx: VaultContext, log_data: dict) -> None:
         with open(log_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(log_data, ensure_ascii=False) + "\n")
     except Exception: pass
+
+
+# region blue Sequence Order & Labels (sequence.json)
+def parse_sequence_dir_name(raw_name: str) -> int | None:
+    """Парсит имя папки как положительный индекс главы ('1', '01', ' 1 ')."""
+    cleaned = str(raw_name or "").strip()
+    if not cleaned or not cleaned.isascii() or not cleaned.isdigit(): return None
+    val = int(cleaned)
+    return val if val >= 1 else None
+
+
+def read_sequence_config(section_dir: Path) -> dict[int, str]:
+    """Читает {индекс: бирка} из sequence.json, отбрасывая битые и пустые записи."""
+    cfg_path = section_dir / SEQUENCE_CONFIG_FILE
+    if not cfg_path.is_file(): return {}
+    try: raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception: return {}
+    if not isinstance(raw, dict): return {}
+
+    out: dict[int, str] = {}
+    for k, v in raw.items():
+        idx = parse_sequence_dir_name(str(k))
+        label = sanitize_item_name(str(v or ""))
+        if idx is None or not label: continue
+        # При дублировании ключей (например '01' и '1') приоритет у канонического ключа без ведущих нулей
+        if idx not in out or str(k).strip() == str(idx): out[idx] = label
+    return out
+
+
+def write_sequence_config(section_dir: Path, labels: dict[int, str]) -> None:
+    """Записывает отсортированный по числовому индексу словарь бирок в sequence.json."""
+    section_dir.mkdir(parents=True, exist_ok=True)
+    payload = {str(idx): labels[idx] for idx in sorted(labels) if labels[idx]}
+    (section_dir / SEQUENCE_CONFIG_FILE).write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _list_sequence_chapter_dirs(section_dir: Path) -> list[tuple[int, Path]]:
+    """Возвращает отсортированный список числовых папок-глав в корне sequence-раздела."""
+    if not section_dir.is_dir(): return []
+    items: list[tuple[int, Path]] = []
+    for entry in section_dir.iterdir():
+        if not entry.is_dir() or entry.name.startswith("."): continue
+        num = parse_sequence_dir_name(entry.name)
+        if num is not None: items.append((num, entry))
+    items.sort(key=lambda pair: (pair[0], pair[1].name))
+    return items
+
+
+def _unique_dest_path(dst_dir: Path, name: str) -> Path:
+    """Подбирает свободное имя файла/папки внутри dst_dir при слиянии дубликатов ('01' + '1')."""
+    candidate = dst_dir / name
+    if not candidate.exists(): return candidate
+    p = Path(name)
+    idx = 1
+    while True:
+        alt = dst_dir / f"{p.stem} ({idx}){p.suffix}"
+        if not alt.exists(): return alt
+        idx += 1
+
+
+def _merge_dir_contents(src_dir: Path, dst_dir: Path) -> None:
+    """Вливает содержимое src_dir в dst_dir, сохраняя единственность canon: true и избегая коллизий."""
+    dst_has_canon = _find_canon_in_dir(dst_dir) is not None
+    for item in list(src_dir.iterdir()):
+        if item.is_file() and is_markdown_file(item):
+            meta, _ = read_frontmatter(item)
+            if is_canon(meta):
+                if dst_has_canon: _disable_canon(item)
+                else:             dst_has_canon = True
+
+        target = dst_dir / item.name
+        if item.is_dir() and target.is_dir():
+            _merge_dir_contents(item, target)
+            continue
+
+        dest = _unique_dest_path(dst_dir, item.name)
+        shutil.move(str(item), str(dest))
+
+    shutil.rmtree(src_dir, ignore_errors=True)
+
+
+def _apply_index_mapping(ctx: VaultContext, section_dir: Path, mapping: list[tuple[Path, int]]) -> dict[str, str]:
+    """Двухфазно переименовывает папки на диске к целевым индексам и возвращает карту old_rel -> new_rel."""
+    to_move = [(src, new_idx) for src, new_idx in mapping if src.name != str(new_idx)]
+    if not to_move: return {}
+
+    reindexed_map: dict[str, str] = {}
+    staged: list[tuple[Path, Path, int]] = []
+    for src, new_idx in to_move:
+        tmp_dir = section_dir / f"__stheno_reidx_{uuid.uuid4().hex}"
+        src.rename(tmp_dir)
+        staged.append((src, tmp_dir, new_idx))
+
+    for old_src, tmp_dir, new_idx in staged:
+        final_dir = section_dir / str(new_idx)
+        tmp_dir.rename(final_dir)
+        old_rel = old_src.relative_to(ctx.vault_path).as_posix()
+        new_rel = final_dir.relative_to(ctx.vault_path).as_posix()
+        reindexed_map[old_rel] = new_rel
+
+    return reindexed_map
+
+
+def sync_sequence_section(ctx: VaultContext, section_dir: Path) -> dict[str, str]:
+    """
+    Синхронизирует и нормализует sequence-раздел (используется при импорте):
+    - объединяет папки с одинаковым числом ('01', ' 1 ', '1');
+    - устраняет дыры в индексации и стандартизирует имена к '1'..'N';
+    - переносит бирки в sequence.json, удаляя пустые/несуществующие ключи и дубли;
+    - нечисловые папки оставляет на диске нетронутыми.
+    """
+    with _get_draft_lock(ctx.vault_path):
+        section_dir.mkdir(parents=True, exist_ok=True)
+        raw_labels = read_sequence_config(section_dir)
+        raw_dirs = _list_sequence_chapter_dirs(section_dir)
+
+        grouped: dict[int, list[Path]] = {}
+        for num, d in raw_dirs: grouped.setdefault(num, []).append(d)
+
+        merged_list: list[tuple[int, Path]] = []
+        for num in sorted(grouped):
+            candidates = grouped[num]
+            # Предпочитаем точную папку без ведущих нулей/пробелов в роли базовой
+            candidates.sort(key=lambda d: (0 if d.name == str(num) else 1, d.name))
+            primary = candidates[0]
+            for dup_dir in candidates[1:]: _merge_dir_contents(dup_dir, primary)
+            merged_list.append((num, primary))
+
+        mapping = [(d, pos + 1) for pos, (_, d) in enumerate(merged_list)]
+        reindexed_map = _apply_index_mapping(ctx, section_dir, mapping)
+
+        total_count = len(merged_list)
+        used_labels: set[str] = set()
+        next_labels: dict[int, str] = {}
+        for pos, (old_num, _) in enumerate(merged_list):
+            new_idx = pos + 1
+            label = raw_labels.get(old_num, "")
+            if not label: continue
+            # Не допускаем коллизии с индексами 1..N и дубликаты бирок
+            if label.isascii() and label.isdigit() and 1 <= int(label) <= total_count: continue
+            if label.lower() in used_labels: continue
+            used_labels.add(label.lower())
+            next_labels[new_idx] = label
+
+        write_sequence_config(section_dir, next_labels)
+        return reindexed_map
+
+
+def rename_sequence_chapter(ctx: VaultContext, chapter_dir: Path, raw_name: str) -> None:
+    """Задаёт или сбрасывает (при пустой строке) пользовательскую бирку главы в sequence.json."""
+    with _get_draft_lock(ctx.vault_path):
+        if not chapter_dir.is_dir(): raise ItemNotFoundError(chapter_dir.name)
+        cur_idx = parse_sequence_dir_name(chapter_dir.name)
+        if cur_idx is None: raise ItemNotFoundError(chapter_dir.name)
+
+        section_dir = chapter_dir.parent
+        chapters = _list_sequence_chapter_dirs(section_dir)
+        existing_indices = {num for num, _ in chapters}
+        labels = {k: v for k, v in read_sequence_config(section_dir).items() if k in existing_indices}
+
+        clean_name = sanitize_item_name(raw_name)
+        if not clean_name or clean_name == str(cur_idx):
+            labels.pop(cur_idx, None)
+            write_sequence_config(section_dir, labels)
+            return
+
+        # Запрещаем брать чужой индекс существующей главы (чтобы сброс бирки не порождал дубль)
+        if clean_name.isascii() and clean_name.isdigit() and int(clean_name) in existing_indices: raise NameCollisionError(clean_name, clean_name)
+
+        clean_lower = clean_name.lower()
+        for other_idx in existing_indices:
+            if other_idx == cur_idx: continue
+            other_display = labels.get(other_idx) or str(other_idx)
+            if other_display.lower() == clean_lower: raise NameCollisionError(clean_name, other_display)
+
+        labels[cur_idx] = clean_name
+        write_sequence_config(section_dir, labels)
+
+
+def move_sequence_chapter(ctx: VaultContext, chapter_dir: Path, target_index: int) -> tuple[Path, dict[str, str]]:
+    """Перемещает главу-папку на целевой индекс 1..N с пересчётом индексов на диске и в sequence.json."""
+    with _get_draft_lock(ctx.vault_path):
+        if not chapter_dir.is_dir(): raise ItemNotFoundError(chapter_dir.name)
+        old_idx = parse_sequence_dir_name(chapter_dir.name)
+        if old_idx is None: raise ItemNotFoundError(chapter_dir.name)
+
+        section_dir = chapter_dir.parent
+        chapters = _list_sequence_chapter_dirs(section_dir)
+        if not chapters: raise ItemNotFoundError(chapter_dir.name)
+        if not isinstance(target_index, int) or target_index < 1 or target_index > len(chapters): raise ValidationError("Некорректная позиция главы.", code=1011)
+
+        src_pos = next((i for i, (num, d) in enumerate(chapters) if d == chapter_dir), None)
+        if src_pos is None: raise ItemNotFoundError(chapter_dir.name)
+        target_pos = target_index - 1
+        if src_pos == target_pos: return chapter_dir, {}
+
+        labels = read_sequence_config(section_dir)
+        moved_item = chapters.pop(src_pos)
+        chapters.insert(target_pos, moved_item)
+
+        mapping = [(d, pos + 1) for pos, (_, d) in enumerate(chapters)]
+        reindexed_map = _apply_index_mapping(ctx, section_dir, mapping)
+
+        new_labels: dict[int, str] = {}
+        for pos, (prev_num, _) in enumerate(chapters):
+            if prev_num in labels: new_labels[pos + 1] = labels[prev_num]
+        write_sequence_config(section_dir, new_labels)
+
+        return section_dir / str(target_index), reindexed_map
+
+
+def delete_sequence_chapter(ctx: VaultContext, chapter_dir: Path) -> dict[str, str]:
+    """Удаляет главу-папку, сдвигает последующие индексы без дыр и обновляет sequence.json."""
+    with _get_draft_lock(ctx.vault_path):
+        if not chapter_dir.is_dir(): raise ItemNotFoundError(chapter_dir.name)
+        section_dir = chapter_dir.parent
+        labels = read_sequence_config(section_dir)
+
+        shutil.rmtree(chapter_dir)
+        remaining = _list_sequence_chapter_dirs(section_dir)
+        mapping = [(d, pos + 1) for pos, (_, d) in enumerate(remaining)]
+        reindexed_map = _apply_index_mapping(ctx, section_dir, mapping)
+
+        new_labels: dict[int, str] = {}
+        for pos, (prev_num, _) in enumerate(remaining):
+            if prev_num in labels: new_labels[pos + 1] = labels[prev_num]
+        write_sequence_config(section_dir, new_labels)
+        return reindexed_map
+# endregion blue
+
 # endregion mauve

@@ -20,23 +20,31 @@ export const FileTreeNodes = ({
   onContextMenu,
 }) => {
   const { t } = useI18n();
-  const canDrag = structure === 'wiki';
+  const canDragWiki = structure === 'wiki';
 
   return (nodes || []).map((node) => {
     if (node.type === 'folder') {
       const isOpen = !collapsedSet.has(node.id);
       const isRootFolder = node.id.endsWith('-root');
+      const isSeqChapter = structure === 'sequence' && depth === 1 && !isRootFolder;
+      const canDragFolder = (canDragWiki && !isRootFolder) || isSeqChapter;
       const buttonTitle = structure === 'sequence' && isRootFolder ? t('tree.add_chapter') : t('tree.add_chapter_file');
-      const isDragging = canDrag && dnd?.dragState?.id === node.id;
-      const isDropTarget = canDrag && !isRootFolder && dnd?.dragState?.dropTargetId === node.id;
+      const isDragging = canDragFolder && dnd?.dragState?.id === node.id;
+      const isDropTarget = canDragWiki && !isRootFolder && dnd?.dragState?.dropTargetId === node.id;
+      const seqDropClass = isSeqChapter && dnd?.dragState?.seqTargetId === node.id
+        ? (dnd.dragState.seqPosition === 'before' ? 'is-seq-drop-before' : 'is-seq-drop-after')
+        : '';
+      const renameInitialLabel = isSeqChapter ? (node.label || '') : node.name;
 
       return (
         <React.Fragment key={node.id}>
           <div
-            className={`ws-folder-pill ${isOpen ? '' : 'is-collapsed'} ${isDragging ? 'is-dragging-source' : ''} ${isDropTarget ? 'is-drop-target' : ''}`}
-            data-drop-folder={canDrag && !isRootFolder ? node.id : undefined}
-            onPointerDown={canDrag && !isRootFolder ? (e) => dnd?.startDrag(e, node) : undefined}
-            onContextMenu={(e) => { if (!isRootFolder) onContextMenu(e, node.id, 'folder', node.name); }}
+            className={`ws-folder-pill ${isOpen ? '' : 'is-collapsed'} ${isDragging ? 'is-dragging-source' : ''} ${isDropTarget ? 'is-drop-target' : ''} ${seqDropClass}`}
+            data-drop-folder={canDragWiki && !isRootFolder ? node.id : undefined}
+            data-seq-chapter-id={isSeqChapter ? node.id : undefined}
+            data-seq-chapter-index={isSeqChapter ? node.index : undefined}
+            onPointerDown={canDragFolder ? (e) => dnd?.startDrag(e, node) : undefined}
+            onContextMenu={(e) => { if (!isRootFolder) onContextMenu(e, node.id, 'folder', renameInitialLabel); }}
           >
             <button
               type="button"
@@ -85,14 +93,14 @@ export const FileTreeNodes = ({
     const isActive = node.id === activeFileId;
     const isFileGenerating = Boolean(generatingFileId && node.id === generatingFileId);
     const activeClass = isActive ? (structure === 'sequence' ? 'is-canon-active' : 'is-lore-active') : '';
-    const isDragging = canDrag && dnd?.dragState?.id === node.id;
+    const isDragging = canDragWiki && dnd?.dragState?.id === node.id;
 
     return (
       <div
         key={node.id}
         className={`ws-file-pill ${activeClass} ${isDragging ? 'is-dragging-source' : ''}`}
         style={{ '--depth': depth }}
-        onPointerDown={canDrag ? (e) => dnd?.startDrag(e, node) : undefined}
+        onPointerDown={canDragWiki ? (e) => dnd?.startDrag(e, node) : undefined}
         onClick={() => { if (!dnd?.shouldSuppressClick()) onSelect(node.id); }}
         onContextMenu={(e) => onContextMenu(e, node.id, 'file', node.name)}
       >

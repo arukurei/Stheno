@@ -38,13 +38,17 @@ const WorkspaceContent = ({ vaultName }) => {
   });
 
   const [ctxMenu, setCtxMenu] = useState({ visible: false, x: 0, y: 0, targetId: null, type: null, label: '' });
-  const [nameModal, setNameModal] = useState({ isOpen: false, mode: 'rename', targetId: '', targetFolder: '', initialValue: '' });
+  const [nameModal, setNameModal] = useState({ isOpen: false, mode: 'rename', targetId: '', targetFolder: '', initialValue: '', allowEmpty: false });
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
 
-  const currentStructure = ws.config ? resolveModeContext(ws.config, ws.activeCtx).structure : null;
+  const modeContext = ws.config ? resolveModeContext(ws.config, ws.activeCtx) : null;
+  const currentStructure = modeContext ? modeContext.structure : null;
+  const isWorkspaceLocked = Boolean(ws.activeGenerations?.workspace);
   const dnd = useTreeDragAndDrop({
-    enabled: currentStructure === 'wiki',
+    enabled: (currentStructure === 'wiki' || currentStructure === 'sequence') && !isWorkspaceLocked,
+    mode: currentStructure === 'sequence' ? 'sequence' : 'wiki',
     onMove: ws.handleMoveItem,
+    onReorder: ws.handleReorderChapter,
   });
 
   const openCtxMenu = useCallback((e, id, type, label = '') => {
@@ -90,6 +94,7 @@ const WorkspaceContent = ({ vaultName }) => {
           targetId: ctxMenu.targetId,
           targetFolder,
           initialValue: ctxMenu.label,
+          allowEmpty: currentStructure === 'sequence' && ctxMenu.type === 'folder',
         });
       },
     },
@@ -129,7 +134,13 @@ const WorkspaceContent = ({ vaultName }) => {
 
   return (
     <>
-      <div className="workspace-layout">
+      <div
+        className="workspace-layout"
+        style={{
+          '--section-accent': modeContext?.rootUi?.accent_color,
+          '--section-accent-bg': modeContext?.rootUi?.accent_bg,
+        }}
+      >
         <LeftSidebar
           vaultName={vaultName}
           config={ws.config}
@@ -154,6 +165,7 @@ const WorkspaceContent = ({ vaultName }) => {
               targetId: '',
               targetFolder: tf,
               initialValue: '',
+              allowEmpty: false,
             });
           }}
           onOpenCtxMenu={openCtxMenu}
@@ -222,6 +234,7 @@ const WorkspaceContent = ({ vaultName }) => {
         title={t(nameModal.mode === 'folder' ? 'modal.new_folder_title' : 'modal.rename_title')}
         placeholder={t('modal.name_placeholder')}
         initialValue={nameModal.initialValue}
+        allowEmpty={nameModal.allowEmpty}
         cancelLabel={t('common.cancel')}
         saveLabel={t('common.save')}
         onClose={() => setNameModal((prev) => ({ ...prev, isOpen: false }))}

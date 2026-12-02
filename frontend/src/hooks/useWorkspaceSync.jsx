@@ -343,13 +343,15 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
   const syncStatusRef = useRef(syncStatusFromServer);
   syncStatusRef.current = syncStatusFromServer;
 
-  /** Показывает ошибку и при 409 (1005) мгновенно синхронизирует локи с сервером для соседних вкладок. */
+  /** Показывает ошибку, при 409 (1005) синхронизирует локи, при 404 (1010) обновляет дерево волта. */
   const handleApiError = useCallback((err) => {
     showErrorToast(err);
     if (err?.errorId === 1005) {
       syncStatusRef.current?.();
+    } else if (err?.errorId === 1010) {
+      refreshTreeFromServer();
     }
-  }, []);
+  }, [refreshTreeFromServer]);
 
   // Начальная загрузка конфига, дерева волта и активных генераций
   useEffect(() => {
@@ -752,6 +754,42 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
     }
   }, [vaultName, flushPendingSave, syncRouteForCtx, handleApiError]);
 
+  const applyReindexedMap = useCallback((reindexedMap, removedId = null) => {
+    const entries = Object.entries(reindexedMap || {});
+    if (!entries.length && !removedId) return;
+
+    const remapPath = (path) => {
+      if (!path) return path;
+      for (const [oldRel, newRel] of entries) {
+        if (path === oldRel) return newRel;
+        if (path.startsWith(`${oldRel}/`)) return newRel + path.slice(oldRel.length);
+      }
+      return path;
+    };
+
+    if (entries.length) {
+      setCollapsedFolders((prev) => prev.map(remapPath));
+    }
+
+    const cfg = configRef.current;
+    const curCtx = activeCtxRef.current;
+    if (!cfg) return;
+
+    const { targetFolder, structure, activeFileId } = resolveModeContext(cfg, curCtx);
+    let nextActiveFile = activeFileId;
+    if (removedId && activeFileId && (activeFileId === removedId || activeFileId.startsWith(`${removedId}/`))) {
+      nextActiveFile = structure === 'chat' ? 'new' : null;
+    } else if (activeFileId) {
+      nextActiveFile = remapPath(activeFileId);
+    }
+
+    if (nextActiveFile !== activeFileId) {
+      const nextCtx = { ...curCtx, activeFiles: { ...curCtx.activeFiles, [targetFolder]: nextActiveFile } };
+      setActiveCtx(nextCtx);
+      syncRouteForCtx(cfg, nextCtx, true);
+    }
+  }, [syncRouteForCtx]);
+
   const handleDeleteItem = useCallback(async (targetId) => {
     try {
       const pId = pendingSaveRef.current?.fileId;
@@ -760,26 +798,17 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
         saveTimerRef.current = null;
         pendingSaveRef.current = null;
       }
+      await flushPendingSave();
       const res = await deleteVaultItem({ vault: vaultName, id: targetId });
       setTreeData(res.treeData || {});
       if (res.diskQuota) setDiskQuota(res.diskQuota);
 
-      const cfg = configRef.current;
-      const curCtx = activeCtxRef.current;
-      if (cfg) {
-        const { targetFolder, structure, activeFileId } = resolveModeContext(cfg, curCtx);
-        if (activeFileId === targetId || (activeFileId && activeFileId.startsWith(`${targetId}/`))) {
-          const fallbackId = structure === 'chat' ? 'new' : null;
-          const nextCtx = { ...curCtx, activeFiles: { ...curCtx.activeFiles, [targetFolder]: fallbackId } };
-          setActiveCtx(nextCtx);
-          syncRouteForCtx(cfg, nextCtx, true);
-        }
-      }
+      applyReindexedMap(res.reindexed_map, targetId);
       showToast('success', 'toast.success', 'toast.deleted');
     } catch (err) {
       handleApiError(err);
     }
-  }, [vaultName, syncRouteForCtx, handleApiError]);
+  }, [vaultName, flushPendingSave, applyReindexedMap, handleApiError]);
 
   const handleSaveChatMessages = useCallback(async (chatId, targetFolder, nextMessages) => {
     try {
@@ -953,6 +982,17 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
     }
   }, [vaultName, flushPendingSave, revealInFolders, syncRouteForCtx, handleApiError]);
 
+  const handleReorderChapter = useCallback(async (sourceId, targetIndex) => {
+    try {
+      await flushPendingSave();
+      const res = await moveVaultItem({ vault: vaultName, id: sourceId, target_index: targetIndex });
+      setTreeData(res.treeData || {});
+      applyReindexedMap(res.reindexed_map);
+    } catch (err) {
+      handleApiError(err);
+    }
+  }, [vaultName, flushPendingSave, applyReindexedMap, handleApiError]);
+
   return {
     config,
     treeData,
@@ -989,5 +1029,6 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
     handleStopGeneration,
     handleRegenerateMessage,
     handleMoveItem,
+    handleReorderChapter,
   };
 };

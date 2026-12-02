@@ -85,6 +85,7 @@ class MoveItemRequest(BaseModel):
     vault: str = "Vault_1"
     id: str
     target_parent_id: str = ""
+    target_index: int | None = None
 
 
 class ItemActionRequest(BaseModel):
@@ -467,7 +468,7 @@ def create_file(req: CreateFileRequest, request: Request):
 
 @app.post("/api/vault/folder")
 def create_folder(req: CreateFolderRequest, request: Request):
-    """Создает новую подпапку в разделе."""
+    """Создает новую подпапку в разделе (запрещено для sequence)."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     safe_name = vault.sanitize_item_name(req.name)
@@ -477,6 +478,7 @@ def create_folder(req: CreateFolderRequest, request: Request):
     base_dir = ctx.resolve_subpath(req.target_folder if is_root else req.parent_id)
     if base_dir.is_file(): base_dir = base_dir.parent
     if vault.is_hidden_or_system_parts(base_dir.relative_to(ctx.vault_path).parts): raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
+    if vault.get_structure_for_path(ctx, base_dir) == "sequence": raise ValidationError("Создание произвольных папок в разделе sequence запрещено.", code=1014)
 
     _ensure_unlocked(ctx, base_dir)
     new_dir = vault.resolve_inside_dir(base_dir, safe_name)
@@ -488,12 +490,16 @@ def create_folder(req: CreateFolderRequest, request: Request):
 
 @app.patch("/api/vault/rename")
 def rename_item(req: RenameItemRequest, request: Request):
-    """Переименовывает файл или папку с защитой от перезаписи и path traversal."""
+    """Переименовывает файл, папку или бирку главы sequence с защитой от перезаписи и path traversal."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     _ensure_unlocked(ctx, target)
+
+    if target.is_dir() and vault.get_structure_for_path(ctx, target) == "sequence" and len(target.relative_to(ctx.vault_path).parts) == 2:
+        vault.rename_sequence_chapter(ctx, target, req.new_name)
+        return {"new_id": target.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
 
     safe_name = vault.sanitize_item_name(req.new_name)
     if not safe_name: raise ValidationError("Новое имя не может быть пустым.", code=1007)
@@ -508,11 +514,21 @@ def rename_item(req: RenameItemRequest, request: Request):
 
 @app.post("/api/vault/move")
 def move_item(req: MoveItemRequest, request: Request):
-    """Перемещает файл или папку внутри раздела с проверкой активных блокировок."""
+    """Перемещает элемент в wiki или переставляет главу-папку в sequence по целевому индексу."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_editable_item(ctx, req.id)
     _ensure_unlocked(ctx, target)
+
+    if vault.get_structure_for_path(ctx, target) == "sequence":
+        if not target.is_dir() or len(target.relative_to(ctx.vault_path).parts) != 2 or req.target_index is None:
+            raise ValidationError("В разделе sequence можно перемещать только главы-папки.", code=1011)
+        moved, reindexed_map = vault.move_sequence_chapter(ctx, target, req.target_index)
+        return {
+            "new_id": moved.relative_to(ctx.vault_path).as_posix(),
+            "reindexed_map": reindexed_map,
+            "treeData": web_vault.build_vault_tree(ctx),
+            }
 
     moved = web_vault.move_vault_item(ctx, req.id, req.target_parent_id)
     return {"new_id": moved.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
@@ -554,17 +570,23 @@ def copy_item(req: ItemActionRequest, request: Request):
 
 @app.delete("/api/vault/item")
 def delete_item(req: ItemActionRequest, request: Request):
-    """Безопасно удаляет файл или папку внутри волта."""
+    """Безопасно удаляет файл или папку (при удалении главы sequence — переиндексирует оставшиеся)."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     _ensure_unlocked(ctx, target)
 
-    if target.is_dir(): shutil.rmtree(target)
-    else:               target.unlink(missing_ok=True)
+    reindexed_map: dict[str, str] = {}
+    if target.is_dir() and vault.get_structure_for_path(ctx, target) == "sequence" and len(target.relative_to(ctx.vault_path).parts) == 2: reindexed_map = vault.delete_sequence_chapter(ctx, target)
+    elif target.is_dir(): shutil.rmtree(target)
+    else: target.unlink(missing_ok=True)
 
-    return {"treeData": web_vault.build_vault_tree(ctx), "diskQuota": web_vault.build_quota_payload(ctx, user["id"])}
+    return {
+        "reindexed_map": reindexed_map,
+        "treeData": web_vault.build_vault_tree(ctx),
+        "diskQuota": web_vault.build_quota_payload(ctx, user["id"]),
+        }
 
 
 @app.post("/api/vault/canonize")

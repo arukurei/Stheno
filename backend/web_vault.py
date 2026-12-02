@@ -111,6 +111,8 @@ def import_user_vault(user_id: int, vault_name: str, files: list[dict]) -> tuple
             dest.write_bytes(raw_bytes)
 
         vault.run_setup(ctx)
+        for mode_cfg in prompts.get_root_modes().values():
+            if mode_cfg.get("structure") == "sequence" and mode_cfg.get("target_folder"): vault.sync_sequence_section(ctx, ctx.vault_path / mode_cfg["target_folder"])
     except Exception:
         if target_path.exists(): shutil.rmtree(target_path, ignore_errors=True)
         raise
@@ -191,6 +193,46 @@ def _scan_dir_nodes(ctx: vault.VaultContext, folder: Path) -> list[dict]:
     return nodes
 
 
+def _scan_sequence_nodes(ctx: vault.VaultContext, base_dir: Path) -> list[dict]:
+    """Строит узлы глав-папок sequence по индексам и биркам из sequence.json (игнорируя нечисловые и вложенные папки)."""
+    if not base_dir.exists(): return []
+    labels = vault.read_sequence_config(base_dir)
+
+    chapter_dirs: list[tuple[int, Path]] = []
+    for entry in base_dir.iterdir():
+        if not entry.is_dir() or entry.name.startswith("."): continue
+        num = vault.parse_sequence_dir_name(entry.name)
+        if num is not None: chapter_dirs.append((num, entry))
+    chapter_dirs.sort(key=lambda pair: (pair[0], pair[1].name))
+
+    nodes: list[dict] = []
+    for num, ch_dir in chapter_dirs:
+        rel_id = ch_dir.relative_to(ctx.vault_path).as_posix()
+        label = labels.get(num, "")
+        children: list[dict] = []
+        direct_md = [p for p in ch_dir.iterdir() if vault.is_markdown_file(p)]
+        for p in sorted(direct_md, key=lambda p: vault.natural_key(p, ch_dir)):
+            meta, body = vault.read_frontmatter(p)
+            children.append({
+                "id": p.relative_to(ctx.vault_path).as_posix(),
+                "type": "file",
+                "name": p.stem,
+                "isCanon": vault.is_canon(meta),
+                "content": body,
+                })
+
+        nodes.append({
+            "id": rel_id,
+            "type": "folder",
+            "name": label or str(num),
+            "index": num,
+            "label": label,
+            "isOpen": True,
+            "children": children,
+            })
+    return nodes
+
+
 def build_vault_tree(ctx: vault.VaultContext) -> dict[str, list[dict]]:
     """Формирует словарь treeData по всем корневым режимам из prompts.yaml."""
     tree: dict[str, list[dict]] = {}
@@ -222,17 +264,21 @@ def build_vault_tree(ctx: vault.VaultContext) -> dict[str, list[dict]]:
                 "type": "folder",
                 "name": target_folder.capitalize(),
                 "isOpen": True,
-                "children": _scan_dir_nodes(ctx, base_dir)
+                "children": _scan_sequence_nodes(ctx, base_dir)
                 }]
     return tree
 
 
 def resolve_editable_item(ctx: vault.VaultContext, rel_path: str) -> Path:
-    """Резолвит путь элемента внутри раздела волта, запрещая корневые, скрытые и системные пути (logs/)."""
+    """Резолвит путь элемента внутри раздела волта, запрещая корневые, скрытые, системные пути и sequence.json."""
     target = ctx.resolve_subpath(rel_path)
     rel_parts = target.relative_to(ctx.vault_path).parts
-    if len(rel_parts) < 2 or vault.is_hidden_or_system_parts(rel_parts):
-        raise ValidationError("Доступ к корневому разделу или системным путям запрещён.", code=1014)
+    if len(rel_parts) < 2 or vault.is_hidden_or_system_parts(rel_parts): raise ValidationError("Доступ к корневому разделу или системным путям запрещён.", code=1014)
+
+    if vault.get_structure_for_path(ctx, target) == "sequence":
+        if rel_parts[1] == vault.SEQUENCE_CONFIG_FILE: raise ValidationError("Изменение системного файла sequence.json запрещено.", code=1014)
+        if vault.parse_sequence_dir_name(rel_parts[1]) is None: raise ValidationError("Доступ к неиндексированным путям раздела sequence запрещён.", code=1014)
+        if len(rel_parts) > 3 or (len(rel_parts) == 3 and target.is_dir()): raise ValidationError("Доступ к вложенным папкам внутри глав запрещён.", code=1014)
     return target
 
 
@@ -263,10 +309,9 @@ def create_manual_file(ctx: vault.VaultContext, parent_id: str, target_folder: s
     base_dir.mkdir(parents=True, exist_ok=True)
 
     if structure == "sequence" and parent_id == f"{target_folder}-root":
-        nums = [int(d.name) for d in base_dir.iterdir() if d.is_dir() and d.name.isascii() and d.name.isdigit()]
-        next_num = max(nums, default=0) + 1
-        target_dir = base_dir / str(next_num)
-        target_dir.mkdir(parents=True, exist_ok=True)
+        with vault._get_draft_lock(ctx.vault_path):
+            target_dir = vault.create_sequence_chapter_dir(ctx, base_dir)
+            return vault.write_in_place_draft(ctx, target_dir, "", mode="manual")
     elif structure == "sequence" and not parent_id:
         target_dir = vault.resolve_next_sequence_dir(base_dir)
     elif not parent_id or parent_id == f"{target_folder}-root":
