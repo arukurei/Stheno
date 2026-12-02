@@ -33,7 +33,7 @@ modes:
     target_folder: "chapters"
     settings:
       new_if_empty: true
-      lock_type: "file"
+      lock_type: "workspace"
     ui:
       label: "new"
       accent_color: "var(--heading-3)"
@@ -42,7 +42,6 @@ modes:
       - current
       - chapters
       - lore
-
       - pinned
     output: "draft"
 
@@ -52,7 +51,7 @@ modes:
     target_folder: "lore"
     settings:
       new_if_empty: true
-      lock_type: "file"
+      lock_type: "workspace"
       scroll_to_bottom: false
     ui:
       label: "lore"
@@ -72,7 +71,7 @@ modes:
       - lore
     settings:
       new_if_empty: false
-      lock_type: "file"
+      lock_type: "workspace"
       focus_type: "text"
     ui:
       label: "edit"
@@ -91,7 +90,7 @@ modes:
       - lore
     settings:
       new_if_empty: false
-      lock_type: "file"
+      lock_type: "workspace"
       focus_type: "callout"
     ui:
       label: "dialog"

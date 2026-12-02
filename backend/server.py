@@ -425,13 +425,22 @@ def get_vault_tree(request: Request, vault_name: str = "Vault_1"):
         }
 
 
+def _ensure_unlocked(ctx: vault.VaultContext, target_path: Path) -> None:
+    """Проверяет отсутствие активного лока для пути с учётом структуры его раздела (chat или workspace)."""
+    locks.ensure_path_not_locked(
+        str(ctx.vault_path),
+        target_path.relative_to(ctx.vault_path).as_posix(),
+        vault.get_structure_for_path(ctx, target_path),
+    )
+
+
 @app.put("/api/vault/file")
 def save_file_content(req: FileSaveRequest, request: Request):
     """Сохраняет ручные изменения текста документа из редактора на диск."""
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_editable_item(ctx, req.id)
-    locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
+    _ensure_unlocked(ctx, target)
     web_vault.save_manual_file_content(ctx, req.id, req.content, user_id=user["id"])
     return {"status": "ok", "diskQuota": web_vault.build_quota_payload(ctx, user["id"])}
 
@@ -442,12 +451,11 @@ def create_file(req: CreateFileRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     tf_path = ctx.resolve_subpath(req.target_folder)
-    if vault.is_hidden_or_system_parts(tf_path.relative_to(ctx.vault_path).parts):
-        raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
+    if vault.is_hidden_or_system_parts(tf_path.relative_to(ctx.vault_path).parts): raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
     if req.parent_id and req.parent_id != f"{req.target_folder}-root":
         parent_path = ctx.resolve_subpath(req.parent_id)
-        if vault.is_hidden_or_system_parts(parent_path.relative_to(ctx.vault_path).parts):
-            raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
+        if vault.is_hidden_or_system_parts(parent_path.relative_to(ctx.vault_path).parts): raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
+    _ensure_unlocked(ctx, tf_path)
     web_vault.ensure_storage_quota(ctx, user_id=user["id"])
     created = web_vault.create_manual_file(ctx, req.parent_id, req.target_folder, req.structure)
     return {
@@ -468,9 +476,9 @@ def create_folder(req: CreateFolderRequest, request: Request):
     is_root = (not req.parent_id) or (req.parent_id == f"{req.target_folder}-root")
     base_dir = ctx.resolve_subpath(req.target_folder if is_root else req.parent_id)
     if base_dir.is_file(): base_dir = base_dir.parent
-    if vault.is_hidden_or_system_parts(base_dir.relative_to(ctx.vault_path).parts):
-        raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
+    if vault.is_hidden_or_system_parts(base_dir.relative_to(ctx.vault_path).parts): raise ValidationError("Доступ к системным или скрытым путям запрещён.", code=1014)
 
+    _ensure_unlocked(ctx, base_dir)
     new_dir = vault.resolve_inside_dir(base_dir, safe_name)
     if new_dir.exists(): raise NameCollisionError(safe_name, new_dir.relative_to(ctx.vault_path).as_posix())
 
@@ -485,7 +493,7 @@ def rename_item(req: RenameItemRequest, request: Request):
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
-    locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
+    _ensure_unlocked(ctx, target)
 
     safe_name = vault.sanitize_item_name(req.new_name)
     if not safe_name: raise ValidationError("Новое имя не может быть пустым.", code=1007)
@@ -504,7 +512,7 @@ def move_item(req: MoveItemRequest, request: Request):
     user = _require_user(request)
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_editable_item(ctx, req.id)
-    locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
+    _ensure_unlocked(ctx, target)
 
     moved = web_vault.move_vault_item(ctx, req.id, req.target_parent_id)
     return {"new_id": moved.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
@@ -518,6 +526,7 @@ def copy_item(req: ItemActionRequest, request: Request):
     target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Копирование поддерживается только для файлов.", code=1012)
+    _ensure_unlocked(ctx, target)
 
     web_vault.ensure_storage_quota(ctx, user_id=user["id"], extra_bytes=target.stat().st_size)
 
@@ -550,12 +559,10 @@ def delete_item(req: ItemActionRequest, request: Request):
     ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"])
     target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
-    locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
+    _ensure_unlocked(ctx, target)
 
-    if target.is_dir():
-        shutil.rmtree(target)
-    else:
-        target.unlink(missing_ok=True)
+    if target.is_dir(): shutil.rmtree(target)
+    else:               target.unlink(missing_ok=True)
 
     return {"treeData": web_vault.build_vault_tree(ctx), "diskQuota": web_vault.build_quota_payload(ctx, user["id"])}
 
@@ -568,7 +575,7 @@ def canonize_item(req: ItemActionRequest, request: Request):
     target = web_vault.resolve_editable_item(ctx, req.id)
     if not target.exists(): raise ItemNotFoundError(req.id)
     if not target.is_file(): raise ValidationError("Канонизировать можно только файл.", code=1012)
-    locks.ensure_path_not_locked(str(ctx.vault_path), target.relative_to(ctx.vault_path).as_posix())
+    _ensure_unlocked(ctx, target)
 
     saved_file = vault.canonize_file(ctx, target, toggle=True)
 
@@ -606,7 +613,10 @@ async def start_generation(req: GenerateRequest, request: Request):
     job_id = str(uuid.uuid4())
     target_key = plan["target_key"]
     lock_type = plan["lock_type"]
-    chat_id = plan["current_path"].relative_to(ctx.vault_path).as_posix() if (plan["output_type"] == "chat" and plan.get("current_path")) else ""
+    cur_path = plan.get("current_path")
+    cur_rel = cur_path.relative_to(ctx.vault_path).as_posix() if (cur_path and cur_path.exists()) else ""
+    chat_id = cur_rel if plan["output_type"] == "chat" else ""
+    current_file = cur_rel if plan["output_type"] != "chat" else ""
 
     try:
         locks.acquire_lock(str(ctx.vault_path), target_key, lock_type, owner_id=job_id)
@@ -620,7 +630,8 @@ async def start_generation(req: GenerateRequest, request: Request):
                 "structure": plan["structure"],
                 "target_folder": plan["target_folder"],
                 "chat_id": chat_id,
-                }
+                "current": current_file,
+            }
         WEB_TASKS[job_id] = asyncio.create_task(_web_generation_worker(job_id, ctx, plan))
     except Exception:
         WEB_TASKS.pop(job_id, None)

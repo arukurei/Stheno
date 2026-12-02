@@ -11,35 +11,11 @@ _ACTIVE_LOCKS: dict[str, dict[str, tuple[str, str]]] = {}
 
 
 def resolve_lock_target(ctx: vault.VaultContext, mode: str, current_path: Path | None, mode_settings: dict) -> tuple[str | None, str | None]:
-    lock_type = mode_settings.get("lock_type", "file")
-    target_folder = mode_settings.get("target_folder", "misc")
-    has_file = bool(current_path and current_path.exists())
-
-    # 1. Одиночный процесс (например, Аудит) — блокирует только сам себя
-    if lock_type == "singleton": return f"singleton:{mode}", "singleton"
-
-    # 2. Чат: без current лок не берётся, с current лочится конкретный файл
+    lock_type = mode_settings.get("lock_type", "workspace")
     if lock_type == "chat":
-        if not has_file: return None, None
+        if not current_path or not current_path.exists(): return None, None
         return f"file:{current_path.relative_to(ctx.vault_path).as_posix()}", "file"
-
-    # 3. Файловый лок (если файл выбран — лочим файл, иначе всю папку)
-    if lock_type == "file" and has_file: return f"file:{current_path.relative_to(ctx.vault_path).as_posix()}", "file"
-
-    # 4. Папочный лок (folder или file без выбранного файла)
-    return f"folder:{target_folder}", "folder"
-
-
-def is_lock_conflict(target_key: str, lock_type: str, active_target: str) -> bool:
-    """Проверяет конфликт между запрашиваемой и уже активной блокировкой."""
-    if target_key == active_target: return True
-    if lock_type == "folder":
-        folder_name = target_key.split(":", 1)[1]
-        return active_target.startswith(f"file:{folder_name}/")
-    if lock_type == "file":
-        folder_name = target_key.split(":", 1)[1].split("/", 1)[0]
-        return active_target == f"folder:{folder_name}"
-    return False
+    return "workspace", "workspace"
 
 
 def acquire_lock(vault_id: str, target_key: str | None, lock_type: str | None, owner_id: str | None = None) -> str | None:
@@ -52,8 +28,9 @@ def acquire_lock(vault_id: str, target_key: str | None, lock_type: str | None, o
     resolved_owner = owner_id or uuid.uuid4().hex
     with _LOCKS_GUARD:
         vault_locks = _ACTIVE_LOCKS.setdefault(vault_id, {})
-        for active_target, (active_type, _) in vault_locks.items():
-            if is_lock_conflict(target_key, lock_type, active_target): raise ResourceLockedError(target_key=active_target, lock_type=active_type)
+        if target_key in vault_locks:
+            active_type, _ = vault_locks[target_key]
+            raise ResourceLockedError(target_key=target_key, lock_type=active_type)
         vault_locks[target_key] = (lock_type, resolved_owner)
     return resolved_owner
 
@@ -78,11 +55,15 @@ def get_active_locks(vault_id: str) -> list[dict[str, str]]:
         return [{"target_key": target_key, "lock_type": lock_type, "job_id": owner_id} for target_key, (lock_type, owner_id) in vault_locks.items()]
 
 
-def ensure_path_not_locked(vault_id: str, rel_path: str) -> None:
-    """Запрещает изменять или удалять файл/папку, если они затронуты активной генерацией."""
-    clean_rel = rel_path.strip("/")
-    file_key = f"file:{clean_rel}"
+def ensure_path_not_locked(vault_id: str, rel_path: str, structure: str = "sequence") -> None:
+    """Запрещает операции: в chat-разделе проверяет конкретный файл, в остальных — глобальный лок workspace."""
+    clean_rel = str(rel_path or "").strip("/")
     with _LOCKS_GUARD:
         vault_locks = _ACTIVE_LOCKS.get(vault_id, {})
-        for active_target, (active_type, _) in vault_locks.items():
-            if is_lock_conflict(file_key, "file", active_target) or active_target.startswith(f"file:{clean_rel}/"): raise ResourceLockedError(target_key=active_target, lock_type=active_type)
+        if structure == "chat":
+            file_key = f"file:{clean_rel}"
+            if file_key in vault_locks: raise ResourceLockedError(target_key=file_key, lock_type=vault_locks[file_key][0])
+            prefix = f"file:{clean_rel}/"
+            for active_target, (active_type, _) in vault_locks.items():
+                if active_target.startswith(prefix): raise ResourceLockedError(target_key=active_target, lock_type=active_type)
+        elif "workspace" in vault_locks: raise ResourceLockedError(target_key="workspace", lock_type=vault_locks["workspace"][0])

@@ -14,7 +14,7 @@ export const PromptDock = ({
   setPromptText,
   activeGenerations,
   pendingJobs,
-  optimisticChat,
+  optimisticChats,
   onSelectMode,
   onSendPrompt,
   onStopGeneration,
@@ -29,27 +29,23 @@ export const PromptDock = ({
   const rootModes = Object.keys(modes).filter((key) => !modes[key].parent);
   const childModes = Object.keys(modes).filter((key) => modes[key].parent?.includes(activeCtx.rootModeKey));
 
-  const folderLockKey = `folder:${targetFolder}`;
   const fileLockKey = activeFileId ? `file:${activeFileId}` : '';
-  const chatLockKey = activeFileId ? `chat:${activeFileId}` : '';
+  const isWorkspaceLocked = structure !== 'chat' && Boolean(activeGenerations.workspace);
+  const isChatFileLocked = structure === 'chat' && Boolean(fileLockKey && activeGenerations[fileLockKey]);
+  const isChatLocked = isChatFileLocked || Boolean(activeFileId && optimisticChats?.[activeFileId]);
+  const isSectionLocked = structure === 'chat' ? isChatLocked : isWorkspaceLocked;
 
-  const isFolderLocked = Boolean(activeGenerations[folderLockKey]);
-  const isFileLocked = Boolean(fileLockKey && activeGenerations[fileLockKey]);
-  const isChatLocked = isFileLocked
-    || Boolean(chatLockKey && activeGenerations[chatLockKey])
-    || (optimisticChat && optimisticChat.chatId === activeFileId);
-  const isSectionLocked = structure === 'chat' ? isChatLocked : (isFolderLocked || isFileLocked);
-
-  let activeLockKey = '';
-  if (isFileLocked) activeLockKey = fileLockKey;
-  else if (structure !== 'chat' && isFolderLocked) activeLockKey = folderLockKey;
-  else if (structure === 'chat' && chatLockKey && activeGenerations[chatLockKey]) activeLockKey = chatLockKey;
+  const activeLockKey = structure === 'chat'
+    ? (isChatFileLocked ? fileLockKey : '')
+    : (isWorkspaceLocked ? 'workspace' : '');
 
   const lockJobVal = activeLockKey ? activeGenerations[activeLockKey] : null;
   let activeJobId = typeof lockJobVal === 'string' ? lockJobVal : '';
   if (!activeJobId) {
     const matched = Object.entries(pendingJobs || {}).find(([, info]) => (
-      info.targetFolder === targetFolder && (structure !== 'chat' || info.chatId === activeFileId)
+      structure === 'chat'
+        ? (info.targetFolder === targetFolder && info.chatId === activeFileId)
+        : info.structure !== 'chat'
     ));
     if (matched) activeJobId = matched[0];
   }

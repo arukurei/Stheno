@@ -31,6 +31,7 @@ web_vaults
 frontend/node_modules/
 frontend/site/assets/
 frontend/site/app.html
+bundle.txt
 
 # Other
 .DS_Store

@@ -17,6 +17,7 @@ export const LeftSidebar = ({
   treeData,
   collapsedSet,
   activeGenerations,
+  generatingFileId,
   dnd,
   onSelectFile,
   onToggleFolder,
@@ -54,7 +55,7 @@ export const LeftSidebar = ({
     <aside className="ws-col-left" aria-label={t('nav.explorer')}>
       <div className="ws-file-panel hatched-card">
         <div className="ws-logo-header">
-          <img src="/workspace_logo.jpg" alt="Stheno" useMap="#ws-logo-map" className="ws-tree-logo" />
+          <img src="/resources/workspace_logo.jpg" alt="Stheno" useMap="#ws-logo-map" className="ws-tree-logo" />
           <map name="ws-logo-map" id="ws-logo-map">
             <area
               shape="default"
@@ -123,7 +124,7 @@ export const LeftSidebar = ({
                   collapsedSet={collapsedSet}
                   targetFolder={targetFolder}
                   structure={structure}
-                  activeGenerations={activeGenerations}
+                  generatingFileId={generatingFileId}
                   dnd={dnd}
                   onSelect={(id) => onSelectFile(targetFolder, id)}
                   onToggleFolder={onToggleFolder}
@@ -173,6 +174,14 @@ export const LeftSidebar = ({
           }}
         >
           <SthenoIcon name="export" />
+        </button>
+        <button
+          type="button"
+          className="stheno-circle-btn stheno-circle-help"
+          title={t('common.help')}
+          aria-label={t('common.help')}
+        >
+          ?
         </button>
       </footer>
     </aside>

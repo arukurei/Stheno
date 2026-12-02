@@ -12,7 +12,7 @@ export const CenterViewport = ({
   config,
   activeCtx,
   treeData,
-  optimisticChat,
+  optimisticChats,
   activeGenerations,
   onFileContentChange,
   onCreateNewFile,
@@ -21,17 +21,18 @@ export const CenterViewport = ({
 }) => {
   const { t } = useI18n();
   const { targetFolder, structure, scrollToBottom, activeFileId } = resolveModeContext(config, activeCtx);
+  const isWorkspaceLocked = structure !== 'chat' && Boolean(activeGenerations.workspace);
   const isGeneratingInThisFile = Boolean(activeFileId && activeGenerations[`file:${activeFileId}`]);
 
   if (structure === 'chat') {
     const currentChat = (treeData[targetFolder] || []).find((c) => c.id === activeFileId);
     const baseMessages = currentChat?.messages || [];
-    const showOptimistic = optimisticChat && optimisticChat.chatId === activeFileId;
-    const visibleBase = (showOptimistic && Number.isInteger(optimisticChat.truncateFrom))
-      ? baseMessages.slice(0, optimisticChat.truncateFrom)
+    const optimisticForChat = activeFileId ? optimisticChats?.[activeFileId] : null;
+    const visibleBase = (optimisticForChat && Number.isInteger(optimisticForChat.truncateFrom))
+      ? baseMessages.slice(0, optimisticForChat.truncateFrom)
       : baseMessages;
-    const chatMessages = showOptimistic ? [...visibleBase, ...optimisticChat.messages] : baseMessages;
-    const isChatBusy = isGeneratingInThisFile || Boolean(activeGenerations[`chat:${activeFileId}`]) || Boolean(showOptimistic);
+    const chatMessages = optimisticForChat ? [...visibleBase, ...optimisticForChat.messages] : baseMessages;
+    const isChatBusy = isGeneratingInThisFile || Boolean(optimisticForChat);
 
     return (
       <ChatThread
@@ -90,7 +91,7 @@ export const CenterViewport = ({
           key={activeFileId}
           fileId={activeFileId}
           fileContent={activeNode?.content || ''}
-          isEditorBlocked={isGeneratingInThisFile}
+          isEditorBlocked={isWorkspaceLocked}
           scrollToBottom={scrollToBottom}
           onContentChange={(val) => onFileContentChange(activeFileId, targetFolder, val)}
         />

@@ -21,9 +21,7 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 const toBase64 = (buf) => {
   const bytes = new Uint8Array(buf);
   let binary = '';
-  for (let i = 0; i < bytes.length; i += 8192) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-  }
+  for (let i = 0; i < bytes.length; i += 8192) { binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); }
   return btoa(binary);
 };
 
@@ -56,9 +54,7 @@ export const VaultsPage = () => {
     }
   }, []);
 
-  useEffect(() => {
-    loadVaults();
-  }, [loadVaults]);
+  useEffect(() => { loadVaults(); }, [loadVaults]);
 
   const handleOpenContextMenu = useCallback((e, vaultName) => {
     e.stopPropagation();
@@ -174,7 +170,7 @@ export const VaultsPage = () => {
 
         <main className="vault-right-col">
           <div className="brand-section vault-logo-box" style={{ marginBottom: 0 }}>
-            <img ref={logoRef} src="/logo.jpg" alt="Stheno" className="brand-logo-img vault-logo-img" />
+            <img ref={logoRef} src="/resources/logo.jpg" alt="Stheno" className="brand-logo-img vault-logo-img" />
           </div>
           <VaultActionsCard
             onCreateClick={() => setNameModal({ isOpen: true, mode: 'create', targetName: '' })}

@@ -1,9 +1,6 @@
 import React from 'react';
 import { useI18n } from '../../hooks/useI18n';
 import { SthenoIcon } from '../common/SthenoIcon';
-import { DotsButton } from '../common/DotsButton';
-
-const SHOW_TREE_DOTS = false;
 
 /**
  * Рекурсивный рендер папок и файлов дерева разделов (Chapters / Lore).
@@ -15,7 +12,7 @@ export const FileTreeNodes = ({
   collapsedSet,
   targetFolder,
   structure,
-  activeGenerations,
+  generatingFileId = '',
   dnd,
   onSelect,
   onToggleFolder,
@@ -29,7 +26,6 @@ export const FileTreeNodes = ({
     if (node.type === 'folder') {
       const isOpen = !collapsedSet.has(node.id);
       const isRootFolder = node.id.endsWith('-root');
-      const isFolderLocked = isRootFolder && structure !== 'sequence' && Boolean(activeGenerations[`folder:${targetFolder}`]);
       const buttonTitle = structure === 'sequence' && isRootFolder ? t('tree.add_chapter') : t('tree.add_chapter_file');
       const isDragging = canDrag && dnd?.dragState?.id === node.id;
       const isDropTarget = canDrag && !isRootFolder && dnd?.dragState?.dropTargetId === node.id;
@@ -52,8 +48,6 @@ export const FileTreeNodes = ({
               <span>{node.name}</span>
             </button>
 
-            {isFolderLocked && <span className="ws-tree-generating-dot" title={t('status.generating')} />}
-
             {structure === 'sequence' && (
               <button
                 type="button"
@@ -63,10 +57,6 @@ export const FileTreeNodes = ({
               >
                 <SthenoIcon name="plus" />
               </button>
-            )}
-
-            {SHOW_TREE_DOTS && !isRootFolder && structure !== 'sequence' && (
-              <DotsButton ariaLabel={t('nav.tools')} onClick={(e) => onContextMenu(e, node.id, 'folder', node.name)} />
             )}
           </div>
 
@@ -79,7 +69,7 @@ export const FileTreeNodes = ({
                 collapsedSet={collapsedSet}
                 targetFolder={targetFolder}
                 structure={structure}
-                activeGenerations={activeGenerations}
+                generatingFileId={generatingFileId}
                 dnd={dnd}
                 onSelect={onSelect}
                 onToggleFolder={onToggleFolder}
@@ -93,7 +83,7 @@ export const FileTreeNodes = ({
     }
 
     const isActive = node.id === activeFileId;
-    const isFileLocked = Boolean(activeGenerations[`file:${node.id}`]);
+    const isFileGenerating = Boolean(generatingFileId && node.id === generatingFileId);
     const activeClass = isActive ? (structure === 'sequence' ? 'is-canon-active' : 'is-lore-active') : '';
     const isDragging = canDrag && dnd?.dragState?.id === node.id;
 
@@ -107,10 +97,15 @@ export const FileTreeNodes = ({
         onContextMenu={(e) => onContextMenu(e, node.id, 'file', node.name)}
       >
         <span className="ws-file-name">{node.name}</span>
-        {isFileLocked && <span className="ws-tree-generating-dot" title={t('status.generating')} />}
-        {node.isCanon && !isFileLocked && <span className="ws-canon-star">★</span>}
-        {SHOW_TREE_DOTS && (
-          <DotsButton ariaLabel={t('nav.tools')} onClick={(e) => onContextMenu(e, node.id, 'file', node.name)} />
+        {node.isCanon ? (
+          <span
+            className={`ws-canon-star ${isFileGenerating ? 'is-generating' : ''}`}
+            title={isFileGenerating ? t('status.generating') : undefined}
+          >
+            ★
+          </span>
+        ) : (
+          isFileGenerating && <span className="ws-tree-generating-dot" title={t('status.generating')} />
         )}
       </div>
     );

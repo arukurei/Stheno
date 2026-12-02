@@ -11,7 +11,7 @@ export const ChatHistoryList = ({ chats, activeFileId, activeGenerations, onSele
   return (
     <ul className="ws-chat-history-list" aria-label={t('stheno.history_aria')}>
       {(chats || []).map((chat) => {
-        const isGenerating = Boolean(activeGenerations[`file:${chat.id}`]) || Boolean(activeGenerations[`chat:${chat.id}`]);
+        const isGenerating = Boolean(activeGenerations[`file:${chat.id}`]);
         return (
           <li key={chat.id}>
             <div
@@ -19,8 +19,11 @@ export const ChatHistoryList = ({ chats, activeFileId, activeGenerations, onSele
               onClick={() => onSelect(chat.id)}
               onContextMenu={(e) => onContextMenu(e, chat.id, 'chat', chat.title)}
             >
+              <span
+                className={`ws-tree-generating-dot ${isGenerating ? '' : 'is-hidden'}`}
+                title={isGenerating ? t('status.generating') : undefined}
+              />
               <span className="ws-chat-title">{chat.title}</span>
-              {isGenerating && <span className="ws-tree-generating-dot" title={t('status.generating')} />}
               <DotsButton ariaLabel={t('nav.tools')} onClick={(e) => onContextMenu(e, chat.id, 'chat', chat.title)} />
             </div>
           </li>

@@ -57,9 +57,11 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
   const initialPendingJobs = useMemo(() => readInitialPendingJobs(jobsStorageKey), [jobsStorageKey]);
 
   const [activeGenerations, setActiveGenerations] = useState({});
+  const [generatingFileId, setGeneratingFileId] = useState('');
   const [pendingJobs, setPendingJobs] = useState(initialPendingJobs);
   const pendingJobsRef = useRef(initialPendingJobs);
-  const [optimisticChat, setOptimisticChat] = useState(null);
+  // Словарь оптимистичных пузырей по chatId, чтобы параллельные чаты не затирали друг друга
+  const [optimisticChats, setOptimisticChats] = useState({});
   const [userId, setUserId] = useState(null);
   const [rememberKey, setRememberKey] = useState(false);
   const [isApiKeyError, setIsApiKeyError] = useState(false);
@@ -89,8 +91,6 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
 
   const baseModelsRef = useRef([]);
   const foldersCollapsedRef = useRef(false);
-  const activeFolderRef = useRef('');
-  if (config) activeFolderRef.current = resolveModeContext(config, activeCtx).targetFolder;
 
   const revealInFolders = useCallback((fileId) => {
     if (!fileId) return;
@@ -98,6 +98,16 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
     setCollapsedFolders((prev) =>
       prev.filter((folderId) => folderId !== `${section}-root` && !fileId.startsWith(`${folderId}/`))
     );
+  }, []);
+
+  const clearOptimisticChat = useCallback((chatId) => {
+    if (!chatId) return;
+    setOptimisticChats((prev) => {
+      if (!prev[chatId]) return prev;
+      const next = { ...prev };
+      delete next[chatId];
+      return next;
+    });
   }, []);
 
   const updatePendingJobs = useCallback((updater) => {
@@ -136,6 +146,18 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
     onRouteSyncRef.current?.(nextCtx.rootModeKey, urlTargetFile, { replace });
     if (targetFolder && urlTargetFile) revealInFolders(urlTargetFile);
   }, [revealInFolders]);
+
+  /** Проверяет, находится ли пользователь сейчас именно в том разделе/чате, к которому относится задача. */
+  const isUserViewingJobTarget = useCallback((localInfo) => {
+    const cfg = configRef.current;
+    if (!cfg || !localInfo) return true;
+    const { targetFolder, activeFileId } = resolveModeContext(cfg, activeCtxRef.current);
+    if (targetFolder !== localInfo.targetFolder) return false;
+    if (localInfo.structure === 'chat') {
+      return activeFileId === localInfo.chatId || (localInfo.wasNewChat && activeFileId === 'new');
+    }
+    return true;
+  }, []);
 
   /** Синхронизирует список моделей и валидирует текущую модель при смене/проверке ключа. */
   const verifyAndSyncModels = useCallback(async (rawKey) => {
@@ -229,6 +251,11 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       setActiveGenerations(nextLocks);
 
       const serverJobs = res.jobs || {};
+      const runningWsJob = Object.values(serverJobs).find(
+        (sj) => sj?.status === 'running' && sj?.lock_key === 'workspace'
+      );
+      setGeneratingFileId(nextLocks.workspace && runningWsJob?.current ? runningWsJob.current : '');
+
       const prevJobs = pendingJobsRef.current;
       const remaining = {};
       let shouldRefreshTree = false;
@@ -242,7 +269,7 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
             remaining[jid] = localInfo;
           } else {
             jobsChanged = true;
-            if (localInfo.structure === 'chat') setOptimisticChat(null);
+            if (localInfo.structure === 'chat') clearOptimisticChat(localInfo.chatId);
           }
           return;
         }
@@ -253,40 +280,47 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
 
         jobsChanged = true;
         if (sj.status === 'cancelled') {
-          if (localInfo.structure === 'chat') setOptimisticChat(null);
+          if (localInfo.structure === 'chat') clearOptimisticChat(localInfo.chatId);
           if (localInfo.wasNewChat) shouldRefreshTree = true;
-          if (localInfo.prompt) setPromptText((cur) => (cur.trim() ? cur : localInfo.prompt));
+          if (localInfo.prompt && isUserViewingJobTarget(localInfo)) {
+            setPromptText((cur) => (cur.trim() ? cur : localInfo.prompt));
+          }
           return;
         }
 
         shouldRefreshTree = true;
         if (sj.status === 'success') {
-          if (localInfo.structure === 'chat') setOptimisticChat(null);
-          if (sj.output_path) {
-            revealedPath = sj.output_path;
-            const cfg = configRef.current;
-            const curCtx = activeCtxRef.current;
-            const nextCtx = {
-              ...curCtx,
-              activeFiles: { ...curCtx.activeFiles, [localInfo.targetFolder]: sj.output_path },
-            };
-            setActiveCtx(nextCtx);
-            if (cfg) {
-              const curFolder = resolveModeContext(cfg, curCtx).targetFolder;
-              if (curFolder === localInfo.targetFolder) {
-                syncRouteForCtx(cfg, nextCtx, true);
-              }
+          if (sj.output_type === 'chat') {
+            clearOptimisticChat(localInfo.chatId);
+            if (!isUserViewingJobTarget(localInfo)) {
+              showToast('success', 'toast.success', 'toast.gen_complete');
             }
-          }
-          const isChatActive = sj.output_type === 'chat' && activeFolderRef.current === localInfo.targetFolder;
-          if (!isChatActive) {
-            const msgKey = (sj.output_type !== 'chat' && localInfo.hadCurrent) ? 'toast.file_updated' : 'toast.gen_complete';
+          } else {
+            // При завершении не-чатовой генерации переносим пользователя к готовому файлу
+            if (sj.output_path) {
+              revealedPath = sj.output_path;
+              const cfg = configRef.current;
+              const curCtx = activeCtxRef.current;
+              const targetRoot = cfg
+                ? (resolveRootModeFromSection(cfg, localInfo.targetFolder) || curCtx.rootModeKey)
+                : curCtx.rootModeKey;
+              const nextCtx = {
+                rootModeKey: targetRoot,
+                activeModeKey: curCtx.rootModeKey === targetRoot ? curCtx.activeModeKey : targetRoot,
+                activeFiles: { ...curCtx.activeFiles, [localInfo.targetFolder]: sj.output_path },
+              };
+              setActiveCtx(nextCtx);
+              if (cfg) syncRouteForCtx(cfg, nextCtx, false);
+            }
+            const msgKey = localInfo.hadCurrent ? 'toast.file_updated' : 'toast.gen_complete';
             showToast('success', 'toast.success', msgKey);
           }
         } else if (sj.status === 'error') {
-          if (localInfo.structure === 'chat') setOptimisticChat(null);
+          if (localInfo.structure === 'chat') clearOptimisticChat(localInfo.chatId);
           if (localInfo.wasNewChat) shouldRefreshTree = true;
-          if (localInfo.prompt) setPromptText((cur) => (cur.trim() ? cur : localInfo.prompt));
+          if (localInfo.prompt && isUserViewingJobTarget(localInfo)) {
+            setPromptText((cur) => (cur.trim() ? cur : localInfo.prompt));
+          }
           if (sj.error?.error_id === 1004) setIsApiKeyError(true);
           if (sj.error?.error_id === 1017 && apiKeyRef.current.trim()) {
             lastCheckedKeyRef.current = '';
@@ -304,7 +338,18 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
     } catch {
       // Игнорируем транзиентные ошибки поллинга
     }
-  }, [vaultName, refreshTreeFromServer, updatePendingJobs, verifyAndSyncModels, syncRouteForCtx]);
+  }, [vaultName, refreshTreeFromServer, updatePendingJobs, verifyAndSyncModels, syncRouteForCtx, clearOptimisticChat, isUserViewingJobTarget]);
+
+  const syncStatusRef = useRef(syncStatusFromServer);
+  syncStatusRef.current = syncStatusFromServer;
+
+  /** Показывает ошибку и при 409 (1005) мгновенно синхронизирует локи с сервером для соседних вкладок. */
+  const handleApiError = useCallback((err) => {
+    showErrorToast(err);
+    if (err?.errorId === 1005) {
+      syncStatusRef.current?.();
+    }
+  }, []);
 
   // Начальная загрузка конфига, дерева волта и активных генераций
   useEffect(() => {
@@ -408,7 +453,7 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
         if (storedKey) await verifyAndSyncModels(storedKey);
         if (!cancelled) await syncStatusFromServer();
       } catch (err) {
-        if (!cancelled) showErrorToast(err);
+        if (!cancelled) handleApiError(err);
       }
     };
 
@@ -417,7 +462,7 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       cancelled = true;
       clearTimeout(keyDebounceRef.current);
     };
-  }, [vaultName, syncStatusFromServer, verifyAndSyncModels, syncRouteForCtx]);
+  }, [vaultName, syncStatusFromServer, verifyAndSyncModels, syncRouteForCtx, handleApiError]);
 
   // Синхронизация activeCtx при переходе по истории браузера (Back / Forward)
   useEffect(() => {
@@ -531,10 +576,10 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       }));
       if (res.diskQuota) setDiskQuota(res.diskQuota);
     } catch (err) {
-      if (!pendingSaveRef.current) pendingSaveRef.current = pending;
-      showErrorToast(err);
+      if (err?.errorId !== 1005 && !pendingSaveRef.current) pendingSaveRef.current = pending;
+      handleApiError(err);
     }
-  }, []);
+  }, [handleApiError]);
 
   useEffect(() => {
     const flushOnLeave = () => {
@@ -625,9 +670,9 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       setActiveCtx(nextCtx);
       if (configRef.current) syncRouteForCtx(configRef.current, nextCtx, false);
     } catch (err) {
-      showErrorToast(err);
+      handleApiError(err);
     }
-  }, [vaultName, revealInFolders, syncRouteForCtx]);
+  }, [vaultName, revealInFolders, syncRouteForCtx, handleApiError]);
 
   const handleCreateFolder = useCallback(async (targetFolder, name) => {
     try {
@@ -641,10 +686,10 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       showToast('success', 'toast.success', 'toast.created');
       return true;
     } catch (err) {
-      showErrorToast(err);
+      handleApiError(err);
       return false;
     }
-  }, [vaultName]);
+  }, [vaultName, handleApiError]);
 
   const handleRenameItem = useCallback(async (targetId, newName) => {
     try {
@@ -670,10 +715,10 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       showToast('success', 'toast.success', 'toast.renamed');
       return true;
     } catch (err) {
-      showErrorToast(err);
+      handleApiError(err);
       return false;
     }
-  }, [vaultName, flushPendingSave, syncRouteForCtx]);
+  }, [vaultName, flushPendingSave, syncRouteForCtx, handleApiError]);
 
   const handleCopyItem = useCallback(async (targetId) => {
     try {
@@ -683,9 +728,9 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       if (res.diskQuota) setDiskQuota(res.diskQuota);
       showToast('success', 'toast.success', 'toast.copied');
     } catch (err) {
-      showErrorToast(err);
+      handleApiError(err);
     }
-  }, [vaultName, flushPendingSave]);
+  }, [vaultName, flushPendingSave, handleApiError]);
 
   const handleCanonizeItem = useCallback(async (targetId) => {
     try {
@@ -703,9 +748,9 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       }
       showToast('success', 'toast.success', 'toast.canonized');
     } catch (err) {
-      showErrorToast(err);
+      handleApiError(err);
     }
-  }, [vaultName, flushPendingSave, syncRouteForCtx]);
+  }, [vaultName, flushPendingSave, syncRouteForCtx, handleApiError]);
 
   const handleDeleteItem = useCallback(async (targetId) => {
     try {
@@ -732,9 +777,9 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       }
       showToast('success', 'toast.success', 'toast.deleted');
     } catch (err) {
-      showErrorToast(err);
+      handleApiError(err);
     }
-  }, [vaultName, syncRouteForCtx]);
+  }, [vaultName, syncRouteForCtx, handleApiError]);
 
   const handleSaveChatMessages = useCallback(async (chatId, targetFolder, nextMessages) => {
     try {
@@ -745,10 +790,10 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       }));
       if (res.diskQuota) setDiskQuota(res.diskQuota);
     } catch (err) {
-      showErrorToast(err);
+      handleApiError(err);
       throw err;
     }
-  }, [vaultName]);
+  }, [vaultName, handleApiError]);
 
   const dispatchPrompt = useCallback(async (rawText, restoreInputOnError = true, extraOpts = {}) => {
     const prompt = rawText.trim();
@@ -797,14 +842,18 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
         refreshTreeFromServer();
       }
       if (structure === 'chat') {
-        setOptimisticChat({
-          chatId: resolvedChatId,
-          truncateFrom,
-          messages: [
-            { id: 'opt-u', role: 'user', text: prompt },
-            { id: 'opt-ai', role: 'model', isLoading: true },
-          ],
-        });
+        setOptimisticChats((prev) => ({
+          ...prev,
+          [resolvedChatId]: {
+            truncateFrom,
+            messages: [
+              { id: 'opt-u', role: 'user', text: prompt },
+              { id: 'opt-ai', role: 'model', isLoading: true },
+            ],
+          },
+        }));
+      } else {
+        setGeneratingFileId(currentParam || '');
       }
       if (res.lock_key) {
         setActiveGenerations((prev) => ({ ...prev, [res.lock_key]: res.job_id || true }));
@@ -825,9 +874,9 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
         setIsApiKeyError(true);
         document.getElementById('ws-apikey-input')?.focus();
       }
-      showErrorToast(err);
+      handleApiError(err);
     }
-  }, [vaultName, inputParams, flushPendingSave, updatePendingJobs, refreshTreeFromServer, syncRouteForCtx]);
+  }, [vaultName, inputParams, flushPendingSave, updatePendingJobs, refreshTreeFromServer, syncRouteForCtx, handleApiError]);
 
   const handleSendPrompt = useCallback(() => dispatchPrompt(promptText, true), [dispatchPrompt, promptText]);
 
@@ -847,10 +896,13 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
           delete next[lockKey];
           return next;
         });
+        if (lockKey === 'workspace') setGeneratingFileId('');
       }
       if (jobId) {
         const savedPrompt = jobInfo?.prompt;
-        if (savedPrompt) setPromptText((cur) => (cur.trim() ? cur : savedPrompt));
+        if (savedPrompt && (!jobInfo || isUserViewingJobTarget(jobInfo))) {
+          setPromptText((cur) => (cur.trim() ? cur : savedPrompt));
+        }
         updatePendingJobs((prev) => {
           if (!prev[jobId]) return prev;
           const next = { ...prev };
@@ -859,19 +911,19 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
         });
       }
       if (structure === 'chat') {
-        setOptimisticChat((cur) => (cur && cur.chatId === chatId ? null : cur));
+        clearOptimisticChat(chatId);
       }
       if (jobInfo?.wasNewChat) await refreshTreeFromServer();
       showToast('info', 'toast.info', 'toast.gen_stopped');
     } catch (err) {
-      showErrorToast(err);
+      handleApiError(err);
     }
-  }, [vaultName, updatePendingJobs, syncStatusFromServer, refreshTreeFromServer]);
+  }, [vaultName, updatePendingJobs, syncStatusFromServer, refreshTreeFromServer, clearOptimisticChat, isUserViewingJobTarget, handleApiError]);
 
-  const handleRegenerateMessage = useCallback(async (_chatId, _targetFolder, messages, sthenoIdx) => {
-    const userPrompt = messages[sthenoIdx - 1]?.text;
+  const handleRegenerateMessage = useCallback(async (_chatId, _targetFolder, messages, promptIdx) => {
+    const userPrompt = messages[promptIdx]?.text;
     if (!userPrompt) return;
-    await dispatchPrompt(userPrompt, false, { truncateFrom: sthenoIdx - 1 });
+    await dispatchPrompt(userPrompt, false, { truncateFrom: promptIdx });
   }, [dispatchPrompt]);
 
   const handleMoveItem = useCallback(async (sourceId, targetParentId) => {
@@ -897,9 +949,9 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
         }
       }
     } catch (err) {
-      showErrorToast(err);
+      handleApiError(err);
     }
-  }, [vaultName, flushPendingSave, revealInFolders, syncRouteForCtx]);
+  }, [vaultName, flushPendingSave, revealInFolders, syncRouteForCtx, handleApiError]);
 
   return {
     config,
@@ -912,8 +964,9 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
     setPromptText,
     activeCtx,
     activeGenerations,
+    generatingFileId,
     pendingJobs,
-    optimisticChat,
+    optimisticChats,
     rememberKey,
     isApiKeyError,
     flushPendingSave,

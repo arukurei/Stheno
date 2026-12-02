@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useI18n } from '../../hooks/useI18n';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { SthenoIcon } from '../common/SthenoIcon';
+import { ContextMenu } from '../common/ContextMenu';
 
 const resizeEditArea = (el) => {
   if (!el) return;
@@ -10,7 +12,7 @@ const resizeEditArea = (el) => {
 };
 
 /**
- * Поток сообщений чата с поддержкой inline-редактирования, копирования, удаления и перегенерации.
+ * Поток сообщений чата с поддержкой редактирования, перегенерации (★) и меню действий (⋮).
  */
 export const ChatThread = ({
   activeFileId,
@@ -25,21 +27,24 @@ export const ChatThread = ({
   const { t } = useI18n();
   const chatScrollRef = useRef(null);
   const editAreaRef = useRef(null);
-  const copyTimerRef = useRef(null);
 
   const [editingIdx, setEditingIdx] = useState(null);
   const [editingText, setEditingText] = useState('');
-  const [copiedIdx, setCopiedIdx] = useState(null);
+  const [bubbleMenu, setBubbleMenu] = useState({ visible: false, x: 0, y: 0, idx: null, text: '' });
 
   useScrollFade([activeFileId, chatMessages.length], chatScrollRef);
 
   useEffect(() => {
     setEditingIdx(null);
     setEditingText('');
-    setCopiedIdx(null);
+    setBubbleMenu((prev) => (prev.visible ? { ...prev, visible: false } : prev));
   }, [activeFileId]);
 
-  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
+  useEffect(() => {
+    if (isChatBusy) {
+      setBubbleMenu((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+    }
+  }, [isChatBusy]);
 
   useEffect(() => {
     if (editingIdx !== null && editAreaRef.current) {
@@ -54,15 +59,6 @@ export const ChatThread = ({
       el.scrollTop = el.scrollHeight;
     });
   }, [activeFileId, chatMessages.length, scrollToBottom]);
-
-  const handleCopyBubble = (idx, text) => {
-    navigator.clipboard?.writeText(text || '');
-    setCopiedIdx(idx);
-    clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => {
-      setCopiedIdx((cur) => (cur === idx ? null : cur));
-    }, 1200);
-  };
 
   const handleSaveEdit = async (idx) => {
     const nextText = editingText.trim();
@@ -85,10 +81,39 @@ export const ChatThread = ({
     }
   };
 
+  let lastUserIdx = -1;
+  let lastModelIdx = -1;
+  baseMessages.forEach((msg, i) => {
+    if (msg.role === 'user') lastUserIdx = i;
+    else if (msg.role === 'model') lastModelIdx = i;
+  });
+
+  const menuItems = [
+    {
+      key: 'copy',
+      icon: 'copy',
+      label: t('ctx.copy'),
+      onClick: () => navigator.clipboard?.writeText(bubbleMenu.text || ''),
+    },
+    {
+      key: 'delete',
+      icon: 'trash',
+      label: t('ctx.delete'),
+      danger: true,
+      onClick: () => handleDeleteBubble(bubbleMenu.idx),
+    },
+  ];
+
   return (
     <div className="ws-editor-viewport has-file-open">
       <div className="ws-active-document-view">
-        <div className="ws-chat-thread-card scroll-fade" ref={chatScrollRef}>
+        <div
+          className="ws-chat-thread-card scroll-fade"
+          ref={chatScrollRef}
+          onScroll={() => {
+            if (bubbleMenu.visible) setBubbleMenu((prev) => ({ ...prev, visible: false }));
+          }}
+        >
           {chatMessages.map((m, idx) => {
             const bubbleKey = m.id ?? idx;
             if (m.isLoading) {
@@ -106,12 +131,16 @@ export const ChatThread = ({
             }
 
             const isEditing = editingIdx === idx;
-            const canRegen = m.role === 'model' && idx > 0 && baseMessages[idx - 1]?.role === 'user';
+            const isMenuOpen = bubbleMenu.visible && bubbleMenu.idx === idx;
+            const promptIdx = m.role === 'user'
+              ? (idx === lastUserIdx ? idx : -1)
+              : (idx === lastModelIdx && idx > 0 && baseMessages[idx - 1]?.role === 'user' ? idx - 1 : -1);
+            const canRegen = promptIdx >= 0;
 
             return (
               <div
                 key={bubbleKey}
-                className={`chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-stheno'} ${isEditing ? 'is-editing' : ''}`}
+                className={`chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-stheno'} ${isEditing ? 'is-editing' : ''} ${isMenuOpen ? 'is-menu-open' : ''}`}
               >
                 {!isChatBusy && !isEditing && activeFileId !== 'new' && (
                   <div className="chat-bubble-actions">
@@ -119,7 +148,11 @@ export const ChatThread = ({
                       type="button"
                       className="bubble-tool-btn"
                       title={t('ctx.edit')}
-                      onClick={() => { setEditingIdx(idx); setEditingText(m.text); }}
+                      onClick={() => {
+                        setBubbleMenu((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+                        setEditingIdx(idx);
+                        setEditingText(m.text);
+                      }}
                     >
                       <SthenoIcon name="edit" />
                     </button>
@@ -128,26 +161,23 @@ export const ChatThread = ({
                         type="button"
                         className="bubble-tool-btn"
                         title={t('ctx.regenerate')}
-                        onClick={() => onRegenerateMessage(activeFileId, targetFolder, baseMessages, idx)}
+                        onClick={() => onRegenerateMessage(activeFileId, targetFolder, baseMessages, promptIdx)}
                       >
-                        <SthenoIcon name="regen" />
+                        <span className="bubble-star-icon">★</span>
                       </button>
                     )}
                     <button
                       type="button"
                       className="bubble-tool-btn"
-                      title={t('ctx.copy')}
-                      onClick={() => handleCopyBubble(idx, m.text)}
+                      title={t('nav.tools')}
+                      aria-label={t('nav.tools')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const pos = window.SthenoUI?.computeContextMenuPos(e, 160, 95) || { x: e.clientX, y: e.clientY };
+                        setBubbleMenu({ visible: true, x: pos.x, y: pos.y, idx, text: m.text });
+                      }}
                     >
-                      <SthenoIcon name={copiedIdx === idx ? 'check' : 'copy'} />
-                    </button>
-                    <button
-                      type="button"
-                      className="bubble-tool-btn btn-trash"
-                      title={t('ctx.delete')}
-                      onClick={() => handleDeleteBubble(idx)}
-                    >
-                      <SthenoIcon name="trash" />
+                      <SthenoIcon name="dots" />
                     </button>
                   </div>
                 )}
@@ -188,6 +218,16 @@ export const ChatThread = ({
           })}
         </div>
       </div>
+      {createPortal(
+        <ContextMenu
+          visible={bubbleMenu.visible}
+          x={bubbleMenu.x}
+          y={bubbleMenu.y}
+          items={menuItems}
+          onClose={() => setBubbleMenu((prev) => (prev.visible ? { ...prev, visible: false } : prev))}
+        />,
+        document.body
+      )}
     </div>
   );
 };

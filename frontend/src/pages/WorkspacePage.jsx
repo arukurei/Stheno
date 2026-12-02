@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
+import { showErrorToast } from '../api/client';
 import { useI18n } from '../hooks/useI18n';
 import { useTreeDragAndDrop } from '../hooks/useTreeDragAndDrop';
 import { useWorkspaceSync } from '../hooks/useWorkspaceSync';
@@ -67,18 +68,30 @@ const WorkspaceContent = ({ vaultName }) => {
 
   const { targetFolder } = resolveModeContext(ws.config, ws.activeCtx);
 
+  const isTargetLocked = (id, type) => (
+    type === 'chat'
+      ? Boolean(ws.activeGenerations[`file:${id}`] || ws.optimisticChats?.[id])
+      : Boolean(ws.activeGenerations.workspace)
+  );
+
   const ctxItems = [
     {
       key: 'rename',
       icon: 'edit',
       label: t('ctx.rename'),
-      onClick: () => setNameModal({
-        isOpen: true,
-        mode: 'rename',
-        targetId: ctxMenu.targetId,
-        targetFolder,
-        initialValue: ctxMenu.label,
-      }),
+      onClick: () => {
+        if (isTargetLocked(ctxMenu.targetId, ctxMenu.type)) {
+          showErrorToast({ error_id: 1005 });
+          return;
+        }
+        setNameModal({
+          isOpen: true,
+          mode: 'rename',
+          targetId: ctxMenu.targetId,
+          targetFolder,
+          initialValue: ctxMenu.label,
+        });
+      },
     },
     ...(ctxMenu.type === 'file' ? [{
       key: 'canonize',
@@ -97,7 +110,13 @@ const WorkspaceContent = ({ vaultName }) => {
       icon: 'trash',
       label: t('ctx.delete'),
       danger: true,
-      onClick: () => setConfirmDeleteId(ctxMenu.targetId),
+      onClick: () => {
+        if (isTargetLocked(ctxMenu.targetId, ctxMenu.type)) {
+          showErrorToast({ error_id: 1005 });
+          return;
+        }
+        setConfirmDeleteId(ctxMenu.targetId);
+      },
     },
   ];
 
@@ -118,18 +137,25 @@ const WorkspaceContent = ({ vaultName }) => {
           treeData={ws.treeData}
           collapsedSet={ws.collapsedSet}
           activeGenerations={ws.activeGenerations}
+          generatingFileId={ws.generatingFileId}
           dnd={dnd}
           onSelectFile={ws.handleSelectFile}
           onToggleFolder={ws.handleToggleFolder}
           onToggleAllFolders={ws.handleToggleAllFolders}
           onAddFile={ws.handleAddFile}
-          onOpenNewFolderModal={(tf) => setNameModal({
-            isOpen: true,
-            mode: 'folder',
-            targetId: '',
-            targetFolder: tf,
-            initialValue: '',
-          })}
+          onOpenNewFolderModal={(tf) => {
+            if (ws.activeGenerations.workspace) {
+              showErrorToast({ error_id: 1005 });
+              return;
+            }
+            setNameModal({
+              isOpen: true,
+              mode: 'folder',
+              targetId: '',
+              targetFolder: tf,
+              initialValue: '',
+            });
+          }}
           onOpenCtxMenu={openCtxMenu}
           onBeforeNavigate={ws.flushPendingSave}
         />
@@ -139,7 +165,7 @@ const WorkspaceContent = ({ vaultName }) => {
             config={ws.config}
             activeCtx={ws.activeCtx}
             treeData={ws.treeData}
-            optimisticChat={ws.optimisticChat}
+            optimisticChats={ws.optimisticChats}
             activeGenerations={ws.activeGenerations}
             onFileContentChange={ws.handleFileContentChange}
             onCreateNewFile={(tf, st) => ws.handleAddFile('', tf, st)}
@@ -153,7 +179,7 @@ const WorkspaceContent = ({ vaultName }) => {
             setPromptText={ws.setPromptText}
             activeGenerations={ws.activeGenerations}
             pendingJobs={ws.pendingJobs}
-            optimisticChat={ws.optimisticChat}
+            optimisticChats={ws.optimisticChats}
             onSelectMode={ws.handleSelectMode}
             onSendPrompt={ws.handleSendPrompt}
             onStopGeneration={ws.handleStopGeneration}
