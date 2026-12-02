@@ -73,6 +73,7 @@ def _validate_account_fields(username: str, email: str) -> tuple[str, str]:
     clean_user = (username or "").strip()
     clean_email = (email or "").strip().lower()
     if len(clean_user) < 2: raise ValidationError("Имя пользователя слишком короткое (минимум 2 символа).", code=1020)
+    if "@" in clean_user: raise ValidationError("Имя пользователя не должно содержать символ '@'.", code=1028)
     if "@" not in clean_email or "." not in clean_email: raise ValidationError("Некорректный email.", code=1021)
     return clean_user, clean_email
 

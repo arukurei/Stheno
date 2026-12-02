@@ -131,7 +131,7 @@ def update_yaml_field(path: Path, field: str, value) -> None:
         return
 
     meta_raw = m.group(1)
-    pattern = re.compile(rf"^([ \t]*{re.escape(field)}[ \t]*:[ \t]*).*$", re.MULTILINE)
+    pattern = re.compile(rf"^({re.escape(field)}[ \t]*:[ \t]*).*$", re.MULTILINE)
 
     if match := pattern.search(meta_raw):
         after_colon = meta_raw[match.end(1):match.end()].strip()
@@ -344,6 +344,9 @@ def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> 
     - Переименованный пользователем файл сохраняет свое имя.
     - В разделе sequence в одной папке может быть только один canon: true.
     """
+    structure = get_structure_for_path(ctx, target_path)
+    if structure == "chat": raise ValidationError("Файлы чата нельзя добавлять в канон.", code=1013)
+
     meta, body = read_frontmatter(target_path)
     if "_yaml_error" in meta: raise InvalidFrontmatterError(target_path.name, str(meta["_yaml_error"]))
 
@@ -353,7 +356,6 @@ def canonize_file(ctx: VaultContext, target_path: Path, toggle: bool = True) -> 
         return target_path
 
     parent = target_path.parent
-    structure = get_structure_for_path(ctx, target_path)
     md_files = [p for p in parent.iterdir() if p.is_file() and p.suffix.lower() == ".md"]
 
     # В главах (sequence) гасим канон на всех остальных файлах этой папки

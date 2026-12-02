@@ -7,7 +7,7 @@ import yaml
 
 
 #region blue Regex & Constants
-FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?\n)---\s*\n?(.*)$", re.DOTALL)
+FRONTMATTER_RE = re.compile(r"^---\s*\n((?:.*?\n)?)---\s*\n?(.*)$", re.DOTALL)
 FOCUS_TEXT_RE = re.compile(r"==(.*?)==", re.DOTALL)
 FOCUS_CALLOUT_RE = re.compile(r'(> \[!FOCUS\][^\n]*(?:\n|$)(?:>.*(?:\n|$))*)', re.MULTILINE)
 SCRATCHPAD_TAGS = ("analysis", "thought", "scratchpad", "think", "reasoning")
