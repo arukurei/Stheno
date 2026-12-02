@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useI18n } from '../../hooks/useI18n';
 import { useScrollFade } from '../../hooks/useScrollFade';
-import { resolveOptionsList } from '../../utils/workspaceUtils';
+import { resolveOptionsList } from '../../utils/workspaceUtils.js';
 import { DropdownField } from '../common/DropdownField';
 
 /**

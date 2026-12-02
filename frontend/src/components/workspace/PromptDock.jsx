@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useI18n } from '../../hooks/useI18n';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { useScrollFade } from '../../hooks/useScrollFade';
-import { resolveModeContext } from '../../utils/workspaceUtils';
+import { resolveModeContext } from '../../utils/workspaceUtils.js';
 
 /**
  * Нижний док ввода промпта с деревом выбора режима, индикатором отмены генерации и кнопкой отправки.

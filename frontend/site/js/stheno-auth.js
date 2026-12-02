@@ -52,12 +52,19 @@
 
     // 2. REGISTER
     if (action === '/api/register') {
+      const usernameInput = form.username;
       const pwd1 = form.password;
       const pwd2 = form.password_repeat;
+      usernameInput.addEventListener('input', () => usernameInput.classList.remove('stheno-input-danger'));
       bindPasswordMatch(pwd1, pwd2);
 
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (usernameInput.value.includes('@')) {
+          usernameInput.classList.add('stheno-input-danger');
+          window.showToast?.('error', 'toast.error', 'err.1028');
+          return;
+        }
         if (pwd1.value !== pwd2.value) {
           pwd1.classList.add('stheno-input-danger');
           pwd2.classList.add('stheno-input-danger');
@@ -66,7 +73,7 @@
         }
         try {
           await apiPost('/api/register', {
-            username: form.username.value,
+            username: usernameInput.value,
             email: form.email.value,
             password: pwd1.value
           });
@@ -91,18 +98,26 @@
         return;
       }
 
+      const usernameInput = form.username;
       const pwd1 = form.password;
       const pwd2 = form.password_repeat;
+      usernameInput.addEventListener('input', () => usernameInput.classList.remove('stheno-input-danger'));
       bindPasswordMatch(pwd1, pwd2);
 
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const nextUser = form.username.value.trim();
+        const nextUser = usernameInput.value.trim();
         const nextEmail = form.email.value.trim();
         const nextPwd = pwd1.value;
         const repeatPwd = pwd2.value;
 
         if (!nextUser && !nextEmail && !nextPwd && !repeatPwd) return;
+
+        if (nextUser.includes('@')) {
+          usernameInput.classList.add('stheno-input-danger');
+          window.showToast?.('error', 'toast.error', 'err.1028');
+          return;
+        }
 
         if (nextPwd !== repeatPwd) {
           pwd1.classList.add('stheno-input-danger');

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useI18n } from '../../hooks/useI18n';
-import { findNodeDeep, resolveModeContext } from '../../utils/workspaceUtils';
+import { findNodeDeep, resolveModeContext } from '../../utils/workspaceUtils.js';
 import { SthenoIcon } from '../common/SthenoIcon';
 import { MarkdownContentEditor } from './MarkdownContentEditor';
 import { ChatThread } from './ChatThread';

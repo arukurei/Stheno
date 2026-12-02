@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useI18n } from '../../hooks/useI18n';
 import { useScrollFade } from '../../hooks/useScrollFade';
-import { resolveModeContext } from '../../utils/workspaceUtils';
+import { resolveModeContext } from '../../utils/workspaceUtils.js';
 import { SthenoIcon } from '../common/SthenoIcon';
 import { FileTreeNodes } from './FileTreeNodes';
 import { ChatHistoryList } from './ChatHistoryList';

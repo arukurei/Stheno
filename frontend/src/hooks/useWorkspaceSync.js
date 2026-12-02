@@ -28,7 +28,7 @@ import {
   serializeChatMessages,
   resolveRootModeFromSection,
   resolveModeContext,
-} from '../utils/workspaceUtils';
+} from '../utils/workspaceUtils.js';
 
 const readInitialPendingJobs = (storageKey) => {
   try {
@@ -178,10 +178,13 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
     }
 
     if (trimmed === lastCheckedKeyRef.current) return;
-    lastCheckedKeyRef.current = trimmed;
 
     try {
       const res = await fetchModels(trimmed);
+      // Если пользователь успел изменить ключ, пока запрос летел по сети, игнорируем устаревший ответ
+      if (apiKeyRef.current.trim() !== trimmed) return;
+      lastCheckedKeyRef.current = trimmed;
+
       const models = Array.isArray(res.models) ? res.models : baseModels;
       const resolvedDefault = res.default_model || models[0] || '';
       const thinkingModels = Array.isArray(res.thinking_models) ? res.thinking_models : null;
@@ -195,6 +198,8 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
         return { ...prev, model: nextModel, thinking: nextThinking };
       });
     } catch (err) {
+      if (apiKeyRef.current.trim() !== trimmed) return;
+      lastCheckedKeyRef.current = '';
       setIsApiKeyError(true);
       rollbackToBase();
       showErrorToast(err);
@@ -335,8 +340,15 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
         updatePendingJobs(remaining);
       }
       if (shouldRefreshTree) refreshTreeFromServer(revealedPath);
-    } catch {
-      // Игнорируем транзиентные ошибки поллинга
+    } catch (err) {
+      // Если хранилище удалено в другой вкладке, останавливаем поллинг и сбрасываем локальное ожидание
+      if (err?.status === 404) {
+        setActiveGenerations({});
+        setGeneratingFileId('');
+        setOptimisticChats({});
+        updatePendingJobs({});
+        showErrorToast(err);
+      }
     }
   }, [vaultName, refreshTreeFromServer, updatePendingJobs, verifyAndSyncModels, syncRouteForCtx, clearOptimisticChat, isUserViewingJobTarget]);
 
@@ -941,8 +953,9 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       }
       if (structure === 'chat') {
         clearOptimisticChat(chatId);
+        // При отмене из другой вкладки jobInfo отсутствует в локальном sessionStorage, поэтому обновляем дерево
+        if (!jobInfo || jobInfo.wasNewChat) { await refreshTreeFromServer(); }
       }
-      if (jobInfo?.wasNewChat) await refreshTreeFromServer();
       showToast('info', 'toast.info', 'toast.gen_stopped');
     } catch (err) {
       handleApiError(err);
