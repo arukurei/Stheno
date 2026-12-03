@@ -115,6 +115,7 @@
 
         'ctx.rename': 'Rename',
         'ctx.canonize': 'Canonize',
+        'ctx.uncanonize': 'Remove from canon',
         'ctx.copy': 'Copy',
         'ctx.delete': 'Delete',
         'ctx.edit': 'Edit',
@@ -303,6 +304,7 @@
 
         'ctx.rename': 'Перейменувати',
         'ctx.canonize': 'До канону',
+        'ctx.uncanonize': 'Прибрати з канону',
         'ctx.copy': 'Копіювати',
         'ctx.delete': 'Видалити',
         'ctx.edit': 'Редагувати',
@@ -491,6 +493,7 @@
 
         'ctx.rename': 'Переименовать',
         'ctx.canonize': 'В канон',
+        'ctx.uncanonize': 'Убрать из канона',
         'ctx.copy': 'Копировать',
         'ctx.delete': 'Удалить',
         'ctx.edit': 'Редактировать',

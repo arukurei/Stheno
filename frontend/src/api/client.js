@@ -18,9 +18,7 @@ export const apiRequest = async (url, options = {}) => {
  * Показывает toast с локализованной ошибкой API.
  * @param {unknown} err
  */
-export const showErrorToast = (err) => {
-  getNav()?.showErrorToast?.(err);
-};
+export const showErrorToast = (err) => { getNav()?.showErrorToast?.(err); };
 
 /**
  * Показывает toast-уведомление.
@@ -29,18 +27,14 @@ export const showErrorToast = (err) => {
  * @param {string} messageKey
  * @param {number} [duration]
  */
-export const showToast = (type, titleKey, messageKey, duration) => {
-  window.showToast?.(type, titleKey, messageKey, duration);
-};
+export const showToast = (type, titleKey, messageKey, duration) => { window.showToast?.(type, titleKey, messageKey, duration); };
 
-const postJson = (url, body, method = 'POST') =>
-  apiRequest(url, { method, body: JSON.stringify(body) });
+const postJson = (url, body, method = 'POST') => apiRequest(url, { method, body: JSON.stringify(body) });
 
 // --- Vaults ---
 export const fetchVaults = () => apiRequest('/api/vaults');
 export const createVault = (name) => postJson('/api/vaults', { name });
-export const renameVault = (oldName, newName) =>
-  postJson('/api/vaults/rename', { old_name: oldName, new_name: newName }, 'PATCH');
+export const renameVault = (oldName, newName) => postJson('/api/vaults/rename', { old_name: oldName, new_name: newName }, 'PATCH');
 export const deleteVault = (name) => postJson('/api/vaults', { name }, 'DELETE');
 export const importVault = (name, files) => postJson('/api/vaults/import', { name, files });
 
@@ -56,16 +50,13 @@ export const logoutAccount = async () => {
 // --- Workspace ---
 export const fetchConfig = () => apiRequest('/api/config');
 export const fetchModels = (apiKey) => postJson('/api/models', { api_key: apiKey });
-export const fetchVaultTree = (vaultName) =>
-  apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`);
-export const fetchVaultStatus = (vaultName) =>
-  apiRequest(`/api/status?vault_name=${encodeURIComponent(vaultName)}`);
+export const fetchVaultTree = (vaultName) => apiRequest(`/api/vault/tree?vault_name=${encodeURIComponent(vaultName)}`);
+export const fetchVaultStatus = (vaultName) => apiRequest(`/api/status?vault_name=${encodeURIComponent(vaultName)}`);
+export const fetchContextTokens = (payload) => postJson('/api/vault/context-tokens', payload);
 
-export const saveVaultSettings = (vault, settings) =>
-  postJson('/api/vault/settings', { vault, settings }, 'PUT');
+export const saveVaultSettings = (vault, settings) => postJson('/api/vault/settings', { vault, settings }, 'PUT');
 
-export const saveFileContent = (vault, id, content) =>
-  postJson('/api/vault/file', { vault, id, content }, 'PUT');
+export const saveFileContent = (vault, id, content) => postJson('/api/vault/file', { vault, id, content }, 'PUT');
 export const createVaultFile = (payload) => postJson('/api/vault/file', payload);
 export const createVaultFolder = (payload) => postJson('/api/vault/folder', payload);
 export const renameVaultItem = (payload) => postJson('/api/vault/rename', payload, 'PATCH');

@@ -1312,6 +1312,89 @@ html[data-theme="light"] .ws-folder-pill {
 }
 
 
+/* --- CONTEXT COUNTER & CANON STAR --- */
+.ws-context-anchor {
+  position: relative;
+  width: 100%;
+  max-width: 740px;
+  height: 0;
+  margin: 0 auto -1rem;
+  z-index: 30;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.ws-context-widget {
+  position: absolute;
+  top: 18px;
+  left: calc(100% + 14px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.ws-context-tokens {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ws-context-star-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background-color: var(--btn-secondary-bg);
+  border: 1.5px solid var(--btn-dark-border);
+  color: var(--text-muted);
+  font-size: 1.05rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  outline: none;
+  padding: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.ws-context-star-btn:hover:not(.is-locked) {
+  background-color: var(--btn-secondary-hover);
+  color: var(--text-primary);
+}
+.ws-context-star-btn.is-canon {
+  background-color: var(--section-accent-bg);
+  border-color: var(--section-accent);
+  color: var(--section-accent);
+}
+.ws-context-star-btn.is-canon:hover:not(.is-locked) {
+  background-color: color-mix(in srgb, var(--section-accent) 24%, var(--section-accent-bg));
+}
+.ws-context-star-btn.is-locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1700px) {
+  .ws-context-anchor {
+    height: auto;
+    margin-bottom: -0.35rem;
+    display: flex;
+    justify-content: flex-end;
+  }
+  .ws-context-widget {
+    position: static;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.65rem;
+  }
+}
+
+
 /* ----------- MEDIA QUERIES (RESPONSIVE) ----------- */
 @media (max-width: 960px) {
   body.page-workspace {

@@ -4,8 +4,9 @@ import { showErrorToast } from '../api/client';
 import { useI18n } from '../hooks/useI18n';
 import { useTreeDragAndDrop } from '../hooks/useTreeDragAndDrop';
 import { useWorkspaceSync } from '../hooks/useWorkspaceSync.js';
-import { resolveModeContext } from '../utils/workspaceUtils.js';
+import { findNodeDeep, resolveModeContext } from '../utils/workspaceUtils.js';
 import { LeftSidebar } from '../components/workspace/LeftSidebar';
+import { ContextStatusWidget } from '../components/workspace/ContextStatusWidget';
 import { CenterViewport } from '../components/workspace/CenterViewport';
 import { PromptDock } from '../components/workspace/PromptDock';
 import { RightSidebar } from '../components/workspace/RightSidebar';
@@ -40,6 +41,7 @@ const WorkspaceContent = ({ vaultName }) => {
   const [ctxMenu, setCtxMenu] = useState({ visible: false, x: 0, y: 0, targetId: null, type: null, label: '' });
   const [nameModal, setNameModal] = useState({ isOpen: false, mode: 'rename', targetId: '', targetFolder: '', initialValue: '', allowEmpty: false });
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
+  const [isCanonizing, setIsCanonizing] = useState(false);
 
   const modeContext = ws.config ? resolveModeContext(ws.config, ws.activeCtx) : null;
   const currentStructure = modeContext ? modeContext.structure : null;
@@ -70,7 +72,25 @@ const WorkspaceContent = ({ vaultName }) => {
     );
   }
 
-  const { targetFolder } = resolveModeContext(ws.config, ws.activeCtx);
+  const { targetFolder, activeFileId } = resolveModeContext(ws.config, ws.activeCtx);
+  const activeFileNode = currentStructure !== 'chat' && activeFileId
+    ? findNodeDeep(ws.treeData[targetFolder] || [], activeFileId)
+    : null;
+  const showCanonStar = currentStructure !== 'chat' && Boolean(activeFileNode && activeFileNode.type === 'file');
+
+  const handleToggleCanon = async () => {
+    if (!showCanonStar || isCanonizing) return;
+    if (isWorkspaceLocked) {
+      showErrorToast({ error_id: 1005 });
+      return;
+    }
+    setIsCanonizing(true);
+    try {
+      await ws.handleCanonizeItem(activeFileId);
+    } finally {
+      setIsCanonizing(false);
+    }
+  };
 
   const isTargetLocked = (id, type) => (
     type === 'chat'
@@ -173,6 +193,13 @@ const WorkspaceContent = ({ vaultName }) => {
         />
 
         <main className="ws-col-center">
+          <ContextStatusWidget
+            tokens={ws.contextTokens}
+            showCanonStar={showCanonStar}
+            isCanon={Boolean(activeFileNode?.isCanon)}
+            isLocked={isWorkspaceLocked}
+            onToggleCanon={handleToggleCanon}
+          />
           <CenterViewport
             config={ws.config}
             activeCtx={ws.activeCtx}

@@ -27,6 +27,7 @@ import web_vault
 import locks
 import gemini
 import pipeline
+import context_engine
 from errors import (
     SthenoError,
     ResourceLockedError,
@@ -108,6 +109,18 @@ class GenerateRequest(BaseModel):
     temperature: float = Field(default_factory=prompts.get_default_temperature)
     thinking: str = "default"
     truncate_from: int | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class ContextTokensRequest(BaseModel):
+    vault: str = "Vault_1"
+    mode: str = ""
+    current: str | None = None
+    model: str = ""
+    agenda: str = ""
+    prompt: str = ""
+    truncate_from: int | None = None
+    pinned_files: list[str] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -434,6 +447,23 @@ def _ensure_unlocked(ctx: vault.VaultContext, target_path: Path) -> None:
         )
 
 
+@app.post("/api/vault/context-tokens")
+def get_context_tokens(req: ContextTokensRequest, request: Request):
+    """Вычисляет оценку токенов контекста для текущего режима, файла и параметров."""
+    user = _require_user(request)
+    ctx = web_vault.resolve_web_vault(req.vault, user_id=user["id"], create=False)
+    meta = {
+        "mode": req.mode,
+        "current": req.current or "",
+        "model": req.model,
+        "agenda": req.agenda,
+        "truncate_from": req.truncate_from,
+        "pinned_files": req.pinned_files,
+        **req.params,
+        }
+    return context_engine.calculate_context_tokens(ctx, meta, req.prompt)
+
+
 @app.put("/api/vault/file")
 def save_file_content(req: FileSaveRequest, request: Request):
     """Сохраняет ручные изменения текста документа из редактора на диск."""
@@ -442,6 +472,7 @@ def save_file_content(req: FileSaveRequest, request: Request):
     target = web_vault.resolve_editable_item(ctx, req.id)
     _ensure_unlocked(ctx, target)
     used_bytes = web_vault.save_manual_file_content(ctx, req.id, req.content, user_id=user["id"])
+    context_engine.invalidate_vault_cache(ctx.vault_path)
     return {"status": "ok", "diskQuota": web_vault.build_quota_payload(used_bytes=used_bytes)}
 
 
@@ -458,6 +489,7 @@ def create_file(req: CreateFileRequest, request: Request):
     _ensure_unlocked(ctx, tf_path)
     used_before = web_vault.ensure_storage_quota(ctx, user_id=user["id"])
     created = web_vault.create_manual_file(ctx, req.parent_id, req.target_folder, req.structure)
+    context_engine.invalidate_vault_cache(ctx.vault_path)
     added_bytes = created.stat().st_size if created.exists() else 0
     return {
         "id": created.relative_to(ctx.vault_path).as_posix(),
@@ -509,6 +541,7 @@ def rename_item(req: RenameItemRequest, request: Request):
     if dest.exists(): raise NameCollisionError(new_name_full, dest.relative_to(ctx.vault_path).as_posix())
 
     target.rename(dest)
+    context_engine.invalidate_vault_cache(ctx.vault_path)
     return {"new_id": dest.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
 
 
@@ -524,6 +557,7 @@ def move_item(req: MoveItemRequest, request: Request):
         if not target.is_dir() or len(target.relative_to(ctx.vault_path).parts) != 2 or req.target_index is None:
             raise ValidationError("В разделе sequence можно перемещать только главы-папки.", code=1011)
         moved, reindexed_map = vault.move_sequence_chapter(ctx, target, req.target_index)
+        context_engine.invalidate_vault_cache(ctx.vault_path)
         return {
             "new_id": moved.relative_to(ctx.vault_path).as_posix(),
             "reindexed_map": reindexed_map,
@@ -531,6 +565,7 @@ def move_item(req: MoveItemRequest, request: Request):
             }
 
     moved = web_vault.move_vault_item(ctx, req.id, req.target_parent_id)
+    context_engine.invalidate_vault_cache(ctx.vault_path)
     return {"new_id": moved.relative_to(ctx.vault_path).as_posix(), "treeData": web_vault.build_vault_tree(ctx)}
 
 
@@ -562,6 +597,7 @@ def copy_item(req: ItemActionRequest, request: Request):
             meta["canon"] = False
             vault.write_with_frontmatter(dest, meta, body)
 
+    context_engine.invalidate_vault_cache(ctx.vault_path)
     used_after = used_before + dest.stat().st_size
     return {
         "new_id": dest.relative_to(ctx.vault_path).as_posix(),
@@ -580,10 +616,15 @@ def delete_item(req: ItemActionRequest, request: Request):
     _ensure_unlocked(ctx, target)
 
     reindexed_map: dict[str, str] = {}
-    if target.is_dir() and vault.get_structure_for_path(ctx, target) == "sequence" and len(target.relative_to(ctx.vault_path).parts) == 2: reindexed_map = vault.delete_sequence_chapter(ctx, target)
-    elif target.is_dir(): shutil.rmtree(target)
-    else: target.unlink(missing_ok=True)
+    if target.is_dir() and vault.get_structure_for_path(ctx, target) == "sequence" and len(
+        target.relative_to(ctx.vault_path).parts) == 2:
+        reindexed_map = vault.delete_sequence_chapter(ctx, target)
+    elif target.is_dir():
+        shutil.rmtree(target)
+    else:
+        target.unlink(missing_ok=True)
 
+    context_engine.invalidate_vault_cache(ctx.vault_path)
     return {
         "reindexed_map": reindexed_map,
         "treeData": web_vault.build_vault_tree(ctx),
@@ -602,6 +643,7 @@ def canonize_item(req: ItemActionRequest, request: Request):
     _ensure_unlocked(ctx, target)
 
     saved_file = vault.canonize_file(ctx, target, toggle=True)
+    context_engine.invalidate_vault_cache(ctx.vault_path)
 
     return {
         "new_id": saved_file.relative_to(ctx.vault_path).as_posix(),

@@ -7,6 +7,7 @@ import vault
 import prompts
 import gemini
 import locks
+import context_engine
 from errors import (
     SthenoError,
     ApiKeyMissingError,
@@ -101,63 +102,6 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str)
         }
 
 
-def _load_chat_history(chat_path: Path | None) -> list[dict]:
-    """Читает нативный список ходов [{role, text}] из файла чата."""
-    if not chat_path or not chat_path.exists(): return []
-    raw = chat_path.read_text(encoding="utf-8").strip()
-    if not raw: return []
-    try:
-        data = json.loads(raw)
-        if not isinstance(data, list): return []
-        return [
-            {"role": m["role"], "text": str(m.get("text") or "")}
-            for m in data
-            if isinstance(m, dict) and m.get("role") in ("user", "model")
-            ]
-    except json.JSONDecodeError: return []
-
-
-RESERVED_CONTEXT_KEYS = {"current", "focus", "history", "pinned"}
-
-
-def _build_contexts(ctx: vault.VaultContext, plan: dict) -> tuple[str, str, list, list[dict]]:
-    """Собирает пассивный фон, активный контекст задачи, список медиафайлов и нативную историю чата."""
-    required_context = plan["required_context"]
-    current_path = plan["current_path"]
-
-    exclude_cur = current_path if ("current" in required_context or "history" in required_context) else None
-
-    bg_blocks = []
-    for ctx_key in required_context:
-        if ctx_key in RESERVED_CONTEXT_KEYS: continue
-        folder_path = ctx.resolve_subpath(ctx_key)
-        folder_text = vault.read_folder_canon(ctx, folder_path, exclude_path=exclude_cur).strip()
-        if folder_text: bg_blocks.append(f"<canonical_{ctx_key}>\n{folder_text}\n</canonical_{ctx_key}>")
-
-    history_messages = _load_chat_history(current_path) if "history" in required_context else []
-    if plan.get("truncate_from") is not None: history_messages = history_messages[:plan["truncate_from"]]
-
-    active_blocks = []
-    if "current" in required_context and plan["current_text"]:
-        label = current_path.relative_to(ctx.vault_path).as_posix() if current_path else "current"
-        active_blocks.append(f'<current_scene path="{label}">\n{plan["current_text"]}\n</current_scene>')
-
-    if plan["agenda"]: active_blocks.append(f"<agenda>\n{plan['agenda']}\n</agenda>")
-    if plan["focus_slots"]: active_blocks.append(f"<target_fragments>\n{prompts.pack_slots_for_llm(plan['focus_slots'])}\n</target_fragments>")
-
-    media_paths = []
-    if "pinned" in required_context:
-        for p in vault.gather_pinned_files(ctx, {"pinned_files": plan["pinned_files"]}):
-            if p.suffix.lower() in vault.IMAGE_EXTS and p not in media_paths:
-                media_paths.append(p)
-            elif p.suffix.lower() in (".md", ".txt"):
-                _, p_body = vault.read_frontmatter(p)
-                rel = p.relative_to(ctx.vault_path).as_posix()
-                active_blocks.append(f'<pinned_file path="{rel}">\n{p_body}\n</pinned_file>')
-
-    return "\n\n".join(bg_blocks), "\n\n".join(active_blocks), media_paths, history_messages
-
-
 def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -> tuple[str, str | None]:
     """Сохраняет результат генерации в чат, в текущий файл или новый черновик и возвращает (output_path, draft_id)."""
     output_type = plan["output_type"]
@@ -170,19 +114,23 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
         chat_file = current_path if (current_path and current_path.exists()) else vault.resolve_next_chat_path(ctx, target_folder)
         chat_file.parent.mkdir(parents=True, exist_ok=True)
 
-        messages = _load_chat_history(chat_file)
+        messages = context_engine.load_chat_history(chat_file)
         if plan.get("truncate_from") is not None: messages = messages[:plan["truncate_from"]]
         messages.append({"role": "user", "text": plan["user_text"]})
         messages.append({"role": "model", "text": clean_ai})
         chat_file.write_text(json.dumps(messages, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        context_engine.invalidate_vault_cache(ctx.vault_path)
 
         return chat_file.relative_to(ctx.vault_path).as_posix(), None
 
     if plan["new_if_empty"] and current_path and current_path.exists() and not plan["focus_slots"]:
         cur_meta, cur_body = vault.read_frontmatter(current_path)
         updated_text = f"{cur_body.strip()}\n\n{clean_ai}" if cur_body.strip() else clean_ai
+        
         if cur_meta and "_yaml_error" not in cur_meta: vault.write_with_frontmatter(current_path, cur_meta, updated_text)
-        else:                                          current_path.write_text(updated_text, encoding="utf-8")
+        else: current_path.write_text(updated_text, encoding="utf-8")
+
+        context_engine.invalidate_vault_cache(ctx.vault_path)
         return current_path.relative_to(ctx.vault_path).as_posix(), None
 
     target_dir = vault.determine_draft_target_dir(
@@ -197,6 +145,7 @@ def _save_generation_output(ctx: vault.VaultContext, plan: dict, ai_text: str) -
         if plan["focus_slots"] else clean_ai)
 
     draft_path = vault.write_in_place_draft(ctx, target_dir, final_text, plan["mode"])
+    context_engine.invalidate_vault_cache(ctx.vault_path)
     return draft_path.relative_to(ctx.vault_path).as_posix(), draft_path.stem.split("_")[-1]
 
 
@@ -224,7 +173,7 @@ async def execute_generation(ctx: vault.VaultContext, plan: dict, lock_owner_id:
     ack_text = prompts.get_ack_message(plan["params"].get("lang", ""))
 
     try:
-        bg_ctx, active_ctx, media_paths, history_messages = await asyncio.to_thread(_build_contexts, ctx, plan)
+        bg_ctx, active_ctx, media_paths, history_messages = await asyncio.to_thread(context_engine.build_generation_contexts, ctx, plan)
 
         log_entry = {
             "timestamp": datetime.now().isoformat(timespec="seconds"),

@@ -76,6 +76,18 @@ export const resolveOptionsList = (cfg, key) => {
   return [];
 };
 
+const UTF8_ENCODER = new TextEncoder();
+
+/**
+ * Оценивает количество токенов в тексте по длине UTF-8 байт (синхронно с context_engine.py).
+ * @param {string} text
+ * @returns {number}
+ */
+export const estimateTextTokens = (text) => {
+  if (!text) return 0;
+  return Math.max(1, Math.ceil(UTF8_ENCODER.encode(text).length / 3.7));
+};
+
 /** Сериализует сообщения чата в JSON-строку для сохранения на диск. */
 export const serializeChatMessages = (msgs) =>
   `${JSON.stringify(msgs.map(({ role, text }) => ({ role, text })), null, 2)}\n`;

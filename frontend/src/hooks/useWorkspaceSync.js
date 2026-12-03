@@ -4,6 +4,7 @@ import {
   fetchModels,
   fetchVaultTree,
   fetchVaultStatus,
+  fetchContextTokens,
   saveVaultSettings,
   saveFileContent,
   createVaultFile,
@@ -25,6 +26,7 @@ import {
   updateNodeContentDeep,
   collectFolderIds,
   resolveOptionsList,
+  estimateTextTokens,
   serializeChatMessages,
   resolveRootModeFromSection,
   resolveModeContext,
@@ -65,6 +67,16 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
   const [userId, setUserId] = useState(null);
   const [rememberKey, setRememberKey] = useState(false);
   const [isApiKeyError, setIsApiKeyError] = useState(false);
+  const [contextBase, setContextBase] = useState({
+    staticTokens: 0,
+    currentFileTokens: 0,
+    currentRawTokens: 0,
+    hasActiveContext: false,
+    usesCurrent: false,
+    usesFocus: false,
+  });
+  const [liveFileDraft, setLiveFileDraft] = useState(null);
+  const contextReqIdRef = useRef(0);
 
   const saveTimerRef = useRef(null);
   const pendingSaveRef = useRef(null);
@@ -588,6 +600,7 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
         ...prev,
         [pending.targetFolder]: updateNodeContentDeep(prev[pending.targetFolder] || [], pending.fileId, pending.content),
       }));
+      setLiveFileDraft((cur) => (cur && cur.fileId === pending.fileId && cur.text === pending.content ? null : cur));
       if (res.diskQuota) setDiskQuota(res.diskQuota);
     } catch (err) {
       if (err?.errorId !== 1005 && !pendingSaveRef.current) pendingSaveRef.current = pending;
@@ -617,9 +630,8 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
   }, []);
 
   const handleFileContentChange = useCallback((fileId, targetFolder, newContent) => {
-    if (pendingSaveRef.current && pendingSaveRef.current.fileId !== fileId) {
-      flushPendingSave();
-    }
+    setLiveFileDraft({ fileId, text: newContent });
+    if (pendingSaveRef.current && pendingSaveRef.current.fileId !== fileId) { flushPendingSave(); }
     clearTimeout(saveTimerRef.current);
     pendingSaveRef.current = { vaultName, fileId, targetFolder, content: newContent };
     saveTimerRef.current = setTimeout(() => { flushPendingSave(); }, 500);
@@ -627,9 +639,7 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
 
   const activeFileForFlush = config ? resolveModeContext(config, activeCtx).activeFileId : null;
   useEffect(() => {
-    if (pendingSaveRef.current && pendingSaveRef.current.fileId !== activeFileForFlush) {
-      flushPendingSave();
-    }
+    if (pendingSaveRef.current && pendingSaveRef.current.fileId !== activeFileForFlush) { flushPendingSave(); }
   }, [activeFileForFlush, flushPendingSave]);
 
   const handleSelectFile = useCallback((targetFolder, fileId) => {
@@ -755,10 +765,12 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
       const cfg = configRef.current;
       const curCtx = activeCtxRef.current;
       if (cfg && res.new_id) {
-        const { targetFolder } = resolveModeContext(cfg, curCtx);
-        const nextCtx = { ...curCtx, activeFiles: { ...curCtx.activeFiles, [targetFolder]: res.new_id } };
-        setActiveCtx(nextCtx);
-        syncRouteForCtx(cfg, nextCtx, true);
+        const { targetFolder, activeFileId } = resolveModeContext(cfg, curCtx);
+        if (activeFileId === targetId && res.new_id !== targetId) {
+          const nextCtx = { ...curCtx, activeFiles: { ...curCtx.activeFiles, [targetFolder]: res.new_id } };
+          setActiveCtx(nextCtx);
+          syncRouteForCtx(cfg, nextCtx, true);
+        }
       }
       showToast('success', 'toast.success', 'toast.canonized');
     } catch (err) {
@@ -1006,6 +1018,115 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
     }
   }, [vaultName, flushPendingSave, applyReindexedMap, handleApiError]);
 
+  // Ключ параметров промпта, влияющих на системную инструкцию и медиаоценку
+  const dynamicParamsObj = {};
+  if (config?.params) {
+    Object.keys(config.params).forEach((k) => {
+      if (inputParams[k] !== undefined) dynamicParamsObj[k] = inputParams[k];
+    });
+  }
+  const tokenParamsKey = JSON.stringify({ model: inputParams.model || '', params: dynamicParamsObj });
+  const activeModeObj = config ? resolveModeContext(config, activeCtx) : null;
+  const activeFileForTokens = activeModeObj
+    ? (activeModeObj.structure === 'chat' && activeModeObj.activeFileId === 'new' ? '' : (activeModeObj.activeFileId || ''))
+    : '';
+  const activeOptimisticTruncate = (
+    activeModeObj?.structure === 'chat' && activeModeObj.activeFileId
+      ? (optimisticChats?.[activeModeObj.activeFileId]?.truncateFrom ?? null)
+      : null
+  );
+
+  // Запрос серверной базы токенов при изменении режима, активного файла, параметров или дерева
+  useEffect(() => {
+    if (!config || !activeCtx.activeModeKey) return undefined;
+    const reqId = ++contextReqIdRef.current;
+    const parsedParams = JSON.parse(tokenParamsKey);
+
+    fetchContextTokens({
+      vault: vaultName,
+      mode: activeCtx.activeModeKey,
+      current: activeFileForTokens,
+      model: parsedParams.model,
+      truncate_from: activeOptimisticTruncate,
+      params: parsedParams.params,
+    })
+      .then((res) => {
+        if (reqId !== contextReqIdRef.current || !res) return;
+        setContextBase({
+          staticTokens: res.static_tokens ?? 0,
+          currentFileTokens: res.current_file_tokens ?? 0,
+          currentRawTokens: res.current_raw_tokens ?? 0,
+          hasActiveContext: Boolean(res.has_active_context),
+          usesCurrent: Boolean(res.uses_current),
+          usesFocus: Boolean(res.uses_focus),
+        });
+      })
+      .catch(() => {});
+
+    return undefined;
+  }, [config, vaultName, activeCtx.activeModeKey, activeFileForTokens, tokenParamsKey, treeData, activeOptimisticTruncate]);
+
+  // Тихое обновление дерева и статусов при возврате фокуса на вкладку (кросс-вкладочная/кросс-устройственная подтяжка)
+  useEffect(() => {
+    if (!config) return undefined;
+    let lastVisSyncAt = 0;
+
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastVisSyncAt < 2000) return;
+      lastVisSyncAt = now;
+      if (!pendingSaveRef.current) {
+        refreshTreeFromServer();
+      }
+      syncStatusFromServer();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [config, refreshTreeFromServer, syncStatusFromServer]);
+
+  // Мгновенный пересчёт токенов при печати в редакторе, agenda или поле промпта поверх серверной базы
+  const contextTokens = useMemo(() => {
+    const curFileId = activeModeObj?.activeFileId || '';
+    const targetFolder = activeModeObj?.targetFolder || '';
+    const structure = activeModeObj?.structure || 'sequence';
+    const activeNode = (structure !== 'chat' && curFileId && targetFolder)
+      ? findNodeDeep(treeData[targetFolder] || [], curFileId)
+      : null;
+    const activeText = (liveFileDraft && liveFileDraft.fileId === curFileId)
+      ? liveFileDraft.text
+      : (activeNode?.content || '');
+
+    let liveCurrentTokens = contextBase.currentFileTokens;
+    if (structure !== 'chat' && curFileId && contextBase.usesCurrent) {
+      if (!contextBase.usesFocus) {
+        const cleanBody = activeText.replace(/^\n+|\n+$/g, '');
+        liveCurrentTokens = cleanBody
+          ? estimateTextTokens(`<current_scene path="${curFileId}">\n${cleanBody}\n</current_scene>`)
+          : 0;
+      } else {
+        const delta = estimateTextTokens(activeText) - contextBase.currentRawTokens;
+        liveCurrentTokens = Math.max(0, contextBase.currentFileTokens + delta);
+      }
+    }
+
+    const cleanAgenda = (inputParams.agenda || '').trim();
+    const liveAgendaTokens = cleanAgenda ? estimateTextTokens(`<agenda>\n${cleanAgenda}\n</agenda>`) : 0;
+
+    const hasActiveCtx = Boolean(liveCurrentTokens > 0 || liveAgendaTokens > 0 || contextBase.hasActiveContext);
+    let cleanPrompt = (promptText || '').trim();
+    if (!cleanPrompt && structure === 'chat' && curFileId && optimisticChats?.[curFileId]) {
+      const optUserMsg = optimisticChats[curFileId].messages?.find((m) => m.role === 'user');
+      cleanPrompt = (optUserMsg?.text || '').trim();
+    }
+    const livePromptTokens = cleanPrompt
+      ? estimateTextTokens(hasActiveCtx ? `<task>\n${cleanPrompt}\n</task>` : cleanPrompt)
+      : 0;
+
+    return contextBase.staticTokens + liveCurrentTokens + liveAgendaTokens + livePromptTokens;
+  }, [contextBase, liveFileDraft, treeData, activeModeObj, inputParams.agenda, promptText, optimisticChats]);
+
   return {
     config,
     treeData,
@@ -1022,6 +1143,7 @@ export const useWorkspaceSync = ({ vaultName, urlSection, urlFile, onRouteSync }
     optimisticChats,
     rememberKey,
     isApiKeyError,
+    contextTokens,
     flushPendingSave,
     handleApiKeyChange,
     handleToggleRememberKey,
