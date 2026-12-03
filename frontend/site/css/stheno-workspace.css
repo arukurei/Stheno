@@ -603,12 +603,8 @@ body.is-tree-dragging {
   margin: 0 auto;
 }
 
-/* В светлой схеме Things лист редактора белый (#ffffff), как --bg1, при #f5f6f8 панелях */
-html[data-theme="light"] .ws-md-editor-card {
-  background-color: var(--surface-4);
-}
 html[data-theme="light"] .ws-folder-pill {
-  border-color: var(--surface-border);
+  border-color: var(--btn-dark-border);
 }
 
 .ws-md-textarea {

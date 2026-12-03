@@ -18,6 +18,7 @@ class SthenoFooter extends HTMLElement {
     this.innerHTML = `
       <div class="panel-footer-row">
         <button type="button" class="footer-help-btn" data-i18n-title="common.help" data-i18n-aria="common.help">?</button>
+        <button type="button" class="footer-theme-btn"></button>
         <div class="footer-select-container">
           <button type="button" class="lang-trigger-btn" aria-haspopup="listbox" aria-expanded="false">
             <span class="lang-label-text">${current?.name || ''}</span>
@@ -32,13 +33,33 @@ class SthenoFooter extends HTMLElement {
     this.initEvents();
   }
 
-  /** Binds all interactive events for the footer and language dropdown */
+  /** Cleans up document-level listeners when element is unmounted (e.g. in SPA) */
+  disconnectedCallback() {
+    if (this._onLangChanged) document.removeEventListener('stheno:lang-changed', this._onLangChanged);
+    if (this._onThemeChanged) document.removeEventListener('stheno:theme-changed', this._onThemeChanged);
+  }
+
+  /** Binds all interactive events for the footer, theme toggle, and language dropdown */
   initEvents() {
     const trigger = this.querySelector('.lang-trigger-btn');
     const menu = this.querySelector('.lang-dropdown-menu');
     const backdrop = this.querySelector('.dropdown-backdrop');
     const label = this.querySelector('.lang-label-text');
     const items = this.querySelectorAll('.lang-item');
+    const themeBtn = this.querySelector('.footer-theme-btn');
+
+    const syncThemeBtn = () => {
+      if (!themeBtn || !window.SthenoTheme) return;
+      const theme = window.SthenoTheme.getTheme();
+      const key = theme === 'light' ? 'theme.light' : 'theme.dark';
+      const titleText = window.t ? window.t(key) : (theme === 'light' ? 'Theme: Light' : 'Theme: Dark');
+      themeBtn.innerHTML = window.SthenoTheme.ICONS[theme] || '';
+      themeBtn.title = titleText;
+      themeBtn.setAttribute('aria-label', titleText);
+    };
+
+    themeBtn?.addEventListener('click', () => window.SthenoTheme?.toggle());
+    syncThemeBtn();
 
     /** Toggles the dropdown menu open or closed state */
     const setOpen = (isOpen) => {
@@ -60,12 +81,16 @@ class SthenoFooter extends HTMLElement {
       });
     });
 
-    /** Updates UI when got language changes signal */
-    document.addEventListener('stheno:lang-changed', (e) => {
+    this._onThemeChanged = syncThemeBtn;
+    this._onLangChanged = (e) => {
+      syncThemeBtn();
       if (!e.detail) return;
       label.textContent = e.detail.name;
       items.forEach(i => i.classList.toggle('selected', i.getAttribute('data-code') === e.detail.code));
-    });
+    };
+
+    document.addEventListener('stheno:theme-changed', this._onThemeChanged);
+    document.addEventListener('stheno:lang-changed', this._onLangChanged);
   }
 }
 

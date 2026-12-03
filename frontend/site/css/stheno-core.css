@@ -75,12 +75,12 @@
 html[data-theme="light"] {
   color-scheme: light;
 
-  /* Surfaces (Things Light: #ffffff + #f5f6f8 + #eef0f4 + #D8DADD) */
-  --surface-border: #e4e7ec;
-  --surface-2: #eef0f4;
-  --surface-3: #f5f6f8;
-  --surface-4: #ffffff;
-  --hatch-color: transparent;
+  /* Surfaces (Вариант Б: фон #eef0f4, карточки и редактор #ffffff) */
+  --surface-border: #d5d9e2;
+  --surface-2: #e7eaf0;
+  --surface-3: #ffffff;
+  --surface-4: #eef0f4;
+  --hatch-color: rgba(38, 39, 43, 0.035);
   --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.06);
   --shadow-popup: 0 8px 24px rgba(0, 0, 0, 0.1);
   --shadow-popup-up: 0 -8px 24px rgba(0, 0, 0, 0.1);
@@ -88,31 +88,31 @@ html[data-theme="light"] {
 
   /* Typography (Things Light: #26272b / #7D7F84 / #a9abb0) */
   --text-primary: #26272b;
-  --text-muted: #7D7F84;
+  --text-muted: #6e7279;
 
-  /* Accents (синий #1b61c2 из minimal-things-light; жёлтый слегка углублён для читаемости на светлом) */
+  /* Accents */
   --heading-3: #c89100;
   --heading-5: #1b61c2;
-  --accent-1-soft: rgba(138, 92, 245, 0.12);
+  --accent-1-soft: rgba(138, 92, 245, 0.14);
 
-  /* Callouts */
-  --callout-blue-accent: #1b61c2;   --callout-blue-bg: #eaf1fb;
-  --callout-green-accent: #4bbf5e;  --callout-green-bg: #eaf7ec;
-  --callout-orange-accent: #ff9502; --callout-orange-bg: #fff5e4;
-  --callout-red-accent: #ff306c;    --callout-red-bg: #ffebf1;
+  /* Callouts (достаточно плотные пастели, чтобы читались на белых карточках) */
+  --callout-blue-accent: #1b61c2;   --callout-blue-bg: #dbe9fc;
+  --callout-green-accent: #3aa84d;  --callout-green-bg: #d9f2de;
+  --callout-orange-accent: #e68600; --callout-orange-bg: #ffe9c7;
+  --callout-red-accent: #ff306c;    --callout-red-bg: #ffdbe6;
 
-  /* Interactive Controls (белые контролы на #f5f6f8 панелях с мягкими границами Things) */
-  --btn-secondary-bg: #ffffff;
-  --btn-secondary-hover: #eef0f4;
-  --btn-secondary-active: #D8DADD;
-  --btn-dark-border: #D8DADD;
+  /* Interactive Controls (светло-серые кнопки/инпуты на белой карточке) */
+  --btn-secondary-bg: #f1f3f7;
+  --btn-secondary-hover: #e5e8f0;
+  --btn-secondary-active: #d8dce6;
+  --btn-dark-border: #cfd5df;
   --btn-secondary-text: var(--text-primary);
   --btn-action-text: #fbfbfb;
 
   /* Inputs */
-  --input-bg: #ffffff;
-  --input-focus: #c1c3c6;
-  --input-placeholder: #a9abb0;
+  --input-bg: #f3f5f8;
+  --input-focus: #b4bbc7;
+  --input-placeholder: #8e94a0;
 }
 
 
@@ -186,37 +186,6 @@ html[data-theme="light"] .theme-img-light { display: block !important; }
 
 .landing-menu stheno-footer .panel-footer-row {
   margin-top: 0.4rem;
-}
-
-
-/* ----------------- THEME TOGGLE ----------------- */
-.theme-toggle-btn {
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  z-index: 50;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  outline: none;
-  opacity: 0.85;
-  transition: opacity 0.15s ease, color 0.15s ease;
-}
-.theme-toggle-btn:hover {
-  opacity: 1;
-}
-.theme-toggle-btn svg {
-  width: 24px;
-  height: 24px;
-  fill: currentColor;
-  display: block;
 }
 
 
@@ -410,8 +379,8 @@ html[data-theme="light"] .theme-img-light { display: block !important; }
 }
 
 .stheno-circle-btn {
-  width: 46px;
-  height: 46px;
+  width: 43px;
+  height: 43px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -422,6 +391,10 @@ html[data-theme="light"] .theme-img-light { display: block !important; }
   flex-shrink: 0;
   outline: none;
   transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+html[data-theme="light"] .stheno-circle-btn {
+  border-color: var(--btn-dark-border);
 }
 .stheno-circle-logout { background-color: var(--callout-red-bg); }
 .stheno-circle-logout:hover { background-color: color-mix(in srgb, var(--callout-red-accent) 14%, var(--callout-red-bg)); }
@@ -515,7 +488,8 @@ stheno-footer {
   box-sizing: border-box;
 }
 
-.footer-help-btn {
+.footer-help-btn,
+.footer-theme-btn {
   width: 38px;
   height: 38px;
   flex-shrink: 0;
@@ -533,14 +507,22 @@ stheno-footer {
   user-select: none;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
-.footer-help-btn:hover {
+.footer-help-btn:hover,
+.footer-theme-btn:hover {
   background-color: var(--btn-secondary-hover);
   color: var(--text-primary);
+}
+.footer-theme-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+  display: block;
 }
 
 .footer-select-container {
   position: relative;
   flex-grow: 1;
+  min-width: 0;
 }
 
 .lang-trigger-btn {

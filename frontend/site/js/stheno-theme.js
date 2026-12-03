@@ -3,8 +3,6 @@
 // ==========================================
 (() => {
   const STORAGE_KEY = 'stheno_theme';
-  const scriptEl = document.currentScript;
-  const shouldRenderToggle = scriptEl?.getAttribute('data-theme-toggle') === 'true';
 
   const ICONS = {
     // 8-конечная звезда с полумесяцем (тёмная тема)
@@ -33,28 +31,16 @@
   // Применяем тему синхронно до первой отрисовки, чтобы не мигал старый фон
   let currentTheme = applyTheme(getSavedTheme());
 
-  if (!shouldRenderToggle) return;
+  const setTheme = (theme) => {
+    currentTheme = applyTheme(theme);
+    document.dispatchEvent(new CustomEvent('stheno:theme-changed', { detail: { theme: currentTheme } }));
+    return currentTheme;
+  };
 
-  document.addEventListener('DOMContentLoaded', () => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'theme-toggle-btn';
-
-    const syncButton = () => {
-      const key = currentTheme === 'light' ? 'theme.light' : 'theme.dark';
-      const label = window.t ? window.t(key) : (currentTheme === 'light' ? 'Theme: Light' : 'Theme: Dark');
-      btn.innerHTML = ICONS[currentTheme];
-      btn.title = label;
-      btn.setAttribute('aria-label', label);
-    };
-
-    btn.addEventListener('click', () => {
-      currentTheme = applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
-      syncButton();
-    });
-
-    document.addEventListener('stheno:lang-changed', syncButton);
-    syncButton();
-    document.body.appendChild(btn);
-  });
+  window.SthenoTheme = {
+    ICONS,
+    getTheme: () => currentTheme,
+    setTheme,
+    toggle: () => setTheme(currentTheme === 'dark' ? 'light' : 'dark')
+  };
 })();
