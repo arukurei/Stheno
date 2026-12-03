@@ -2,8 +2,8 @@
 // STHENO LOGO PARALLAX
 // ==========================================
 (() => {
-  const logo = document.querySelector('.brand-logo-img');
-  if (!logo) return;
+  const logos = document.querySelectorAll('.brand-logo-img');
+  if (!logos.length) return;
 
   const MAX_SHIFT = 9; // Maximum shift amplitude in pixels
   let mouseX = 0, mouseY = 0;
@@ -12,8 +12,9 @@
   const update = () => {
     const shiftX = ((mouseX / window.innerWidth) * 2 - 1) * MAX_SHIFT;
     const shiftY = ((mouseY / window.innerHeight) * 2 - 1) * MAX_SHIFT;
+    const transformVal = `translate3d(${shiftX}px, ${shiftY}px, 0)`;
 
-    logo.style.transform = `translate3d(${shiftX}px, ${shiftY}px, 0)`;
+    logos.forEach((logo) => { logo.style.transform = transformVal; });
     isMoving = false;
   };
 
@@ -27,10 +28,14 @@
 
   /** Плавне повернення до центру */
   document.addEventListener('mouseleave', () => {
-    logo.style.transition = 'transform 0.4s ease-out';
-    logo.style.transform = 'translate3d(0, 0, 0)';
+    logos.forEach((logo) => {
+      logo.style.transition = 'transform 0.4s ease-out';
+      logo.style.transform = 'translate3d(0, 0, 0)';
+    });
   });
 
   /** Remove transition on mouse enter for instant tracking response */
-  document.addEventListener('mouseenter', () => { logo.style.transition = 'none'; });
+  document.addEventListener('mouseenter', () => {
+    logos.forEach((logo) => { logo.style.transition = 'none'; });
+  });
 })();

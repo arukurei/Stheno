@@ -447,7 +447,7 @@ body.is-tree-dragging {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--shadow-popup);
   will-change: transform;
 }
 
@@ -603,6 +603,14 @@ body.is-tree-dragging {
   margin: 0 auto;
 }
 
+/* В светлой схеме Things лист редактора белый (#ffffff), как --bg1, при #f5f6f8 панелях */
+html[data-theme="light"] .ws-md-editor-card {
+  background-color: var(--surface-4);
+}
+html[data-theme="light"] .ws-folder-pill {
+  border-color: var(--surface-border);
+}
+
 .ws-md-textarea {
   width: 100%;
   height: 100%;
@@ -644,7 +652,7 @@ body.is-tree-dragging {
   word-break: break-word;
   white-space: pre-wrap;
   position: relative;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow-card);
   animation: bubbleAppear 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   margin-top: 6px;
 }
@@ -689,7 +697,7 @@ body.is-tree-dragging {
   background-color: var(--surface-3);
   border: 1px solid var(--surface-border);
   border-radius: 999px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-card);
   opacity: 0;
   pointer-events: none;
   transform: translateY(4px);
@@ -877,7 +885,7 @@ body.is-tree-dragging {
 }
 .ws-prompt-bar.has-file {
   padding: 16px 1.6rem 20px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-card);
 }
 
 .ws-prompt-top-row {
@@ -928,7 +936,7 @@ body.is-tree-dragging {
   border: 1.5px solid var(--surface-border);
   border-radius: 14px;
   padding: 6px;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.65);
+  box-shadow: var(--shadow-popup-up);
   flex-direction: column;
   gap: 3px;
   z-index: 120;

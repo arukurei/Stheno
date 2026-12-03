@@ -169,8 +169,9 @@ export const VaultsPage = () => {
         </aside>
 
         <main className="vault-right-col">
-          <div className="brand-section vault-logo-box" style={{ marginBottom: 0 }}>
-            <img ref={logoRef} src="resources/pink_logo.png" alt="Stheno" className="brand-logo-img vault-logo-img" />
+          <div ref={logoRef} className="brand-section vault-logo-box" style={{ marginBottom: 0 }}>
+            <img src="/resources/logo_dark.png" alt="Stheno" className="brand-logo-img vault-logo-img theme-img-dark" />
+            <img src="/resources/logo_light.png" alt="Stheno" className="brand-logo-img vault-logo-img theme-img-light" />
           </div>
           <VaultActionsCard
             onCreateClick={() => setNameModal({ isOpen: true, mode: 'create', targetName: '' })}

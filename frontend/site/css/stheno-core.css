@@ -23,6 +23,11 @@
   --surface-2: #24262a;
   --surface-3: #202225;
   --surface-4: #17191c;
+  --hatch-color: rgba(255, 255, 255, 0.025);
+  --shadow-card: 0 4px 14px rgba(0, 0, 0, 0.25);
+  --shadow-popup: 0 8px 24px rgba(0, 0, 0, 0.55);
+  --shadow-popup-up: 0 -8px 24px rgba(0, 0, 0, 0.55);
+  --shadow-modal: 0 12px 36px rgba(0, 0, 0, 0.7);
 
   /* Typography */
   --text-primary: #fbfbfb;
@@ -57,7 +62,7 @@
   --btn-action-bg: var(--heading-1);
   --btn-action-hover: #ff5285;
   --btn-action-active: #d91b53;
-  --btn-action-text: var(--text-primary);
+  --btn-action-text: #fbfbfb;
 
   /* Inputs */
   --input-bg: #2b2e34;
@@ -65,6 +70,49 @@
   --input-placeholder: #7c7f8a;
   --input-border-width: 2px;
   --input-font-size: 1.08rem;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces (Things Light: #ffffff + #f5f6f8 + #eef0f4 + #D8DADD) */
+  --surface-border: #e4e7ec;
+  --surface-2: #eef0f4;
+  --surface-3: #f5f6f8;
+  --surface-4: #ffffff;
+  --hatch-color: transparent;
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-popup: 0 8px 24px rgba(0, 0, 0, 0.1);
+  --shadow-popup-up: 0 -8px 24px rgba(0, 0, 0, 0.1);
+  --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.12);
+
+  /* Typography (Things Light: #26272b / #7D7F84 / #a9abb0) */
+  --text-primary: #26272b;
+  --text-muted: #7D7F84;
+
+  /* Accents (синий #1b61c2 из minimal-things-light; жёлтый слегка углублён для читаемости на светлом) */
+  --heading-3: #c89100;
+  --heading-5: #1b61c2;
+  --accent-1-soft: rgba(138, 92, 245, 0.12);
+
+  /* Callouts */
+  --callout-blue-accent: #1b61c2;   --callout-blue-bg: #eaf1fb;
+  --callout-green-accent: #4bbf5e;  --callout-green-bg: #eaf7ec;
+  --callout-orange-accent: #ff9502; --callout-orange-bg: #fff5e4;
+  --callout-red-accent: #ff306c;    --callout-red-bg: #ffebf1;
+
+  /* Interactive Controls (белые контролы на #f5f6f8 панелях с мягкими границами Things) */
+  --btn-secondary-bg: #ffffff;
+  --btn-secondary-hover: #eef0f4;
+  --btn-secondary-active: #D8DADD;
+  --btn-dark-border: #D8DADD;
+  --btn-secondary-text: var(--text-primary);
+  --btn-action-text: #fbfbfb;
+
+  /* Inputs */
+  --input-bg: #ffffff;
+  --input-focus: #c1c3c6;
+  --input-placeholder: #a9abb0;
 }
 
 
@@ -124,6 +172,11 @@ body {
   max-height: 380px;
 }
 
+/* Переключение пар логотипов по теме без JS-задержки */
+.theme-img-light { display: none !important; }
+html[data-theme="light"] .theme-img-dark { display: none !important; }
+html[data-theme="light"] .theme-img-light { display: block !important; }
+
 .landing-menu {
   display: flex;
   flex-direction: column;
@@ -136,14 +189,45 @@ body {
 }
 
 
+/* ----------------- THEME TOGGLE ----------------- */
+.theme-toggle-btn {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 50;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  outline: none;
+  opacity: 0.85;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+.theme-toggle-btn:hover {
+  opacity: 1;
+}
+.theme-toggle-btn svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+  display: block;
+}
+
+
 /* ----------------- CARDS & PANELS ----------------- */
 .hatched-card {
   border: 2px solid var(--surface-border);
   background-color: var(--surface-3);
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(255, 255, 255, 0.025),
-    rgba(255, 255, 255, 0.025) 3px,
+    var(--hatch-color),
+    var(--hatch-color) 3px,
     transparent 3px,
     transparent 9px
   );
@@ -158,8 +242,8 @@ body {
   background-color: var(--surface-3);
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(255, 255, 255, 0.025),
-    rgba(255, 255, 255, 0.025) 3px,
+    var(--hatch-color),
+    var(--hatch-color) 3px,
     transparent 3px,
     transparent 9px
   );
@@ -357,7 +441,7 @@ body {
   border: 1.5px solid var(--surface-border);
   border-radius: 12px;
   padding: 4px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--shadow-popup);
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
@@ -514,7 +598,7 @@ stheno-footer {
   width: 100%;
   border-radius: 14px;
   padding: 5px;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--shadow-popup-up);
   z-index: 100;
   max-height: 190px;
 }
@@ -610,7 +694,7 @@ stheno-footer {
   padding: 14px 18px;
   background-color: var(--toast-bg);
   border: 1.5px solid var(--toast-accent);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-popup);
   color: var(--text-primary);
   pointer-events: auto;
   display: flex;
@@ -686,7 +770,7 @@ stheno-footer {
   padding: 0.4rem;
   width: max-content;
   min-width: 160px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  box-shadow: var(--shadow-popup);
   z-index: 200;
   flex-direction: column;
   gap: 0.35rem;
@@ -712,7 +796,7 @@ stheno-footer {
   box-sizing: border-box;
 }
 .context-item:hover { background-color: var(--btn-secondary-hover); }
-.context-item.danger:hover { background-color: var(--heading-1); color: var(--text-primary); }
+.context-item.danger:hover { background-color: var(--heading-1); color: var(--btn-action-text); }
 
 .modal-overlay {
   display: none;
@@ -735,7 +819,7 @@ stheno-footer {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+  box-shadow: var(--shadow-modal);
 }
 .modal-title { text-align: center; font-size: 1.2rem; font-weight: 700; color: var(--text-primary); }
 
