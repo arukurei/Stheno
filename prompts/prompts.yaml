@@ -109,7 +109,7 @@ modes:
     settings:
       new_if_empty: true
       lock_type: "chat"
-      #keep_analysis: true
+      #keep_analysis: true (пропустит анализ без вырезки)
     ui:
       label: "stheno"
       accent_color: "var(--heading-1)"
@@ -138,6 +138,9 @@ params:
     default: auto
     options:
       default: default.md
+      adventure: adventure.md
+      cinematic: cinematic.md
+      noir: noir.md
 
   tone:
     dir: tones
