@@ -3,7 +3,7 @@ import { EditorState, Compartment, Annotation } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { Strikethrough, TaskList } from '@lezer/markdown';
+import { Strikethrough, TaskList, Table } from '@lezer/markdown';
 import { sthenoMarkdownExtensions } from '../../editor/markdownExtensions';
 import { sthenoEditorTheme } from '../../editor/sthenoTheme';
 import { createLivePreviewExtension } from '../../editor/livePreviewPlugin';
@@ -39,11 +39,15 @@ export const MarkdownContentEditor = ({
     const state = EditorState.create({
       doc: initialContentRef.current || '',
       extensions: [
-        history(),
-        markdown({
+        history(),markdown({
           base: markdownLanguage,
           codeLanguages: [],
           extensions: [Strikethrough, TaskList, ...sthenoMarkdownExtensions],
+        }),
+        markdown({
+          base: markdownLanguage,
+          codeLanguages: [],
+          extensions: [Strikethrough, TaskList, Table, ...sthenoMarkdownExtensions],
         }),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorView.lineWrapping,

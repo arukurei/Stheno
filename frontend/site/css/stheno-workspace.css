@@ -715,6 +715,94 @@ html[data-theme="light"] .cm-md-focus {
   margin: 0.35rem 0;
 }
 
+/* --- TABLES (EDITOR & CHAT) --- */
+.cm-md-table-wrap,
+.cm-chat-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 0.45rem 0;
+  border-radius: 10px;
+  border: 1.5px solid var(--surface-border);
+  background-color: var(--surface-2);
+}
+
+.cm-md-table,
+.cm-chat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.94em;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.cm-md-table th,
+.cm-md-table td,
+.cm-chat-table th,
+.cm-chat-table td {
+  padding: 0.5rem 0.8rem;
+  border-bottom: 1px solid var(--surface-border);
+  border-right: 1px solid var(--surface-border);
+  vertical-align: top;
+}
+
+.cm-md-table th:last-child,
+.cm-md-table td:last-child,
+.cm-chat-table th:last-child,
+.cm-chat-table td:last-child {
+  border-right: none;
+}
+
+.cm-md-table tbody tr:last-child td,
+.cm-chat-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cm-md-table th,
+.cm-chat-table th {
+  font-weight: 700;
+  color: var(--text-primary);
+  background-color: var(--btn-secondary-bg);
+}
+
+.cm-md-table tbody tr:hover td,
+.cm-chat-table tbody tr:hover td {
+  background-color: color-mix(in srgb, var(--surface-3) 55%, transparent);
+}
+
+.cm-md-table td {
+  cursor: text;
+}
+.cm-md-table th {
+  cursor: text;
+}
+
+.cm-md-table-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  background-color: rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--surface-border);
+  border-radius: 5px;
+  padding: 0.08em 0.32em;
+}
+html[data-theme="light"] .cm-md-table-code {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+.cm-line.cm-md-table-raw-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  background-color: color-mix(in srgb, var(--surface-2) 65%, transparent);
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.cm-line.cm-md-table-raw-header {
+  font-weight: 700;
+}
+.cm-md-table-raw-delim {
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
 /* --- LISTS & TASKS --- */
 .cm-line.cm-md-list-line {
   padding-top: 2.5px;

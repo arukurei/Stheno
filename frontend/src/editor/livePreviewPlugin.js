@@ -1,10 +1,25 @@
-import { ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
+import { StateEffect, StateField } from '@codemirror/state';
+import { ViewPlugin, Decoration, WidgetType, EditorView } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import {
   parseCalloutHeader,
   formatDefaultCalloutTitle,
   getCalloutConfig,
 } from './calloutRegistry';
+import { parseTableAlignments } from './markdownExtensions';
+
+const tableFocusEffect = StateEffect.define();
+
+const editorFocusField = StateField.define({
+  create: () => false,
+  update(focused, tr) {
+    for (let i = 0; i < tr.effects.length; i++) {
+      const eff = tr.effects[i];
+      if (eff.is(tableFocusEffect)) return eff.value;
+    }
+    return focused;
+  },
+});
 
 class BulletWidget extends WidgetType {
   toDOM() {
@@ -126,6 +141,210 @@ class CalloutHeaderWidget extends WidgetType {
   }
 }
 
+const CELL_SKIP_MARKS = new Set([
+  'EmphasisMark',
+  'StrikethroughMark',
+  'HighlightMark',
+  'CodeMark',
+  'LinkMark',
+  'WikiLinkMark',
+  'WikiLinkTarget',
+]);
+
+const appendCellInlineNodes = (parentDom, syntaxNode, doc, minFrom) => {
+  let pos = Math.max(syntaxNode.from, minFrom);
+  let child = syntaxNode.firstChild;
+
+  const appendRaw = (from, to) => {
+    if (from < to) {
+      parentDom.appendChild(document.createTextNode(doc.sliceString(from, to)));
+    }
+  };
+
+  while (child) {
+    if (child.to <= minFrom) {
+      child = child.nextSibling;
+      continue;
+    }
+
+    appendRaw(Math.max(pos, minFrom), child.from);
+
+    const { name, from, to } = child;
+    if (CELL_SKIP_MARKS.has(name)) {
+      // Синтаксические маркеры внутри превью ячейки скрываем
+    } else if (name === 'Escape') {
+      const raw = doc.sliceString(from, to);
+      parentDom.appendChild(document.createTextNode(raw.startsWith('\\') && raw.length > 1 ? raw.slice(1) : raw));
+    } else if (name === 'StrongEmphasis') {
+      const el = document.createElement('strong');
+      el.className = 'cm-md-bold';
+      appendCellInlineNodes(el, child, doc, minFrom);
+      parentDom.appendChild(el);
+    } else if (name === 'Emphasis') {
+      const el = document.createElement('em');
+      el.className = 'cm-md-italic';
+      appendCellInlineNodes(el, child, doc, minFrom);
+      parentDom.appendChild(el);
+    } else if (name === 'Strikethrough') {
+      const el = document.createElement('del');
+      el.className = 'cm-md-strike';
+      appendCellInlineNodes(el, child, doc, minFrom);
+      parentDom.appendChild(el);
+    } else if (name === 'Highlight') {
+      const el = document.createElement('mark');
+      el.className = 'cm-md-focus';
+      appendCellInlineNodes(el, child, doc, minFrom);
+      parentDom.appendChild(el);
+    } else if (name === 'ObsidianComment') {
+      const el = document.createElement('span');
+      el.className = 'cm-md-comment';
+      el.textContent = doc.sliceString(from, to);
+      parentDom.appendChild(el);
+    } else if (name === 'InlineCode') {
+      const marks = child.getChildren('CodeMark');
+      const codeFrom = marks[0] ? marks[0].to : from;
+      const codeTo = marks[marks.length - 1] && marks.length > 1 ? marks[marks.length - 1].from : to;
+      const el = document.createElement('code');
+      el.className = 'cm-md-table-code';
+      el.textContent = doc.sliceString(codeFrom, codeTo);
+      parentDom.appendChild(el);
+    } else if (name === 'Link') {
+      const marks = child.getChildren('LinkMark');
+      if (marks.length >= 2) {
+        const el = document.createElement('span');
+        el.className = 'cm-md-link';
+        let lPos = marks[0].to;
+        let lChild = child.firstChild;
+        while (lChild && lChild.from < marks[1].from) {
+          if (lChild.from > lPos && lChild.from > marks[0].to) {
+            el.appendChild(document.createTextNode(doc.sliceString(Math.max(lPos, marks[0].to), Math.min(lChild.from, marks[1].from))));
+          }
+          if (lChild.to > marks[0].to && lChild.name !== 'LinkMark') {
+            appendCellInlineNodes(el, lChild, doc, marks[0].to);
+          }
+          lPos = Math.max(lPos, lChild.to);
+          lChild = lChild.nextSibling;
+        }
+        if (lPos < marks[1].from) {
+          el.appendChild(document.createTextNode(doc.sliceString(lPos, marks[1].from)));
+        }
+        parentDom.appendChild(el);
+      } else {
+        appendRaw(from, to);
+      }
+    } else if (name === 'Autolink') {
+      const marks = child.getChildren('LinkMark');
+      const uFrom = marks[0] ? marks[0].to : from;
+      const uTo = marks[marks.length - 1] && marks.length > 1 ? marks[marks.length - 1].from : to;
+      const el = document.createElement('span');
+      el.className = 'cm-md-link';
+      el.textContent = doc.sliceString(uFrom, uTo);
+      parentDom.appendChild(el);
+    } else if (name === 'ObsidianAutolink') {
+      const el = document.createElement('span');
+      el.className = 'cm-md-link';
+      el.textContent = doc.sliceString(from, to);
+      parentDom.appendChild(el);
+    } else if (name === 'WikiLink') {
+      const alias = child.getChild('WikiLinkAlias');
+      const textNode = child.getChild('WikiLinkText');
+      const label = alias || textNode;
+      const el = document.createElement('span');
+      el.className = 'cm-md-link';
+      el.textContent = label ? doc.sliceString(label.from, label.to) : doc.sliceString(from, to);
+      parentDom.appendChild(el);
+    } else if (child.firstChild) {
+      appendCellInlineNodes(parentDom, child, doc, minFrom);
+    } else {
+      appendRaw(from, to);
+    }
+
+    pos = Math.max(pos, to);
+    child = child.nextSibling;
+  }
+
+  appendRaw(Math.max(pos, minFrom), syntaxNode.to);
+};
+
+const renderCellIntoDom = (cellEl, cellNode, doc) => {
+  appendCellInlineNodes(cellEl, cellNode, doc, cellNode.from);
+};
+
+class TableWidget extends WidgetType {
+  constructor(from, tableText, alignments, headerCells, bodyRows) {
+    super();
+    this.from = from;
+    this.tableText = tableText;
+    this.alignments = alignments;
+    this.headerCells = headerCells;
+    this.bodyRows = bodyRows;
+  }
+
+  eq(other) {
+    return other.from === this.from && other.tableText === this.tableText;
+  }
+
+  toDOM(view) {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm-md-table-wrap';
+
+    const table = document.createElement('table');
+    table.className = 'cm-md-table';
+
+    const bindCellClick = (cellEl, caretPos) => {
+      cellEl.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        view.dispatch({
+          selection: { anchor: caretPos },
+          effects: tableFocusEffect.of(true),
+          scrollIntoView: true,
+        });
+        view.focus();
+      });
+    };
+
+    const buildRow = (cells, isHeader) => {
+      const tr = document.createElement('tr');
+      const colCount = Math.max(this.alignments.length, cells.length);
+      for (let c = 0; c < colCount; c++) {
+        const cellData = cells[c];
+        const cellEl = document.createElement(isHeader ? 'th' : 'td');
+        if (this.alignments[c]) cellEl.style.textAlign = this.alignments[c];
+
+        if (cellData) {
+          renderCellIntoDom(cellEl, cellData.node, view.state.doc);
+          bindCellClick(cellEl, cellData.caretPos);
+        } else {
+          bindCellClick(cellEl, this.from);
+        }
+        tr.appendChild(cellEl);
+      }
+      return tr;
+    };
+
+    if (this.headerCells.length > 0) {
+      const thead = document.createElement('thead');
+      thead.appendChild(buildRow(this.headerCells, true));
+      table.appendChild(thead);
+    }
+
+    if (this.bodyRows.length > 0) {
+      const tbody = document.createElement('tbody');
+      for (let r = 0; r < this.bodyRows.length; r++) {
+        tbody.appendChild(buildRow(this.bodyRows[r], false));
+      }
+      table.appendChild(tbody);
+    }
+
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  ignoreEvent(event) {
+    return event.type === 'mousedown';
+  }
+}
+
 const selectionIntersectsRange = (ranges, from, to) => {
   for (let i = 0; i < ranges.length; i++) {
     const r = ranges[i];
@@ -195,6 +414,74 @@ const isInsideLinkLikeParent = (syntaxNode) => {
   return false;
 };
 
+const resolveCellCaretPos = (doc, cellNode) => {
+  const raw = doc.sliceString(cellNode.from, cellNode.to);
+  const trimmedRight = raw.replace(/[ \t]+$/, '');
+  if (!trimmedRight.trim()) {
+    return Math.floor((cellNode.from + cellNode.to) / 2);
+  }
+  return cellNode.from + trimmedRight.length;
+};
+
+const buildTableBlockDecorations = (state) => {
+  const isFocused = state.field(editorFocusField, false) ?? false;
+  const ranges = isFocused ? state.selection.ranges : [];
+  const doc = state.doc;
+  const tree = syntaxTree(state);
+  const decos = [];
+
+  tree.iterate({
+    enter(node) {
+      if (node.name !== 'Table') return;
+      const { from, to } = node;
+
+      if (isFocused && selectionIntersectsRange(ranges, from, to)) {
+        return false;
+      }
+
+      const tableText = doc.sliceString(from, to);
+      const alignments = parseTableAlignments(tableText);
+      const headerNode = node.node.getChild('TableHeader');
+      const rowNodes = node.node.getChildren('TableRow');
+
+      const mapCells = (containerNode) => {
+        if (!containerNode) return [];
+        return containerNode.getChildren('TableCell').map((cellNode) => ({
+          node: cellNode,
+          caretPos: resolveCellCaretPos(doc, cellNode),
+        }));
+      };
+
+      const headerCells = mapCells(headerNode);
+      const bodyRows = rowNodes.map(mapCells);
+
+      decos.push(
+        Decoration.replace({
+          block: true,
+          widget: new TableWidget(from, tableText, alignments, headerCells, bodyRows),
+        }).range(from, to)
+      );
+      return false;
+    },
+  });
+
+  return Decoration.set(decos, true);
+};
+
+const tableBlockField = StateField.define({
+  create(state) {
+    return buildTableBlockDecorations(state);
+  },
+  update(value, tr) {
+    const focusToggled = tr.effects.some((e) => e.is(tableFocusEffect));
+    if (tr.docChanged || tr.selection || focusToggled) {
+      return buildTableBlockDecorations(tr.state);
+    }
+    return value;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
 const buildDecorations = (view) => {
   const { state, hasFocus } = view;
   const { doc, selection } = state;
@@ -215,6 +502,27 @@ const buildDecorations = (view) => {
     enter(node) {
       const { name, from, to } = node;
 
+      if (name === 'Table') {
+        const isActiveTable = hasFocus && selectionIntersectsRange(ranges, from, to);
+        if (!isActiveTable) return false;
+
+        const startLn = doc.lineAt(from).number;
+        const endLn = doc.lineAt(Math.max(from, to - 1)).number;
+        const headerNode = node.node.getChild('TableHeader');
+        const headerLn = headerNode ? doc.lineAt(headerNode.from).number : -1;
+        for (let ln = startLn; ln <= endLn; ln++) {
+          const lineObj = doc.line(ln);
+          const cls = ln === headerLn ? 'cm-md-table-raw-line cm-md-table-raw-header' : 'cm-md-table-raw-line';
+          decos.push(Decoration.line({ class: cls }).range(lineObj.from));
+        }
+        return;
+      }
+
+      if (name === 'TableDelimiter') {
+        decos.push(Decoration.mark({ class: 'cm-md-table-raw-delim' }).range(from, to));
+        return;
+      }
+
       if (name === 'Blockquote') {
         const depth = quoteStack.length + 1;
         const firstLine = doc.lineAt(from);
@@ -222,6 +530,10 @@ const buildDecorations = (view) => {
         const stripped = stripQuoteMarks(firstLine.text, depth);
         const parsed = stripped !== null ? parseCalloutHeader(stripped) : null;
         const isHeaderActive = activeLines.has(firstLine.number);
+        const headerOffsetInLine = findSyntaxStartAfterQuotes(firstLine.text, depth);
+        const headerFrom = firstLine.from + headerOffsetInLine;
+        const markerMatch = parsed ? /^(\s*\[![a-zA-Z0-9_-]+(?:\|[^\]]*)?\][+-]?)/.exec(stripped) : null;
+        const markerEnd = markerMatch ? headerFrom + markerMatch[1].length : headerFrom;
 
         const qInfo = {
           depth,
@@ -233,7 +545,10 @@ const buildDecorations = (view) => {
           calloutConfig: parsed ? getCalloutConfig(parsed.type) : null,
           calloutTitle: parsed ? parsed.title : '',
           isHeaderActive,
-          headerOffsetInLine: findSyntaxStartAfterQuotes(firstLine.text, depth),
+          headerOffsetInLine,
+          headerFrom,
+          headerTo: firstLine.to,
+          markerEnd,
         };
         quoteStack.push(qInfo);
         quoteBlocks.push(qInfo);
@@ -346,6 +661,14 @@ const buildDecorations = (view) => {
         return;
       }
 
+      const topCalloutHeader = quoteStack.findLast?.((q) => q.isCallout && from >= q.headerFrom && to <= q.headerTo)
+        || [...quoteStack].reverse().find((q) => q.isCallout && from >= q.headerFrom && to <= q.headerTo)
+        || null;
+
+      if (topCalloutHeader && !topCalloutHeader.isHeaderActive) {
+        return false;
+      }
+
       if (name === 'StrongEmphasis') {
         decos.push(Decoration.mark({ class: 'cm-md-bold' }).range(from, to));
         return;
@@ -367,6 +690,7 @@ const buildDecorations = (view) => {
       }
 
       if (name === 'Link') {
+        if (topCalloutHeader && from < topCalloutHeader.markerEnd) return;
         const marks = node.node.getChildren('LinkMark');
         if (marks.length < 2) return;
         const openBracket = marks[0];
@@ -636,20 +960,34 @@ const buildDecorations = (view) => {
   return Decoration.set(decos, true);
 };
 
-export const createLivePreviewExtension = () =>
-  ViewPlugin.fromClass(
-    class {
-      constructor(view) {
-        this.decorations = buildDecorations(view);
-      }
-
-      update(update) {
-        if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged) {
-          this.decorations = buildDecorations(update.view);
-        }
-      }
-    },
-    {
-      decorations: (v) => v.decorations,
+const livePreviewViewPlugin = ViewPlugin.fromClass(
+  class {
+    constructor(view) {
+      this.decorations = buildDecorations(view);
     }
-  );
+
+    update(update) {
+      if (update.focusChanged) {
+        const view = update.view;
+        queueMicrotask(() => {
+          const curFocus = view.state.field(editorFocusField, false);
+          if (curFocus !== view.hasFocus) {
+            view.dispatch({ effects: tableFocusEffect.of(view.hasFocus) });
+          }
+        });
+      }
+      if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged) {
+        this.decorations = buildDecorations(update.view);
+      }
+    }
+  },
+  {
+    decorations: (v) => v.decorations,
+  }
+);
+
+export const createLivePreviewExtension = () => [
+  editorFocusField,
+  tableBlockField,
+  livePreviewViewPlugin,
+];

@@ -160,6 +160,28 @@ export const ObsidianAutolinkExtension = {
   ],
 };
 
+/**
+ * Извлекает выравнивание столбцов из строки разделителя GFM-таблицы (`:---`, `:---:`, `---:`).
+ * @param {string} tableText
+ * @returns {Array<'left'|'center'|'right'|null>}
+ */
+export const parseTableAlignments = (tableText) => {
+  const lines = String(tableText || '').split(/\r?\n/);
+  if (lines.length < 2) return [];
+  const delimLine = lines[1].trim().replace(/^\|/, '').replace(/\|$/, '');
+  if (!delimLine) return [];
+
+  return delimLine.split('|').map((cell) => {
+    const token = cell.trim();
+    const startsColon = token.startsWith(':');
+    const endsColon = token.endsWith(':');
+    if (startsColon && endsColon) return 'center';
+    if (endsColon) return 'right';
+    if (startsColon) return 'left';
+    return null;
+  });
+};
+
 export const sthenoMarkdownExtensions = [
   SthenoHighlightExtension,
   ObsidianCommentExtension,

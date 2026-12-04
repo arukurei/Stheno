@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { Strikethrough, TaskList } from '@lezer/markdown';
-import { sthenoMarkdownExtensions } from '../../editor/markdownExtensions';
+import { Strikethrough, TaskList, Table } from '@lezer/markdown';
+import { sthenoMarkdownExtensions, parseTableAlignments } from '../../editor/markdownExtensions';
 import {
   parseCalloutHeader,
   formatDefaultCalloutTitle,
@@ -11,7 +11,7 @@ import {
 const chatMarkdownSupport = markdown({
   base: markdownLanguage,
   codeLanguages: [],
-  extensions: [Strikethrough, TaskList, ...sthenoMarkdownExtensions],
+  extensions: [Strikethrough, TaskList, Table, ...sthenoMarkdownExtensions],
 });
 
 const chatMarkdownParser = chatMarkdownSupport.language.parser;
@@ -29,6 +29,7 @@ const HIDDEN_MARK_NODES = new Set([
   'WikiLinkMark',
   'WikiLinkTarget',
   'TaskMarker',
+  'TableDelimiter',
 ]);
 
 const stripQuotePrefixFromLine = (rawLine, count) => {
@@ -278,6 +279,49 @@ const renderNode = (node, text, ctx, key, minFrom = node.from) => {
 
   if (name === 'Task') {
     return renderChildren(node, text, ctx, minFrom);
+  }
+
+  if (name === 'Table') {
+    const alignments = parseTableAlignments(text.slice(from, to));
+    const headerNode = node.getChild('TableHeader');
+    const rowNodes = node.getChildren('TableRow');
+    const prevBreaks = ctx.preserveBreaks;
+    ctx.preserveBreaks = false;
+
+    const renderTableRow = (rowNode, isHeader, rowKey) => {
+      const cellNodes = rowNode.getChildren('TableCell');
+      const colCount = Math.max(alignments.length, cellNodes.length);
+      const Tag = isHeader ? 'th' : 'td';
+      const cells = [];
+
+      for (let c = 0; c < colCount; c++) {
+        const cellNode = cellNodes[c];
+        const align = alignments[c] || undefined;
+        cells.push(
+          <Tag key={`${rowKey}-c-${c}`} style={align ? { textAlign: align } : undefined}>
+            {cellNode ? renderChildren(cellNode, text, ctx, cellNode.from) : null}
+          </Tag>
+        );
+      }
+
+      return <tr key={rowKey}>{cells}</tr>;
+    };
+
+    const headerEl = headerNode ? <thead>{renderTableRow(headerNode, true, `${key}-h`)}</thead> : null;
+    const bodyEl = rowNodes.length > 0
+      ? <tbody>{rowNodes.map((rowNode, rIdx) => renderTableRow(rowNode, false, `${key}-r-${rIdx}`))}</tbody>
+      : null;
+
+    ctx.preserveBreaks = prevBreaks;
+
+    return (
+      <div key={key} className="cm-chat-table-wrap">
+        <table className="cm-chat-table">
+          {headerEl}
+          {bodyEl}
+        </table>
+      </div>
+    );
   }
 
   if (name === 'Blockquote') {
