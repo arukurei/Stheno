@@ -83,7 +83,7 @@ def prepare_generation_plan(ctx: vault.VaultContext, meta: dict, user_text: str)
         "mode": mode,
         "params": active_params,
         "output_type": output_type,
-        "keep_analysis": bool(mode_settings.get("analysis", False)),
+        "keep_analysis": bool(mode_settings.get("keep_analysis", False)),
         "system_instruction": system_instruction,
         "structure": structure,
         "target_folder": target_folder,

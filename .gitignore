@@ -4,6 +4,7 @@ __pycache__/
 *$py.class
 *.so
 project_bundler.py
+backend/region_render_example.py
 
 # Environments
 .env
@@ -36,3 +37,4 @@ bundle.txt
 # Other
 .DS_Store
 Thumbs.db
+prompts/prog
