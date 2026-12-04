@@ -4,6 +4,7 @@ import { useI18n } from '../../hooks/useI18n';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { SthenoIcon } from '../common/SthenoIcon';
 import { ContextMenu } from '../common/ContextMenu';
+import { ChatMarkdown } from './ChatMarkdown';
 
 const resizeEditArea = (el) => {
   if (!el) return;
@@ -212,7 +213,7 @@ export const ChatThread = ({
                       </button>
                     </div>
                   </>
-                ) : m.text}
+                ) : <ChatMarkdown text={m.text} />}
               </div>
             );
           })}

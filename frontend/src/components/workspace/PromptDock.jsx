@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useLayoutEffect } from 'react';
 import { useI18n } from '../../hooks/useI18n';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { useScrollFade } from '../../hooks/useScrollFade';
@@ -54,6 +54,13 @@ export const PromptDock = ({
   const hasFile = isInputAllowed && !isSectionLocked;
   const canSend = promptText.trim().length > 0 && !isSectionLocked;
   const promptRef = useScrollFade([promptText], null, hasFile);
+
+  useLayoutEffect(() => {
+    const el = promptRef.current;
+    if (!el || !hasFile) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [promptText, hasFile, promptRef]);
 
   const barStyle = { '--bar-accent': ui.accent_color, '--bar-accent-bg': ui.accent_bg };
 

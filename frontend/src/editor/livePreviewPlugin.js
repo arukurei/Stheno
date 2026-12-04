@@ -186,6 +186,15 @@ const addSingleLineReplace = (decos, doc, from, to, spec = {}) => {
   }
 };
 
+const isInsideLinkLikeParent = (syntaxNode) => {
+  let cur = syntaxNode.parent;
+  while (cur) {
+    if (cur.name === 'Link' || cur.name === 'Autolink' || cur.name === 'WikiLink') return true;
+    cur = cur.parent;
+  }
+  return false;
+};
+
 const buildDecorations = (view) => {
   const { state, hasFocus } = view;
   const { doc, selection } = state;
@@ -200,7 +209,7 @@ const buildDecorations = (view) => {
   const listStack = [];
   const lineQuoteMarks = new Map(); // lineNumber -> [{ from, to, depth }]
   const listLineInfo = new Map();   // lineNumber -> { depth, indentFrom, listMarkFrom, listMarkTo, isOrdered, isTask, taskFrom, taskTo, taskChecked }
-  const commentRanges = [];         // [{ from, to, marks: [{from, to}] }]
+  const commentRanges = [];         // [{ from, to }]
 
   tree.iterate({
     enter(node) {
@@ -355,6 +364,73 @@ const buildDecorations = (view) => {
       if (name === 'Highlight') {
         decos.push(Decoration.mark({ class: 'cm-md-focus' }).range(from, to));
         return;
+      }
+
+      if (name === 'Link') {
+        const marks = node.node.getChildren('LinkMark');
+        if (marks.length < 2) return;
+        const openBracket = marks[0];
+        const closeBracket = marks[1];
+        const isActive = selectionIntersectsRange(ranges, from, to);
+
+        if (openBracket.to < closeBracket.from) {
+          decos.push(Decoration.mark({ class: 'cm-md-link' }).range(openBracket.to, closeBracket.from));
+        }
+        if (!isActive) {
+          addSingleLineReplace(decos, doc, openBracket.from, openBracket.to);
+          addSingleLineReplace(decos, doc, closeBracket.from, to);
+        } else {
+          decos.push(Decoration.mark({ class: 'cm-md-link-syntax' }).range(openBracket.from, openBracket.to));
+          if (closeBracket.from < to) {
+            decos.push(Decoration.mark({ class: 'cm-md-link-syntax' }).range(closeBracket.from, to));
+          }
+        }
+        return;
+      }
+
+      if (name === 'Autolink') {
+        const marks = node.node.getChildren('LinkMark');
+        const isActive = selectionIntersectsRange(ranges, from, to);
+        const innerFrom = marks[0] ? marks[0].to : from;
+        const innerTo = marks[marks.length - 1] && marks.length > 1 ? marks[marks.length - 1].from : to;
+
+        if (innerFrom < innerTo) {
+          decos.push(Decoration.mark({ class: 'cm-md-link' }).range(innerFrom, innerTo));
+        }
+        if (!isActive) {
+          marks.forEach((m) => addSingleLineReplace(decos, doc, m.from, m.to));
+        } else {
+          marks.forEach((m) => decos.push(Decoration.mark({ class: 'cm-md-link-syntax' }).range(m.from, m.to)));
+        }
+        return false;
+      }
+
+      if (name === 'WikiLink') {
+        const isActive = selectionIntersectsRange(ranges, from, to);
+        const marks = node.node.getChildren('WikiLinkMark');
+        const target = node.node.getChild('WikiLinkTarget');
+        const alias = node.node.getChild('WikiLinkAlias');
+        const textNode = node.node.getChild('WikiLinkText');
+        const labelNode = alias || textNode;
+
+        if (labelNode) {
+          decos.push(Decoration.mark({ class: 'cm-md-link' }).range(labelNode.from, labelNode.to));
+        }
+        if (!isActive) {
+          marks.forEach((m) => addSingleLineReplace(decos, doc, m.from, m.to));
+          if (target) addSingleLineReplace(decos, doc, target.from, target.to);
+        } else {
+          marks.forEach((m) => decos.push(Decoration.mark({ class: 'cm-md-link-syntax' }).range(m.from, m.to)));
+          if (target) decos.push(Decoration.mark({ class: 'cm-md-link-syntax' }).range(target.from, target.to));
+        }
+        return false;
+      }
+
+      if (name === 'ObsidianAutolink') {
+        if (!isInsideLinkLikeParent(node.node)) {
+          decos.push(Decoration.mark({ class: 'cm-md-link' }).range(from, to));
+        }
+        return false;
       }
 
       if (
