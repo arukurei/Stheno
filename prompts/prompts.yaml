@@ -94,8 +94,8 @@ modes:
       focus_type: "callout"
     ui:
       label: "dialog"
-      accent_color: "var(--heading-2)"
-      accent_bg: "var(--callout-orange-bg)"
+      accent_color: "var(--callout-purple-accent)"
+      accent_bg: "var(--callout-purple-bg)"
     context:
       - current
       - focus

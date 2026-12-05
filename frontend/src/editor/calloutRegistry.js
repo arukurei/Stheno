@@ -36,6 +36,11 @@ const PALETTES = {
     accentVar: 'var(--callout-red-accent)',
     bgVar: 'var(--callout-red-bg)',
   },
+  purple: {
+    colorKey: 'purple',
+    accentVar: 'var(--callout-purple-accent)',
+    bgVar: 'var(--callout-purple-bg)',
+  },
 };
 
 const TYPE_MAP = {
@@ -61,7 +66,7 @@ const TYPE_MAP = {
   BUG: { palette: 'red', icon: 'danger' },
   // Спецблоки Stheno пока наследуют базовый синий вид NOTE (как в Obsidian)
   DRAFT: { palette: 'blue', icon: 'pencil' },
-  DIALOG: { palette: 'blue', icon: 'pencil' },
+  DIALOG: { palette: 'purple', icon: 'pencil' },
   FOCUS: { palette: 'blue', icon: 'pencil' },
 };
 

@@ -51,6 +51,7 @@
   --callout-green-accent: #4bbf5e;  --callout-green-bg: #28352f;
   --callout-orange-accent: #ff9502; --callout-orange-bg: #3a3126;
   --callout-red-accent: #ff306c;    --callout-red-bg: #3a2731;
+  --callout-purple-accent: #b051de; --callout-purple-bg: #34293f;
 
   /* Interactive Controls */
   --btn-secondary-bg: #303236;
@@ -100,6 +101,7 @@ html[data-theme="light"] {
   --callout-green-accent: #3aa84d;  --callout-green-bg: #d9f2de;
   --callout-orange-accent: #e68600; --callout-orange-bg: #ffe9c7;
   --callout-red-accent: #ff306c;    --callout-red-bg: #ffdbe6;
+  --callout-purple-accent: #9535c7; --callout-purple-bg: #f1dcfb;
 
   /* Interactive Controls (светло-серые кнопки/инпуты на белой карточке) */
   --btn-secondary-bg: #f1f3f7;
